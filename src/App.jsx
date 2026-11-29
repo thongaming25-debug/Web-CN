@@ -2130,6 +2130,8 @@ html.cb-admin-dark .cbx-act.is-on{ background:rgba(74,222,128,.14); border-color
   box-shadow:var(--cbx-modal-shadow);
   animation:cbx-modal-in .16s ease-out;
 }
+@keyframes cbx-result-in{ from{ opacity:0; transform:translateY(8px); } to{ opacity:1; transform:none; } }
+.cbx-result-in{ animation:cbx-result-in .38s cubic-bezier(.22,.61,.36,1) both; }
 @keyframes cbx-modal-in{ from{ opacity:0; transform:translateY(6px) scale(.985); } to{ opacity:1; transform:none; } }
 .cbx-modal-head{
   display:flex; align-items:flex-start; justify-content:space-between; gap:12px;
@@ -3138,6 +3140,11 @@ const NAV_SECTIONS = [
       },
       { label: "Cambodia Warehouse", icon: "Warehouse", path: "/kh-warehouse" },
       { label: "Sorting", icon: "ListOrdered", path: "/sorting" },
+      {
+        label: "W.H Received (DT)",
+        icon: "PackageCheck",
+        path: "/wh-received",
+      },
       { label: "Delivery", icon: "Truck", path: "/delivery" },
     ],
   },
@@ -3535,6 +3542,7 @@ const PATH_VIEW = {
   "/wh-arrived": "wh_arrived.view",
   "/kh-warehouse": "kh_warehouse.view",
   "/sorting": "sorting.view",
+  "/wh-received": "sorting.view",
   "/delivery": "delivery.view",
   "/customers": "customer.view",
   "/customer-accounts": "customer_account.view",
@@ -4156,11 +4164,11 @@ const customerCellCol = () =>
     },
   });
 const tkLinkCol = () =>
-  col("tk", "TK Number", {
+  col("tk", "Tracking Number", {
     render: (row) => (
       <Link
         to={`/packages/${encodeURIComponent(row.tk)}`}
-        className="font-semibold text-signal-blue hover:underline"
+        className="font-semibold text-ink-900 hover:underline"
       >
         {row.tk}
       </Link>
@@ -4201,7 +4209,7 @@ function CopyTkButton({ value }) {
 // TK cell for Inbound / Outbound: link + copy button, with the
 // Shipment / Parse Link type underneath (same as Packages / TK).
 function tkTypeCol() {
-  return col("tk", "TK Number", {
+  return col("tk", "Tracking Number", {
     render: (row) => (
       <div className="leading-tight">
         <div className="flex items-center gap-1 cb-hc-row">
@@ -4209,7 +4217,7 @@ function tkTypeCol() {
             to={pkgRowHref(row)}
             target="_blank"
             rel="noopener noreferrer"
-            className="font-semibold text-signal-blue hover:underline"
+            className="font-semibold text-ink-900 hover:underline"
           >
             {row.tk}
           </Link>
@@ -4391,7 +4399,7 @@ const MODULES = {
       },
     ],
     columns: [
-      col("tk", "TK Number", {
+      col("tk", "Tracking Number", {
         strong: true,
         linkTo: (row) => pkgRowHref(row),
       }),
@@ -4468,12 +4476,12 @@ const MODULES = {
     // Compact on-screen layout (two-line cells). `columns` above still drives
     // search, filters, CSV export and edit forms, so nothing is lost.
     tableColumns: [
-      col("tk", "TK Number", {
+      col("tk", "Tracking Number", {
         render: (row) => (
           <div className="leading-tight">
             <Link
               to={pkgRowHref(row)}
-              className="font-semibold text-signal-blue hover:underline"
+              className="font-semibold text-ink-900 hover:underline"
             >
               {row.tk}
             </Link>
@@ -4573,7 +4581,7 @@ const MODULES = {
       },
     ],
     columns: [
-      col("tk", "TK Number", {
+      col("tk", "Tracking Number", {
         strong: true,
         linkTo: (row) => pkgRowHref(row),
       }),
@@ -4639,7 +4647,7 @@ const MODULES = {
       },
     ],
     columns: [
-      col("tk", "TK Number", {
+      col("tk", "Tracking Number", {
         strong: true,
         linkTo: (row) => pkgRowHref(row),
       }),
@@ -4758,7 +4766,7 @@ const MODULES = {
     // TK only appears here once it's reached "Inbound Warehouse".
     primaryAction: "Scan TK",
     columns: [
-      col("tk", "TK Number", {
+      col("tk", "Tracking Number", {
         strong: true,
         linkTo: (row) => `/packages/${row.tk}`,
       }),
@@ -4899,7 +4907,7 @@ const MODULES = {
     subtitle: "Transfer TKs between Customer IDs without deleting history",
     primaryAction: "New Transfer",
     columns: [
-      col("tk", "TK Number", {
+      col("tk", "Tracking Number", {
         strong: true,
         linkTo: (row) => `/packages/${row.tk}`,
       }),
@@ -4945,7 +4953,7 @@ const MODULES = {
     subtitle: "Warehouse operational activity logs",
     columns: [
       col("action", "Action", { strong: true }),
-      col("tk", "TK Number", { linkTo: (row) => `/packages/${row.tk}` }),
+      col("tk", "Tracking Number", { linkTo: (row) => `/packages/${row.tk}` }),
       col("staff", "Staff"),
       col("time", "Time"),
     ],
@@ -5005,7 +5013,7 @@ const MODULES = {
     subtitle:
       "All TKs currently in exception (weight difference, missing, etc.)",
     columns: [
-      col("tk", "TK Number", {
+      col("tk", "Tracking Number", {
         strong: true,
         linkTo: (row) => `/packages/${row.tk}`,
       }),
@@ -5579,6 +5587,14 @@ function ShippingFeeCell({ row }) {
       <div className="text-[11px] text-ink-600/55">Shipping fee</div>
     </div>
   );
+}
+
+// The amount the Shipping Fee column shows: outstanding while unpaid,
+// the full fee once paid (null = no fee yet).
+function shownFeeOf(row) {
+  const f = shippingFeeOf(row);
+  if (f.state === "none") return null;
+  return f.state === "paid" ? f.total : f.due;
 }
 
 const SHIPPING_FEE_COL = {
@@ -10971,9 +10987,31 @@ function VerifyScanModal({
   onClose,
   onConfirmed,
   allowRemeasure = false,
+  askShelf = false,
 }) {
-  const { findPackage, syncTimelineToStatus, upsertPackage, logStatus } =
-    usePackageTracking();
+  const {
+    findPackage,
+    syncTimelineToStatus,
+    upsertPackage,
+    logStatus,
+    packages: allPkgs,
+  } = usePackageTracking();
+  const [shelfIn, setShelfIn] = useState("");
+  useEffect(() => {
+    setShelfIn("");
+  }, [tk]);
+  const shelfCode = String(shelfIn || "")
+    .trim()
+    .toUpperCase();
+  const shelfBad =
+    !!shelfCode && !/^[A-Z0-9][A-Z0-9\-_/]{0,11}$/.test(shelfCode);
+  const shelfList = useMemo(
+    () =>
+      [
+        ...new Set((allPkgs || []).map((p) => p.shelf_number).filter(Boolean)),
+      ].sort(),
+    [allPkgs],
+  );
   const { user } = useAuth();
   const canRemeasure = allowRemeasure && hasPermission(user, "tk.remeasure");
   const [edit, setEdit] = useState(false);
@@ -11174,6 +11212,14 @@ function VerifyScanModal({
           ? `Receiving Branch: ${branchLabel}`
           : "Receiving Branch: not set",
       );
+      if (askShelf && shelfCode) {
+        if (shelfBad) throw new Error("Shelf Number is not valid");
+        const { error: shErr } = await supabase
+          .from("packages")
+          .update({ shelf_number: shelfCode })
+          .eq("tk", pkg.tk);
+        if (shErr) console.error("[packages] shelf save failed", shErr);
+      }
       onConfirmed?.(pkg.tk, {
         branch: branchLabel,
         customer: pkg.customer,
@@ -11278,7 +11324,7 @@ function VerifyScanModal({
       busy={saving}
       submitLabel={edit ? "Save & Confirm" : "Confirm"}
       busyLabel="Confirming…"
-      submitDisabled={!checked || route.loading}
+      submitDisabled={!checked || route.loading || shelfBad}
     >
       <div className="space-y-4">
         {/* Receiving Branch — required by the arrival rule, so it stays */}
@@ -11345,6 +11391,35 @@ function VerifyScanModal({
             ))}
           </div>
         </div>
+
+        {askShelf && (
+          <div className="border border-slate-200 rounded-xl overflow-hidden bg-white">
+            <div className="bg-slate-50 px-5 py-3 text-sm font-semibold text-ink-900 border-b border-slate-200">
+              Shelf Number{" "}
+              <span className="font-normal text-ink-600/55">(optional)</span>
+            </div>
+            <div className="p-5">
+              <input
+                list="cbx-verify-shelves"
+                value={shelfIn}
+                maxLength={12}
+                onChange={(e) => setShelfIn(e.target.value.toUpperCase())}
+                placeholder="e.g. A9"
+                className={INPUT_CLS}
+              />
+              <datalist id="cbx-verify-shelves">
+                {shelfList.map((x) => (
+                  <option key={x} value={x} />
+                ))}
+              </datalist>
+              {shelfBad && (
+                <div className="mt-1.5 text-xs text-signal-red">
+                  Use letters, numbers, - _ / (max 12)
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Size / Weight adjust (business logic unchanged) */}
         {canEnterSize && (
@@ -13598,10 +13673,10 @@ function ScanConfirmPage({
       <div className="flex items-center gap-5 border-b border-mist-200">
         <button
           onClick={() => setTab("listing")}
-          className={`flex items-center gap-1.5 text-sm font-semibold pb-3 border-b-2 -mb-px transition-colors duration-200 ${
+          className={`flex items-center gap-1.5 text-sm font-semibold pb-3 cbx-tabline border-b-2 -mb-px transition-colors duration-200 ${
             tab === "listing"
               ? "text-signal-blue border-signal-blue"
-              : "text-ink-600/50 border-transparent hover:text-ink-900 hover:border-signal-blue/40 active:border-signal-blue"
+              : "text-ink-600/50 border-transparent hover:text-signal-blue hover:border-signal-blue"
           }`}
         >
           Listing
@@ -13611,10 +13686,10 @@ function ScanConfirmPage({
         </button>
         <button
           onClick={() => setTab("scan")}
-          className={`text-sm font-semibold pb-3 border-b-2 -mb-px transition-colors duration-200 ${
+          className={`text-sm font-semibold pb-3 cbx-tabline border-b-2 -mb-px transition-colors duration-200 ${
             tab === "scan"
               ? "text-signal-blue border-signal-blue"
-              : "text-ink-600/50 border-transparent hover:text-ink-900 hover:border-signal-blue/40 active:border-signal-blue"
+              : "text-ink-600/50 border-transparent hover:text-signal-blue hover:border-signal-blue"
           }`}
         >
           {scanTabLabel}
@@ -13649,7 +13724,7 @@ function ScanConfirmPage({
             columns={[
               {
                 key: "tk",
-                label: "TK Number",
+                label: "Tracking Number",
                 strong: true,
                 linkTo: (row) => pkgRowHref(row),
               },
@@ -13769,6 +13844,7 @@ function ScanConfirmPage({
         title={modalTitle}
         targetStatus={toStatus}
         allowRemeasure={allowRemeasure}
+        askShelf={toStatus === "Arrived Destination"}
         onClose={() => {
           setVerifyTk(null);
           scan.focusInput();
@@ -14060,7 +14136,7 @@ function MiniTkTable({ rows }) {
         columns={[
           {
             key: "tk",
-            label: "TK Number",
+            label: "Tracking Number",
             strong: true,
             linkTo: (r) => pkgRowHref(r),
           },
@@ -14147,10 +14223,10 @@ function WarehouseDetailModal({ wh, canManage, onClose }) {
               key={key}
               type="button"
               onClick={() => setTab(key)}
-              className={`text-sm px-3 py-2 border-b-2 whitespace-nowrap ${
+              className={`text-sm px-3 py-2 cbx-tabline border-b-2 whitespace-nowrap ${
                 tab === key
                   ? "border-signal-blue text-signal-blue font-medium"
-                  : "border-transparent text-ink-600/60 hover:text-ink-900"
+                  : "border-transparent text-ink-600/60 hover:border-signal-blue hover:text-signal-blue"
               }`}
             >
               {label}
@@ -14949,10 +15025,10 @@ function AddressManagementPage() {
                 key={key}
                 type="button"
                 onClick={() => setTab(key)}
-                className={`text-sm px-3 py-2 border-b-2 whitespace-nowrap ${
+                className={`text-sm px-3 py-2 cbx-tabline border-b-2 whitespace-nowrap ${
                   tab === key
                     ? "border-signal-blue text-signal-blue font-medium"
-                    : "border-transparent text-ink-600/60 hover:text-ink-900"
+                    : "border-transparent text-ink-600/60 hover:border-signal-blue hover:text-signal-blue"
                 }`}
               >
                 {kindLabel[key]}{" "}
@@ -15238,10 +15314,10 @@ function WarehouseManagementPage() {
                 key={key}
                 type="button"
                 onClick={() => setTab(key)}
-                className={`text-sm px-3 py-2 border-b-2 whitespace-nowrap ${
+                className={`text-sm px-3 py-2 cbx-tabline border-b-2 whitespace-nowrap ${
                   tab === key
                     ? "border-signal-blue text-signal-blue font-medium"
-                    : "border-transparent text-ink-600/60 hover:text-ink-900"
+                    : "border-transparent text-ink-600/60 hover:border-signal-blue hover:text-signal-blue"
                 }`}
               >
                 {label}{" "}
@@ -15518,6 +15594,741 @@ function WHArrivedPage() {
       allowRemeasure
       drsbLayout
     />
+  );
+}
+
+// ------------------------------------------------------------
+// pages/WHReceivedPage.jsx
+// ------------------------------------------------------------
+// "Warehouse Received (Destination)": every TK that is physically at the
+// Cambodia warehouse (status "Inbound Warehouse", i.e. after Sorting) with the
+// shelf it sits on. Scan Receive assigns / changes the shelf only - it never
+// changes a TK's status. Uses the existing Sorting permissions.
+const WHR_STATUS = "Inbound Warehouse";
+function WHReceivedPage() {
+  const { user } = useAuth();
+  const { packages, findPackage, upsertPackage, refetch, ready, loading } =
+    usePackageTracking();
+  const { rows: warehouseRows } = useWarehouses();
+  const canScan = hasPermission(user, "sorting.scan");
+  const canProcess = hasPermission(user, "sorting.process");
+  const canChangeBranch = hasPermission(user, "order.change_branch");
+  const navigate = useNavigate();
+  const [tab, setTab] = useState("scan");
+  const [field, setField] = useState("uid");
+  const [query, setQuery] = useState("");
+  const [range, setRange] = useState(EMPTY_DATE_RANGE);
+  const [wh, setWh] = useState("");
+  const [spin, setSpin] = useState(false);
+  const [tkInput, setTkInput] = useState("");
+  const [branchSel, setBranchSel] = useState("");
+  const [shelf, setShelf] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [okCount, setOkCount] = useState(0);
+  const [failCount, setFailCount] = useState(0);
+  const [lastScan, setLastScan] = useState(null);
+  const [recent, setRecent] = useState([]);
+  const branches = (warehouseRows || [])
+    .filter((w) => w.type === "cambodia" && w.status !== "Inactive")
+    .sort((a, b) => String(a.code).localeCompare(String(b.code)));
+  const shelfSuggestions = useMemo(
+    () =>
+      [
+        ...new Set((packages || []).map((p) => p.shelf_number).filter(Boolean)),
+      ].sort(),
+    [packages],
+  );
+  const scan = useScanFeedback();
+  const debounce = useRef(null);
+  const [enter, setEnter] = useState(true);
+  useEffect(() => {
+    refetch?.();
+    const t = setTimeout(() => setEnter(false), supabase && user ? 1500 : 200);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const rows = useMemo(
+    () =>
+      (packages || [])
+        .filter((p) => String(p.status || "").trim() === WHR_STATUS)
+        .sort(
+          (a, b) =>
+            new Date(b.updated_at || b.created_at || 0) -
+            new Date(a.updated_at || a.created_at || 0),
+        ),
+    [packages],
+  );
+  const warehouses = useMemo(
+    () =>
+      [...new Set(rows.map((r) => r.dest_branch_code).filter(Boolean))].sort(),
+    [rows],
+  );
+  const filtered = rows.filter((r) => {
+    if (wh && r.dest_branch_code !== wh) return false;
+    if (!dateInRange(r.updated_at || r.created_at, range)) return false;
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    const c = tkCustomerParts(r);
+    const hay =
+      field === "uid"
+        ? `${c.id} ${fmtCustomerId(c.id)}`
+        : field === "tk"
+          ? r.tk
+          : field === "po"
+            ? `${r.order_no || ""} ${r.order_id || ""}`
+            : field === "shelf"
+              ? r.shelf_number
+              : `${c.name} ${r.customer_phone || r.phone || ""}`;
+    return String(hay || "")
+      .toLowerCase()
+      .includes(q);
+  });
+
+  const fieldOptions = [
+    { value: "uid", label: "Customer ID" },
+    { value: "po", label: "Order ID" },
+    { value: "tk", label: "Tracking Number" },
+    { value: "customer", label: "Customer Name" },
+    { value: "shelf", label: "Shelf Number" },
+  ];
+
+  const normShelf = (v) =>
+    String(v || "")
+      .trim()
+      .toUpperCase();
+  const shelfOk = (v) => /^[A-Z0-9][A-Z0-9\-_/]{0,11}$/.test(v);
+
+  const [shelfEdit, setShelfEdit] = useState(null);
+  function startShelfEdit(r) {
+    // Listing → click a shelf: small edit modal, stays on the Listing.
+    setShelfEdit({ r, value: r.shelf_number || "", saving: false, error: "" });
+  }
+  async function saveShelfEdit() {
+    if (!shelfEdit || shelfEdit.saving) return;
+    const code = normShelf(shelfEdit.value);
+    if (code && !shelfOk(code)) {
+      setShelfEdit((m) => ({
+        ...m,
+        error: "Use letters, numbers, - _ / (max 12)",
+      }));
+      return;
+    }
+    setShelfEdit((m) => ({ ...m, saving: true, error: "" }));
+    try {
+      const { data, error } = await supabase
+        .from("packages")
+        .update({
+          shelf_number: code || null,
+          updated_by: user?.name || user?.email || "System",
+        })
+        .eq("id", shelfEdit.r.id)
+        .select("id");
+      if (error) throw error;
+      if (!data?.length)
+        throw new Error("Could not save the shelf (no access).");
+      await refetch?.();
+      emitCBToast(
+        "ok",
+        "Shelf updated",
+        `${shelfEdit.r.tk} → ${code || "no shelf"}`,
+      );
+      setShelfEdit(null);
+    } catch (e) {
+      emitCBToast("err", "Update failed", e.message || "");
+      setShelfEdit((m) => ({
+        ...m,
+        saving: false,
+        error: e.message || "Save failed",
+      }));
+    }
+  }
+
+  function noteResult(ok, text, tk) {
+    if (ok) setOkCount((n) => n + 1);
+    else setFailCount((n) => n + 1);
+    setLastScan({ ok, text, at: new Date() });
+    if (ok && tk)
+      setRecent((r) => [{ tk, text, at: new Date() }, ...r].slice(0, 20));
+    if (ok)
+      emitCBToast(
+        "ok",
+        String(text).startsWith("Shelf") ? "Shelf updated" : "Received",
+        `${tk ? tk + " · " : ""}${text || ""}`,
+      );
+  }
+
+  async function processScan(raw) {
+    const value = String(raw || "").trim();
+    if (!value || busy) return;
+    if (!canScan) {
+      scan.fail("You do not have permission to scan TKs.", false);
+      noteResult(false, "No permission");
+      return;
+    }
+    if (!supabase) {
+      scan.fail("Receiving requires Supabase.");
+      return;
+    }
+    const code = normShelf(shelf);
+    if (code && !shelfOk(code)) {
+      scan.fail("Shelf number: letters, numbers, - _ / only (max 12).");
+      noteResult(false, "Invalid shelf");
+      return;
+    }
+    scan.begin();
+    const pkg = findPackage(value);
+    if (!pkg) {
+      scan.fail(`TK "${value}" was not found.`);
+      noteResult(false, `${value} not found`);
+      return;
+    }
+    const status = String(pkg.status || "").trim();
+    const operator = user?.name || user?.email || "System";
+    setBusy(true);
+    try {
+      // Already received: only (re)assign the shelf.
+      if (status === WHR_STATUS) {
+        if (!code) {
+          scan.fail(
+            `TK "${pkg.tk}" is already received. Enter a shelf number to change its shelf.`,
+          );
+          noteResult(false, `${pkg.tk} already received`);
+          return;
+        }
+        const { data, error } = await supabase
+          .from("packages")
+          .update({ shelf_number: code, updated_by: operator })
+          .eq("id", pkg.id)
+          .eq("status", WHR_STATUS)
+          .select("id");
+        if (error) throw error;
+        if (!data?.length)
+          throw new Error("Could not save the shelf (no access).");
+        await refetch?.();
+        setTkInput("");
+        scan.succeed(`TK ${pkg.tk} → shelf ${code}`);
+        noteResult(true, `Shelf ${code}`, pkg.tk);
+        return;
+      }
+      if (status !== "Shipping To Branch") {
+        scan.fail(
+          `TK "${pkg.tk}" cannot be received from the current status: ${status || "Unknown"}.`,
+        );
+        noteResult(false, `${pkg.tk} · ${status || "Unknown"}`);
+        return;
+      }
+      if (!canProcess) {
+        scan.fail("You do not have permission to confirm receiving.", false);
+        noteResult(false, "No permission");
+        return;
+      }
+      const currentDest = String(
+        pkg.dest_branch_code || pkg.dest_branch || pkg.receiving_branch || "",
+      ).trim();
+      const branch = branchSel || currentDest;
+      if (!branch) {
+        scan.fail("Select the warehouse (this TK has no receiving branch).");
+        noteResult(false, `${pkg.tk} no branch`);
+        return;
+      }
+      if (branch !== currentDest && !canChangeBranch) {
+        scan.fail(
+          "Changing the receiving branch requires the Change Branch permission.",
+        );
+        noteResult(false, "No permission");
+        return;
+      }
+      const { data: existing, error: exErr } = await supabase
+        .from("sorting_records")
+        .select("id, status")
+        .eq("tk", pkg.tk)
+        .maybeSingle();
+      if (exErr) throw exErr;
+      if (existing)
+        throw new Error(`TK "${pkg.tk}" already has a sorting record.`);
+
+      const branchRow = branches.find((w) => w.code === branch);
+      const now = new Date().toISOString();
+      // Same steps as Sorting: status -> Inbound Warehouse (+ audit record).
+      const saved = await upsertPackage({
+        tk: pkg.tk,
+        status: WHR_STATUS,
+        dest_branch_code: branch,
+        updated_by: operator,
+        updated_at: now,
+      });
+      if (!saved) throw new Error("Package update failed.");
+      const { error: sortErr } = await supabase.from("sorting_records").insert({
+        package_id: pkg.id,
+        tk: pkg.tk,
+        branch_code: branch,
+        branch_name: branchRow?.name || branch,
+        status: "Completed",
+        notes: null,
+        sorted_by: operator,
+        sorted_at: now,
+      });
+      if (sortErr) {
+        await upsertPackage({
+          tk: pkg.tk,
+          status: "Shipping To Branch",
+          dest_branch_code: currentDest || null,
+          updated_by: operator,
+          updated_at: new Date().toISOString(),
+        });
+        throw sortErr;
+      }
+      const { error: histErr } = await supabase.from("status_history").insert({
+        tk: pkg.tk,
+        status: WHR_STATUS,
+        remark: code
+          ? `Received to ${branch} · shelf ${code}`
+          : `Sorted to ${branch}`,
+        created_by: operator,
+        created_at: now,
+      });
+      if (histErr)
+        console.error("[status_history] receive insert failed", histErr);
+      if (code) {
+        const { error: shErr } = await supabase
+          .from("packages")
+          .update({ shelf_number: code })
+          .eq("id", pkg.id);
+        if (shErr) console.error("[packages] shelf save failed", shErr);
+      }
+      await refetch?.();
+      setTkInput("");
+      scan.succeed(`TK ${pkg.tk} received${code ? ` · shelf ${code}` : ""}.`);
+      noteResult(true, `${branch}${code ? ` · ${code}` : ""}`, pkg.tk);
+    } catch (e) {
+      console.error("[wh-received] failed", e);
+      scan.fail(e.message || "Unable to receive this TK.");
+      noteResult(false, e.message || "Failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    const v = tkInput.trim();
+    clearTimeout(debounce.current);
+    if (!v) return undefined;
+    debounce.current = setTimeout(() => processScan(v), 250);
+    return () => clearTimeout(debounce.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tkInput]);
+  useEffect(() => () => clearTimeout(debounce.current), []);
+
+  function exportCsv() {
+    const head = [
+      "Shelf",
+      "Order ID",
+      "Tracking",
+      "Customer ID",
+      "Customer",
+      "Shipping Fee",
+      "Status",
+      "Updated At",
+    ];
+    const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const lines = filtered.map((r) => {
+      const c = tkCustomerParts(r);
+      const f = shippingFeeOf(r);
+      return [
+        r.shelf_number || "",
+        r.order_no || r.order_id || "",
+        r.tk,
+        fmtCustomerId(c.id),
+        c.name,
+        f.state === "none" ? "" : f.state === "paid" ? f.total : f.due,
+        r.status,
+        fmtIsoDayTime(r.updated_at || r.created_at),
+      ]
+        .map(esc)
+        .join(",");
+    });
+    const blob = new Blob(
+      ["﻿" + [head.map(esc).join(","), ...lines].join("\n")],
+      {
+        type: "text/csv;charset=utf-8",
+      },
+    );
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `warehouse-received-${fmtIsoDay(new Date())}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+
+  const columns = [
+    {
+      key: "shelf",
+      label: "Shelf Number",
+      render: (r) =>
+        r.shelf_number ? (
+          <button
+            type="button"
+            disabled={!canScan}
+            onClick={(e) => {
+              e.stopPropagation();
+              startShelfEdit(r);
+            }}
+            title={canScan ? "Change shelf" : undefined}
+            className="inline-flex h-10 min-w-[48px] items-center justify-center rounded-lg border-2 border-signal-blue px-3 text-[15px] font-bold text-signal-blue disabled:cursor-default"
+          >
+            {r.shelf_number}
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={!canScan}
+            onClick={(e) => {
+              e.stopPropagation();
+              startShelfEdit(r);
+            }}
+            className="inline-flex h-8 items-center rounded-md border border-dashed border-mist-200 px-2.5 text-xs font-semibold text-ink-600/55 hover:border-signal-blue hover:text-signal-blue disabled:cursor-default disabled:hover:border-mist-200 disabled:hover:text-ink-600/55"
+          >
+            {canScan ? "+ Assign" : "NA"}
+          </button>
+        ),
+    },
+    {
+      key: "po",
+      label: "Order ID",
+      render: (r) => {
+        const v = r.order_no || r.order_id || "";
+        return v ? (
+          <HoverCopy value={v} label="Copy order ID">
+            <span>{v}</span>
+          </HoverCopy>
+        ) : (
+          "—"
+        );
+      },
+    },
+    {
+      key: "tk",
+      label: "Tracking Number",
+      render: (r) => (
+        <HoverCopy value={r.tk} label="Copy tracking number">
+          <Link
+            to={pkgRowHref(r)}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            className="font-normal text-ink-900 hover:underline"
+          >
+            {r.tk}
+          </Link>
+        </HoverCopy>
+      ),
+    },
+    {
+      key: "customer",
+      label: "Customer",
+      render: (r) => {
+        const c = tkCustomerParts(r);
+        const phone = r.customer_phone || r.phone;
+        return (
+          <div className="leading-tight">
+            <div className="font-medium text-ink-900">
+              <HoverCopy
+                value={c.name && c.name !== "—" ? c.name : ""}
+                label="Copy customer name"
+              >
+                <span>{c.name}</span>
+              </HoverCopy>
+              <span className="ml-2 text-xs text-ink-600/55">
+                {fmtCustomerId(c.id)}
+              </span>
+            </div>
+            {phone && (
+              <div className="mt-0.5 text-xs text-ink-600/55">
+                <HoverCopy value={phone} label="Copy phone">
+                  <span>{phone}</span>
+                </HoverCopy>
+              </div>
+            )}
+          </div>
+        );
+      },
+    },
+    SHIPPING_FEE_COL,
+    { key: "status", label: "Status", status: true },
+  ];
+
+  const tabBtn = (key, label, count) => (
+    <button
+      key={key}
+      type="button"
+      onClick={() => setTab(key)}
+      className={`flex items-center gap-1.5 text-sm font-semibold pb-3 cbx-tabline border-b-2 -mb-px transition-colors duration-200 ${
+        tab === key
+          ? "text-signal-blue border-signal-blue"
+          : "text-ink-600/50 border-transparent hover:text-signal-blue hover:border-signal-blue"
+      }`}
+    >
+      {label}
+      {count != null && (
+        <span className="bg-mist-100 text-ink-600/60 text-[11px] px-1.5 py-0.5 rounded-sm">
+          {count}
+        </span>
+      )}
+    </button>
+  );
+
+  return (
+    <div className="space-y-5">
+      <h1 className="font-display font-bold text-xl text-ink-900">
+        Warehouse Received (Destination)
+      </h1>
+      <div className="flex items-center gap-5 border-b border-mist-200">
+        {tabBtn("scan", "Scan Receive")}
+        {tabBtn("listing", "Listing", rows.length)}
+      </div>
+
+      {tab === "listing" ? (
+        <div className="cb-surface cb-card">
+          <div className="flex items-center gap-3 flex-wrap px-4 lg:px-5 py-3 border-b border-mist-200">
+            <div className="flex h-10 min-w-[300px] items-center rounded-xl border border-slate-200 bg-white transition-colors hover:border-slate-300 focus-within:border-blue-500 focus-within:hover:border-blue-500 sm:w-[420px]">
+              <CbSelect
+                compact
+                className="h-full w-[170px] shrink-0 border-r border-slate-200 [&_button]:!h-full [&_button]:!rounded-l-xl [&_button]:!rounded-r-none [&_button]:!border-0 [&_button]:font-medium"
+                value={field}
+                onChange={(v) => setField(v || "uid")}
+                options={fieldOptions}
+              />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={`Search ${fieldOptions.find((o) => o.value === field)?.label}`}
+                style={{ outline: "none", boxShadow: "none", border: 0 }}
+                className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm placeholder:text-slate-400"
+              />
+              <span className="flex h-full w-10 shrink-0 items-center justify-center border-l border-slate-200 text-slate-400">
+                <Search size={15} />
+              </span>
+            </div>
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-red-50 px-4 text-sm font-semibold text-red-600 hover:bg-red-100"
+              >
+                <Icons.X size={14} /> Clear
+              </button>
+            )}
+            <DateRangeFilter
+              label="Updated At"
+              value={range}
+              onChange={setRange}
+            />
+            <CbSelect
+              compact
+              value={wh}
+              onChange={setWh}
+              allowClear
+              clearLabel="All warehouses"
+              placeholder="Warehouse"
+              icon={Icons.Warehouse}
+              options={warehouses.map((w) => ({ value: w, label: w }))}
+            />
+            <div className="ml-auto flex items-center gap-2">
+              <button
+                type="button"
+                onClick={exportCsv}
+                disabled={!filtered.length}
+                className="h-10 w-10 flex items-center justify-center rounded-md border border-mist-200 hover:bg-mist-50 disabled:opacity-40"
+                aria-label="Export CSV"
+                title="Export CSV"
+              >
+                <Icons.Download size={16} />
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  setSpin(true);
+                  try {
+                    await refetch?.();
+                  } finally {
+                    setSpin(false);
+                  }
+                }}
+                className="h-10 w-10 flex items-center justify-center rounded-md border border-mist-200 hover:bg-mist-50"
+                aria-label="Refresh"
+              >
+                <Icons.RefreshCw
+                  size={16}
+                  className={spin ? "animate-spin" : ""}
+                />
+              </button>
+            </div>
+          </div>
+          <DataTable
+            columns={columns}
+            rows={filtered}
+            loading={enter || !ready || (loading && !rows.length)}
+            skeletonRows={6}
+            onRowClick={(r) =>
+              window.open(pkgRowHref(r), "_blank", "noopener,noreferrer")
+            }
+          />
+        </div>
+      ) : (
+        <>
+          <div className="cb-surface cb-card flex flex-wrap items-center gap-x-8 gap-y-3 px-5 py-4">
+            <div>
+              <div className="text-xs text-ink-600/60">Scanned</div>
+              <div className="text-2xl font-medium text-signal-teal">
+                {okCount}
+              </div>
+            </div>
+            <div>
+              <div className="text-xs text-ink-600/60">Failed</div>
+              <div
+                className={`text-2xl font-medium ${failCount ? "text-signal-red" : "text-ink-900"}`}
+              >
+                {failCount}
+              </div>
+            </div>
+            <div className="min-w-0 border-l border-mist-200 pl-8">
+              <div className="text-xs text-ink-600/60">Last scan</div>
+              <div
+                className={`truncate text-sm ${lastScan ? (lastScan.ok ? "text-signal-teal" : "text-signal-red") : "text-ink-600/50"}`}
+              >
+                {lastScan
+                  ? `${lastScan.text} · ${lastScan.at.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })}`
+                  : "Scan a QR code to start"}
+              </div>
+            </div>
+          </div>
+          <div className="cb-surface cb-card p-5">
+            <div className="grid gap-4 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
+              <TkScanField
+                label="Scan Tracking Number Or QR Code *"
+                value={tkInput}
+                onChange={(v) => {
+                  setTkInput(v);
+                  scan.onInput(v);
+                }}
+                scan={scan}
+              />
+              <div className="space-y-1.5">
+                <label className="block text-sm font-semibold text-ink-900">
+                  Warehouse
+                </label>
+                <CbSelect
+                  value={branchSel}
+                  onChange={(v) => setBranchSel(v || "")}
+                  allowClear
+                  clearLabel="Auto (TK's receiving branch)"
+                  placeholder="Auto (TK's receiving branch)"
+                  options={branches.map((w) => ({
+                    value: w.code,
+                    label: w.name ? `${w.name} (${w.code})` : w.code,
+                  }))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-sm font-semibold text-ink-900">
+                  Shelf Number
+                </label>
+                <input
+                  list="whr-shelves"
+                  value={shelf}
+                  maxLength={12}
+                  onChange={(e) => setShelf(e.target.value.toUpperCase())}
+                  placeholder="e.g. A1 (optional)"
+                  className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold tracking-wide text-ink-900 outline-none transition-colors hover:border-slate-300 focus:border-blue-500"
+                />
+                <datalist id="whr-shelves">
+                  {shelfSuggestions.map((v) => (
+                    <option key={v} value={v} />
+                  ))}
+                </datalist>
+              </div>
+            </div>
+            <p className="mt-3 text-xs text-ink-600/60">
+              Scan a TK that is at <b>Shipping To Branch</b> to receive it into
+              the warehouse (status → Inbound Warehouse) and put it on the shelf
+              above. Scan a TK that is already received together with a shelf
+              number to move it to another shelf.
+            </p>
+          </div>
+          {recent.length > 0 && (
+            <div className="cb-surface cb-card">
+              <div className="border-b border-mist-200 px-5 py-3 text-sm font-semibold text-ink-900">
+                Received in this session
+              </div>
+              <ul className="divide-y divide-mist-100">
+                {recent.map((r, idx) => (
+                  <li
+                    key={`${r.tk}-${idx}`}
+                    className="flex items-center justify-between gap-3 px-5 py-2.5 text-sm"
+                  >
+                    <span className="font-medium text-ink-900">{r.tk}</span>
+                    <span className="text-ink-600/70">{r.text}</span>
+                    <span className="text-xs text-ink-600/50">
+                      {r.at.toLocaleTimeString("en-US", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
+      )}
+      {shelfEdit && (
+        <AppModal
+          title={shelfEdit.r.shelf_number ? "Change Shelf" : "Assign Shelf"}
+          className="cbx-modal-fin"
+          onClose={() => setShelfEdit(null)}
+          onSubmit={(e) => {
+            e.preventDefault();
+            saveShelfEdit();
+          }}
+          error={shelfEdit.error}
+          busy={shelfEdit.saving}
+          submitLabel="Save"
+          busyLabel="Saving…"
+        >
+          <div className="space-y-3">
+            <div className="text-sm text-ink-600/70">
+              Tracking Number:{" "}
+              <span className="font-semibold text-ink-900">
+                {shelfEdit.r.tk}
+              </span>
+            </div>
+            <div>
+              <label className={LABEL_CLS}>Shelf Number</label>
+              <input
+                autoFocus
+                list="cbx-whr-shelves"
+                value={shelfEdit.value}
+                maxLength={12}
+                onChange={(e) =>
+                  setShelfEdit((m) => ({
+                    ...m,
+                    value: e.target.value.toUpperCase(),
+                  }))
+                }
+                placeholder="e.g. A9 (empty = remove)"
+                className={INPUT_CLS}
+              />
+              <datalist id="cbx-whr-shelves">
+                {shelfSuggestions.map((x) => (
+                  <option key={x} value={x} />
+                ))}
+              </datalist>
+            </div>
+          </div>
+        </AppModal>
+      )}
+    </div>
   );
 }
 
@@ -16666,7 +17477,7 @@ function DataTable({
                     ) : col.linkTo ? (
                       <Link
                         to={col.linkTo(row)}
-                        className="font-medium text-signal-blue hover:underline"
+                        className={`font-medium hover:underline ${col.key === "tk" ? "text-ink-900" : "text-signal-blue"}`}
                       >
                         {fmtCustomerText(row[col.key])}
                       </Link>
@@ -17123,6 +17934,14 @@ function useStaffEmailOf() {
   return (actor) => {
     const raw = String(actor ?? "").trim();
     if (!raw || raw.includes("@")) return raw;
+    // A bare user id (e.g. a customer paying from their wallet) is not a
+    // readable name — show who it is instead of the raw UUID.
+    if (
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        raw,
+      )
+    )
+      return "Customer";
     // Scanner rows look like "Name — TK 123": resolve only the name part.
     const [head, ...rest] = raw.split(" — ");
     const email = _staffEmailMap?.[head.trim().toLowerCase()];
@@ -20052,7 +20871,7 @@ function Layout() {
         <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden overscroll-x-none p-4 lg:p-6 xl:p-7">
           <div
             key={pathname}
-            className={`cb-page-enter${pathname === "/settings" || pathname === "/shop/settings" ? " is-settings" : ""}${pathname === "/cn-orders" || pathname === "/packages" || pathname === "/wh-arrived" || pathname === "/inbound-origin" || pathname === "/outbound-origin" ? " is-wide" : ""}`}
+            className={`cb-page-enter${pathname === "/settings" || pathname === "/shop/settings" ? " is-settings" : ""}${pathname === "/cn-orders" || pathname === "/packages" || pathname === "/wh-arrived" || pathname === "/wh-received" || pathname === "/inbound-origin" || pathname === "/outbound-origin" ? " is-wide" : ""}`}
           >
             <Outlet />
           </div>
@@ -23229,9 +24048,303 @@ const EMPTY_ADV = {
   cargo: "",
   size: "",
   warehouse: "",
+  method: "",
+  branch: "",
+  feeMin: "",
+  feeMax: "",
   from: "",
   to: "",
 };
+
+// Search results pulled from the live database, kept for the session so the
+// same search opens instantly; refreshed only when the package data changes.
+const TK_SEARCH_CACHE = new Map();
+// Shipment Lookup results, same idea (key = field + query).
+const LOOKUP_CACHE = new Map();
+// CN Purchase Orders live search (key = field + query + filters).
+const CN_SEARCH_CACHE = new Map();
+
+const TK_SEARCH_FIELDS = [
+  { value: "uid", label: "Customer ID" },
+  { value: "order", label: "Order ID" },
+  { value: "tk", label: "Tracking Number" },
+];
+
+// Filters offered by "More filters" (replaces the old Advanced filters panel).
+const EXTRA_FILTERS = [
+  {
+    key: "fee",
+    label: "Shipping Fee",
+    icon: "DollarSign",
+    active: (a) => !!(a.feeMin || a.feeMax),
+  },
+  {
+    key: "outbound",
+    label: "Outbound Status",
+    icon: "Truck",
+    field: "outbound",
+    active: (a) => !!a.outbound,
+    options: () =>
+      ["Not Shipped", ...PACKAGE_STAGES.slice(1)].map((v) => ({
+        value: v,
+        label: v,
+      })),
+  },
+  {
+    key: "inbound",
+    label: "Inbound Status",
+    icon: "PackageCheck",
+    field: "inbound",
+    active: (a) => !!a.inbound,
+    options: () => INBOUND_STATUSES.map((v) => ({ value: v, label: v })),
+  },
+  {
+    key: "cargo",
+    label: "Cargo Type",
+    icon: "Package",
+    field: "cargo",
+    active: (a) => !!a.cargo,
+    options: () => CARGO_TYPES.map((v) => ({ value: v, label: v })),
+  },
+  {
+    key: "size",
+    label: "Size",
+    icon: "Ruler",
+    field: "size",
+    active: (a) => !!a.size,
+    options: () =>
+      SIZE_CHOICES.map((v) => ({
+        value: v,
+        label: v === "OVER" ? "> L (CBM)" : v,
+      })),
+  },
+  {
+    key: "cwh",
+    label: "China Warehouse",
+    icon: "Building2",
+    field: "warehouse",
+    active: (a) => !!a.warehouse,
+    options: (rows) =>
+      [...new Set(rows.map((r) => r.warehouse).filter(Boolean))]
+        .sort()
+        .map((v) => ({ value: v, label: v })),
+  },
+];
+
+// Keep a dropdown inside its table card: flip to right-aligned when it would
+// overflow the toolbar's right edge.
+function useAlignRight(open, ref, width) {
+  const [right, setRight] = useState(false);
+  useLayoutEffect(() => {
+    if (!open || !ref.current) return;
+    const chip = ref.current.getBoundingClientRect();
+    const box = (
+      ref.current.parentElement || document.body
+    ).getBoundingClientRect();
+    setRight(
+      chip.left + width > box.right - 4 && chip.right - width >= box.left,
+    );
+  }, [open, ref, width]);
+  return right;
+}
+
+// Toolbar filter chip + menu (same chip look as Filter / Date range).
+function ChipSelect({
+  icon,
+  label,
+  value,
+  onChange,
+  options,
+  clearLabel = "All",
+  width = 230,
+  defaultOpen = false,
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  const [q, setQ] = useState("");
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => {
+      if (ref.current && !ref.current.contains(e.target)) setOpen(false);
+    };
+    const onKey = (e) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  const alignRight = useAlignRight(open, ref, width);
+  const Ic = icon ? Icons[icon] : null;
+  const sel = options.find((o) => o.value === value);
+  const shown = q.trim()
+    ? options.filter((o) =>
+        o.label.toLowerCase().includes(q.trim().toLowerCase()),
+      )
+    : options;
+  const pick = (v) => {
+    onChange(v);
+    setOpen(false);
+    setQ("");
+  };
+  return (
+    <div className="relative" ref={ref}>
+      <button
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className={`cbx-chip${value ? " is-active" : ""}`}
+      >
+        {Ic && <Ic size={16} />}
+        {sel ? sel.label : label}
+        <Icons.ChevronDown size={15} />
+      </button>
+      {open && (
+        <div
+          role="listbox"
+          style={{ width }}
+          className={`absolute ${alignRight ? "right-0" : "left-0"} top-full z-30 mt-1.5 max-h-[320px] overflow-auto rounded-xl border border-mist-200 bg-white p-1.5 shadow-lg`}
+        >
+          {options.length > 7 && (
+            <input
+              autoFocus
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search…"
+              className="mb-1 w-full rounded-lg border border-mist-200 px-3 py-1.5 text-sm outline-none focus:border-signal-blue"
+            />
+          )}
+          <button
+            type="button"
+            onClick={() => pick("")}
+            className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm hover:bg-mist-50 ${
+              !value ? "font-semibold text-signal-blue" : "text-ink-600/70"
+            }`}
+          >
+            {clearLabel}
+            {!value && <Icons.Check size={15} />}
+          </button>
+          {shown.map((o) => (
+            <button
+              key={o.value}
+              type="button"
+              role="option"
+              aria-selected={o.value === value}
+              onClick={() => pick(o.value)}
+              className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-mist-50 ${
+                o.value === value
+                  ? "bg-signal-blue/10 font-semibold text-signal-blue"
+                  : "text-ink-900"
+              }`}
+            >
+              <span className="truncate">{o.label}</span>
+              {o.value === value && <Icons.Check size={15} />}
+            </button>
+          ))}
+          {!shown.length && (
+            <div className="px-3 py-2 text-sm text-ink-600/55">No results</div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// "$ Shipping Fee" chip → popover with Min / Max + Clear / Apply.
+function FeeRangeFilter({ min, max, onApply, defaultOpen = false }) {
+  const [open, setOpen] = useState(defaultOpen);
+  const [a, setA] = useState(min || "");
+  const [b, setB] = useState(max || "");
+  const ref = useRef(null);
+  useEffect(() => {
+    setA(min || "");
+    setB(max || "");
+  }, [min, max]);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => {
+      if (ref.current && !ref.current.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [open]);
+  const alignRight = useAlignRight(open, ref, 340);
+  const active = min !== "" || max !== "";
+  const label = active
+    ? `$${min !== "" ? min : "0"} – ${max !== "" ? "$" + max : "∞"}`
+    : "Shipping Fee";
+  return (
+    <div className="relative" ref={ref}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className={`cbx-chip${active ? " is-active" : ""}`}
+      >
+        <Icons.DollarSign size={16} />
+        {label}
+        <Icons.ChevronDown size={15} />
+      </button>
+      {open && (
+        <div
+          className={`absolute ${alignRight ? "right-0" : "left-0"} top-full mt-1.5 z-30 w-[340px] max-w-[calc(100vw-32px)] rounded-xl border border-mist-200 bg-white p-3.5 shadow-lg`}
+        >
+          <div className="mb-2 text-sm text-ink-600/60">Shipping Fee</div>
+          <div className="flex items-center gap-2 rounded-xl border border-mist-200 px-3 py-1.5">
+            <span className="text-ink-600/50">$</span>
+            <input
+              type="number"
+              min="0"
+              step="any"
+              inputMode="decimal"
+              value={a}
+              onChange={(e) => setA(e.target.value)}
+              placeholder="Min"
+              className="w-full bg-transparent py-1 text-sm outline-none"
+            />
+            <span className="text-ink-600/40">—</span>
+            <span className="text-ink-600/50">$</span>
+            <input
+              type="number"
+              min="0"
+              step="any"
+              inputMode="decimal"
+              value={b}
+              onChange={(e) => setB(e.target.value)}
+              placeholder="Max"
+              className="w-full bg-transparent py-1 text-sm outline-none"
+            />
+          </div>
+          <div className="mt-3 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setA("");
+                setB("");
+                onApply("", "");
+                setOpen(false);
+              }}
+              className="rounded-lg border border-mist-200 bg-white px-3.5 py-1.5 text-sm font-semibold text-ink-900 hover:bg-mist-50"
+            >
+              Clear
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onApply(a, b);
+                setOpen(false);
+              }}
+              className="rounded-lg bg-signal-blue px-3.5 py-1.5 text-sm font-semibold text-white hover:opacity-90"
+            >
+              Apply
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function AdvancedTkFilters({ adv, setAdv, rows, hideDates = false }) {
   const warehouses = [...new Set(rows.map((r) => r.warehouse).filter(Boolean))];
@@ -23644,7 +24757,23 @@ function ListPage({
   const [scanFocusKey, setScanFocusKey] = useState(0);
   const [formTk, setFormTk] = useState(""); // TK handed from the inline Inbound scanner
   const [adv, setAdv] = useState(EMPTY_ADV);
-  const [showAdv, setShowAdv] = useState(false);
+  const { rows: cbWhRows } = useWarehouses();
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [searchField, setSearchField] = useState("uid");
+  const [searchDraft, setSearchDraft] = useState("");
+  const [extra, setExtra] = useState([]); // filters added from "More filters"
+  const [lastAdded, setLastAdded] = useState("");
+  const moreRef = useRef(null);
+  const moreRight = useAlignRight(showMoreMenu, moreRef, 240);
+  useEffect(() => {
+    if (!showMoreMenu) return undefined;
+    const onDown = (e) => {
+      if (moreRef.current && !moreRef.current.contains(e.target))
+        setShowMoreMenu(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [showMoreMenu]);
   const [dateRange, setDateRange] = useState(EMPTY_DATE_RANGE);
   // Each list page has its own date meaning (Registered / Scan In / Scan Out…),
   // so a range picked on one page must not carry over to the next.
@@ -23779,13 +24908,107 @@ function ListPage({
     return () => clearTimeout(tm);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [packages]);
-  const listLoading = pkgServerMode
-    ? pkgLoading
-    : isLinkedTk
-      ? enterLoading || !packagesReady
-      : isExceptionsModule
-        ? !packagesReady
-        : !tableReady;
+  // ── Live search (Inbound / Outbound Origin) ──────────────────────────────
+  // Runs only when the user presses Enter / the search icon. Reads the real
+  // database (skeleton while loading), caches per search, and re-reads quietly
+  // only when the package data has changed since.
+  const [searchRows, setSearchRows] = useState(null);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [dataVer, setDataVer] = useState(0);
+  const dataVerFirst = useRef(true);
+  useEffect(() => {
+    if (dataVerFirst.current) {
+      dataVerFirst.current = false;
+      return;
+    }
+    setDataVer((v) => v + 1);
+  }, [packages]);
+  const liveSearchOn =
+    isLinkedTk && !!supabase && user?.role !== "Customer" && !!search.trim();
+  useEffect(() => {
+    if (!liveSearchOn) {
+      setSearchRows(null);
+      setSearchLoading(false);
+      return undefined;
+    }
+    const term = search.trim();
+    const key = `${path}|${searchField}|${term.toLowerCase()}`;
+    const hit = TK_SEARCH_CACHE.get(key);
+    let cancelled = false;
+    if (hit) {
+      // Cached: still show the skeleton briefly so rows don't pop in.
+      setSearchRows(null);
+      setSearchLoading(true);
+    } else {
+      setSearchRows(null);
+      setSearchLoading(true);
+    }
+    (async () => {
+      if (hit) {
+        await new Promise((r) => setTimeout(r, 380));
+        if (cancelled) return;
+        setSearchRows(hit.rows);
+        setSearchLoading(false);
+        if (hit.ver === dataVer) return;
+      }
+      let rows = [];
+      let failed = null;
+      const id = term.replace(/\D/g, "");
+      const safe = term.replace(/[%,()"\\*]/g, "");
+      if (searchField === "uid" ? id : safe) {
+        let q = supabase.from("packages").select("*");
+        if (stageForThisPage) q = q.eq("status", stageForThisPage);
+        if (searchField === "uid")
+          q = q.or(`customer.ilike."${id} · %",customer.eq."${id}"`);
+        else if (searchField === "order") q = q.ilike("order_no", `%${safe}%`);
+        else q = q.ilike("tk", `%${safe}%`);
+        const res = await q
+          .order("created_at", { ascending: false })
+          .limit(500);
+        failed = res.error;
+        rows = res.data || [];
+      }
+      if (cancelled) return;
+      if (failed) {
+        emitCBToast("err", "Search failed", failed.message || "");
+        setSearchRows([]);
+        setSearchLoading(false);
+        return;
+      }
+      const need = [
+        ...new Set(rows.map((r) => r.cn_order_id).filter(Boolean)),
+      ].filter((cid) => !CN_ORDER_NO_BY_ID[cid]);
+      if (need.length) {
+        const { data: cns } = await supabase
+          .from("cn_orders")
+          .select("id,order_id,shipping_method")
+          .in("id", need);
+        if (cancelled) return;
+        (cns || []).forEach((c) => {
+          CN_ORDER_NO_BY_ID[c.id] = c.order_id;
+          CN_SHIP_METHOD_BY_ID[c.id] = c.shipping_method || "";
+        });
+      }
+      const out = rows.map(decoratePackageRow);
+      TK_SEARCH_CACHE.set(key, { rows: out, ver: dataVer });
+      setSearchRows(out);
+      setSearchLoading(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveSearchOn, path, search, searchField, dataVer]);
+  const listLoading =
+    liveSearchOn && searchLoading
+      ? true
+      : pkgServerMode
+        ? pkgLoading
+        : isLinkedTk
+          ? enterLoading || !packagesReady
+          : isExceptionsModule
+            ? !packagesReady
+            : !tableReady;
   const visiblePackages = packages.filter(
     (p) =>
       user?.role !== "Customer" ||
@@ -23817,7 +25040,9 @@ function ListPage({
   const displayRows = pkgServerMode
     ? pkgRows
     : isLinkedTk
-      ? linkedRows
+      ? liveSearchOn && searchRows
+        ? searchRows
+        : linkedRows
       : isExceptionsModule
         ? exceptionRows
         : numberedUserRows;
@@ -23840,8 +25065,18 @@ function ListPage({
     // when a column isn't on screen; other modules search visible columns.
     const matchesSearch =
       !search ||
+      (liveSearchOn && searchRows !== null) ||
       (isLinkedTk
-        ? [row.tk, row.customer, row.order_no, row.container_no, row.container]
+        ? searchField === "order"
+          ? [row.order_no]
+          : searchField === "tk"
+            ? [row.tk]
+            : [
+                String(tkCustomerParts(row).id).replace(/\D/g, "") ===
+                  search.replace(/\D/g, "") && search.replace(/\D/g, "")
+                  ? search
+                  : "",
+              ]
         : isUsersModule
           ? usersField === "email"
             ? [row.email, row.username]
@@ -23878,6 +25113,14 @@ function ListPage({
       (!adv.cargo || row.cargo_type === adv.cargo) &&
       (!adv.size || row.size_class === adv.size) &&
       (!adv.warehouse || row.warehouse === adv.warehouse) &&
+      (!adv.method || row.ship_method === adv.method) &&
+      (!adv.branch || row.dest_branch_code === adv.branch) &&
+      (adv.feeMin === "" ||
+        adv.feeMin === undefined ||
+        (shownFeeOf(row) !== null && shownFeeOf(row) >= Number(adv.feeMin))) &&
+      (adv.feeMax === "" ||
+        adv.feeMax === undefined ||
+        (shownFeeOf(row) !== null && shownFeeOf(row) <= Number(adv.feeMax))) &&
       (!adv.from || (day && day >= adv.from)) &&
       (!adv.to || (day && day <= adv.to));
     return matchesSearch && matchesStatus && matchesAdv && matchesDate;
@@ -23930,6 +25173,7 @@ function ListPage({
   );
   function clearAllFilters() {
     setSearch("");
+    setSearchDraft("");
     setUsersRole("");
     setUsersWh("");
     setStatusFilter("");
@@ -24120,64 +25364,129 @@ function ListPage({
           />
         ) : (
           <div className="flex items-center gap-3 px-4 lg:px-5 py-4 border-b border-mist-200 flex-wrap">
-            <div className="cbx-searchbox">
-              <Search
-                size={15}
-                className="text-ink-600/40"
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                aria-label="Search"
-                placeholder="Search…"
-                value={search}
-                onChange={resetToFirstPage((e) => setSearch(e.target.value))}
-                className="bg-transparent outline-none text-sm w-full placeholder:text-ink-600/40"
-              />
-            </div>
-
-            <div className="relative" ref={filterRef}>
-              <button
-                type="button"
-                aria-haspopup="menu"
-                aria-expanded={showFilterMenu}
-                onClick={() => setShowFilterMenu((v) => !v)}
-                disabled={!statusColumn}
-                className={`cbx-chip${statusFilter ? " is-active" : ""}`}
-              >
-                <Filter size={16} />
-                {statusFilter || t("Filter")}
-                <Icons.ChevronDown size={15} />
-              </button>
-              {showFilterMenu && statusColumn && (
-                <div
-                  role="menu"
-                  className="absolute left-0 mt-1 w-44 bg-white border border-mist-200 rounded-md shadow-lg py-1 z-20"
-                >
+            {isLinkedTk ? (
+              <>
+                <div className="flex h-11 min-w-[300px] items-center rounded-xl border border-slate-200 bg-white transition-colors hover:border-slate-300 focus-within:border-blue-500 focus-within:hover:border-blue-500 sm:w-[430px]">
+                  <CbSelect
+                    compact
+                    className="h-full w-[170px] shrink-0 border-r border-slate-200 [&_button]:!h-full [&_button]:!rounded-l-xl [&_button]:!rounded-r-none [&_button]:!border-0 [&_button]:font-medium"
+                    value={searchField}
+                    onChange={(v) => {
+                      setSearchField(v || "uid");
+                      setPage(0);
+                    }}
+                    options={TK_SEARCH_FIELDS}
+                  />
+                  <input
+                    value={searchDraft}
+                    onChange={(e) => {
+                      setSearchDraft(e.target.value);
+                      if (!e.target.value.trim() && search) {
+                        setSearch("");
+                        setPage(0);
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        setSearch(searchDraft.trim());
+                        setPage(0);
+                      }
+                    }}
+                    placeholder={`Search ${TK_SEARCH_FIELDS.find((o) => o.value === searchField)?.label}`}
+                    aria-label="Search"
+                    style={{ outline: "none", boxShadow: "none", border: 0 }}
+                    className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm placeholder:text-slate-400"
+                  />
                   <button
-                    onClick={resetToFirstPage(() => {
-                      setStatusFilter("");
-                      setShowFilterMenu(false);
-                    })}
-                    className="w-full text-left px-3 py-1.5 text-sm hover:bg-mist-50 text-ink-600/60"
+                    type="button"
+                    title="Search"
+                    aria-label="Search"
+                    onClick={() => {
+                      setSearch(searchDraft.trim());
+                      setPage(0);
+                    }}
+                    className="flex h-full w-10 shrink-0 items-center justify-center border-l border-slate-200 text-slate-400 hover:text-signal-blue"
                   >
-                    All
+                    <Search size={15} />
                   </button>
-                  {statusOptions.map((opt) => (
+                </div>
+                {(search || searchDraft) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearch("");
+                      setSearchDraft("");
+                      setPage(0);
+                    }}
+                    className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-red-50 px-4 text-sm font-semibold text-red-600 hover:bg-red-100"
+                  >
+                    <Icons.X size={14} /> Clear
+                  </button>
+                )}
+              </>
+            ) : (
+              <div className="cbx-searchbox">
+                <Search
+                  size={15}
+                  className="text-ink-600/40"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  aria-label="Search"
+                  placeholder="Search…"
+                  value={search}
+                  onChange={resetToFirstPage((e) => setSearch(e.target.value))}
+                  className="bg-transparent outline-none text-sm w-full placeholder:text-ink-600/40"
+                />
+              </div>
+            )}
+
+            {!isLinkedTk && (
+              <div className="relative" ref={filterRef}>
+                <button
+                  type="button"
+                  aria-haspopup="menu"
+                  aria-expanded={showFilterMenu}
+                  onClick={() => setShowFilterMenu((v) => !v)}
+                  disabled={!statusColumn}
+                  className={`cbx-chip${statusFilter ? " is-active" : ""}`}
+                >
+                  <Filter size={16} />
+                  {statusFilter || t("Filter")}
+                  <Icons.ChevronDown size={15} />
+                </button>
+                {showFilterMenu && statusColumn && (
+                  <div
+                    role="menu"
+                    className="absolute left-0 mt-1 w-44 bg-white border border-mist-200 rounded-md shadow-lg py-1 z-20"
+                  >
                     <button
-                      key={opt}
                       onClick={resetToFirstPage(() => {
-                        setStatusFilter(opt);
+                        setStatusFilter("");
                         setShowFilterMenu(false);
                       })}
-                      className="w-full text-left px-3 py-1.5 text-sm hover:bg-mist-50 text-ink-800"
+                      className="w-full text-left px-3 py-1.5 text-sm hover:bg-mist-50 text-ink-600/60"
                     >
-                      {opt}
+                      All
                     </button>
-                  ))}
-                </div>
-              )}
-            </div>
+                    {statusOptions.map((opt) => (
+                      <button
+                        key={opt}
+                        onClick={resetToFirstPage(() => {
+                          setStatusFilter(opt);
+                          setShowFilterMenu(false);
+                        })}
+                        className="w-full text-left px-3 py-1.5 text-sm hover:bg-mist-50 text-ink-800"
+                      >
+                        {opt}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {dateCol && (
               <DateRangeFilter
@@ -24188,18 +25497,140 @@ function ListPage({
             )}
 
             {isLinkedTk && (
-              <button
-                onClick={() => setShowAdv((v) => !v)}
-                className={`cbx-chip is-dashed${advCount > 0 ? " is-active" : ""}`}
-              >
-                <Icons.SlidersHorizontal size={16} />
-                {t("Advanced filters")}
-                {advCount > 0 && (
-                  <span className="bg-signal-blue text-white text-[11px] px-1.5 rounded-sm">
-                    {advCount}
-                  </span>
+              <>
+                <ChipSelect
+                  icon="Warehouse"
+                  value={adv.branch || ""}
+                  onChange={(v) => {
+                    setPage(0);
+                    setAdv((a) => ({ ...a, branch: v || "" }));
+                  }}
+                  clearLabel="All Warehouses"
+                  label="Warehouse"
+                  options={(cbWhRows || [])
+                    .filter(
+                      (w) => w.type === "cambodia" && w.status !== "Inactive",
+                    )
+                    .sort((a, b) =>
+                      String(a.code).localeCompare(String(b.code)),
+                    )
+                    .map((w) => ({
+                      value: w.code,
+                      label: w.name ? `${w.name} (${w.code})` : w.code,
+                    }))}
+                />
+                <ChipSelect
+                  icon="Truck"
+                  value={adv.method || ""}
+                  onChange={(v) => {
+                    setPage(0);
+                    setAdv((a) => ({ ...a, method: v || "" }));
+                  }}
+                  clearLabel="All Methods"
+                  label="Shipping Method"
+                  options={["Land", "Sea", "Air"].map((m) => ({
+                    value: m,
+                    label: m,
+                  }))}
+                />
+                <ChipSelect
+                  icon="Layers"
+                  value={adv.type || ""}
+                  onChange={(v) => {
+                    setPage(0);
+                    setAdv((a) => ({ ...a, type: v || "" }));
+                  }}
+                  clearLabel="All Types"
+                  label="Type"
+                  options={[
+                    { value: "Shipment", label: "Shipment" },
+                    { value: "Parse Link", label: "Parse Link" },
+                  ]}
+                />
+                {EXTRA_FILTERS.filter(
+                  (f) => extra.includes(f.key) || f.active(adv),
+                ).map((f) =>
+                  f.key === "fee" ? (
+                    <FeeRangeFilter
+                      key="fee"
+                      defaultOpen={lastAdded === "fee"}
+                      min={adv.feeMin || ""}
+                      max={adv.feeMax || ""}
+                      onApply={(lo, hi) => {
+                        setPage(0);
+                        setAdv((a) => ({ ...a, feeMin: lo, feeMax: hi }));
+                      }}
+                    />
+                  ) : (
+                    <ChipSelect
+                      key={f.key}
+                      icon={f.icon}
+                      label={f.label}
+                      defaultOpen={lastAdded === f.key}
+                      value={adv[f.field] || ""}
+                      onChange={(v) => {
+                        setPage(0);
+                        setAdv((a) => ({ ...a, [f.field]: v || "" }));
+                      }}
+                      clearLabel={`All ${f.label}`}
+                      options={f.options(displayRows)}
+                    />
+                  ),
                 )}
-              </button>
+              </>
+            )}
+            {isLinkedTk && (
+              <div className="relative" ref={moreRef}>
+                <button
+                  type="button"
+                  aria-haspopup="menu"
+                  aria-expanded={showMoreMenu}
+                  onClick={() => setShowMoreMenu((v) => !v)}
+                  className="cbx-chip is-dashed"
+                >
+                  <Icons.SlidersHorizontal size={16} />
+                  More filters
+                  <Icons.ChevronDown size={15} />
+                </button>
+                {showMoreMenu && (
+                  <div
+                    role="menu"
+                    className={`absolute ${moreRight ? "right-0" : "left-0"} top-full z-30 mt-1.5 w-60 rounded-xl border border-mist-200 bg-white p-1.5 shadow-lg`}
+                  >
+                    <div className="px-3 pb-1 pt-1.5 text-xs text-ink-600/55">
+                      Add filter
+                    </div>
+                    {EXTRA_FILTERS.filter(
+                      (f) => !extra.includes(f.key) && !f.active(adv),
+                    ).map((f) => {
+                      const Ic = Icons[f.icon];
+                      return (
+                        <button
+                          key={f.key}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setExtra((x) => [...x, f.key]);
+                            setLastAdded(f.key);
+                            setShowMoreMenu(false);
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-ink-900 hover:bg-mist-50"
+                        >
+                          {Ic && <Ic size={16} className="text-ink-600/55" />}
+                          {f.label}
+                        </button>
+                      );
+                    })}
+                    {EXTRA_FILTERS.every(
+                      (f) => extra.includes(f.key) || f.active(adv),
+                    ) && (
+                      <div className="px-3 py-2 text-sm text-ink-600/55">
+                        All filters added
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
             <div className="flex-1" />
             <button
@@ -24232,22 +25663,24 @@ function ListPage({
                 );
               }}
               className="cbx-chip"
+              title={t("Export")}
+              aria-label={t("Export")}
             >
               <Download size={16} />
-              {t("Export")}
+              {!isLinkedTk && t("Export")}
             </button>
+            {isLinkedTk && (
+              <button
+                type="button"
+                onClick={() => (pkgServerMode ? refreshPkgPage() : refetch())}
+                className="cbx-chip"
+                title="Refresh"
+                aria-label="Refresh"
+              >
+                <Icons.RefreshCw size={16} />
+              </button>
+            )}
           </div>
-        )}
-        {isLinkedTk && showAdv && (
-          <AdvancedTkFilters
-            adv={adv}
-            setAdv={(fn) => {
-              setPage(0);
-              setAdv(fn);
-            }}
-            rows={displayRows}
-            hideDates={!!dateCol}
-          />
         )}
         {path === "/customers" && quickCustomer && (
           <CustomerQuickView
@@ -27674,6 +29107,15 @@ function ShipmentLookup() {
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
   const { packages } = usePackageTracking();
+  const lookupVer = useRef(0);
+  const lookupVerFirst = useRef(true);
+  useEffect(() => {
+    if (lookupVerFirst.current) {
+      lookupVerFirst.current = false;
+      return;
+    }
+    lookupVer.current += 1;
+  }, [packages]);
   const [searchValue, setSearchValue] = useState(searchParams.get("q") || "");
   const [rows, setRows] = useState([]);
   const [searched, setSearched] = useState(false);
@@ -27754,11 +29196,28 @@ function ShipmentLookup() {
     const query = String(rawValue || "").trim();
     if (!query) return;
 
-    setLoading(true);
+    // Same search seen before → show it instantly; only re-read the database
+    // when the package data changed since (or after 10 minutes).
+    const cacheKey = `${fieldKey}|${query.toLowerCase()}`;
+    const hit = LOOKUP_CACHE.get(cacheKey);
+    const fresh =
+      hit && hit.ver === lookupVer.current && Date.now() - hit.at < 600000;
     setSearched(true);
     setError("");
-    setRows([]);
     setWhFilter("");
+    if (hit) {
+      // Instant data, but not an abrupt pop: a short skeleton, then fade in.
+      setLoading(true);
+      setRows([]);
+      await new Promise((r) => setTimeout(r, 380));
+      setRows(hit.rows);
+      setLoading(false);
+      if (fresh) return;
+    } else {
+      setLoading(true);
+      setRows([]);
+    }
+    const verAtStart = lookupVer.current;
 
     try {
       if (supabase) {
@@ -27988,7 +29447,13 @@ function ShipmentLookup() {
           .filter((o) => !withTk.has(o.id))
           .map(normalizeCnOrderLookupRow);
 
-        setRows([...chinaRows, ...cnOnlyRows]);
+        const outRows = [...chinaRows, ...cnOnlyRows];
+        LOOKUP_CACHE.set(cacheKey, {
+          rows: outRows,
+          ver: verAtStart,
+          at: Date.now(),
+        });
+        setRows(outRows);
       } else {
         // UI-only fallback: same per-field rule over the local registry.
         const upper = query.toUpperCase();
@@ -28027,8 +29492,10 @@ function ShipmentLookup() {
       }
     } catch (err) {
       console.error("[shipment-lookup] search failed", err);
-      setRows([]);
-      setError(err?.message || "Unable to search shipment data.");
+      if (!hit) {
+        setRows([]);
+        setError(err?.message || "Unable to search shipment data.");
+      }
     } finally {
       setLoading(false);
     }
@@ -28233,20 +29700,58 @@ function ShipmentLookup() {
       )}
 
       {loading && (
-        <div className="cb-surface cb-card overflow-hidden">
-          <div className="px-5 py-4 border-b border-mist-200 flex items-center justify-between">
-            <div className="h-5 w-36 rounded bg-mist-100 animate-pulse" />
-            <div className="h-4 w-20 rounded bg-mist-100 animate-pulse" />
+        <SkeletonRegion
+          label="Searching..."
+          className="bg-white border border-mist-200 rounded-xl shadow-panel p-5 space-y-5"
+        >
+          <div className="flex items-center gap-3 border-b border-dashed border-mist-200 pb-4">
+            <Skeleton className="h-12 w-12 !rounded-full" />
+            <div className="space-y-2">
+              <Skeleton className="h-4 w-40" />
+              <Skeleton className="h-3 w-24" delay={80} />
+            </div>
+            <Skeleton className="ml-auto h-9 w-40 !rounded-full" delay={120} />
           </div>
-          <SkeletonRow />
-          <SkeletonRow />
-          <SkeletonRow />
-          <SkeletonRow />
-          <div className="px-5 py-4 flex items-center gap-2 text-xs text-ink-600/50">
-            <span className="w-2 h-2 rounded-full bg-signal-blue animate-pulse" />
-            Loading live data from connected sources...
+          <div className="flex items-center gap-2.5">
+            <Skeleton className="h-6 w-28" />
+            <Skeleton className="h-6 w-7 !rounded-full" delay={60} />
           </div>
-        </div>
+          <div className="rounded-xl border border-mist-200 overflow-hidden">
+            <div className="grid grid-cols-[1.1fr_1.1fr_1.5fr_.9fr_1fr_.5fr_.6fr_1fr] gap-4 bg-mist-50 px-5 py-4">
+              {Array.from({ length: 8 }).map((_, c) => (
+                <Skeleton
+                  key={c}
+                  className="h-3"
+                  style={{ width: skWidth(c, 1) }}
+                  delay={c * 40}
+                />
+              ))}
+            </div>
+            {Array.from({ length: 4 }).map((_, r) => (
+              <div
+                key={r}
+                className="grid grid-cols-[1.1fr_1.1fr_1.5fr_.9fr_1fr_.5fr_.6fr_1fr] items-center gap-4 border-t border-mist-100 px-5 py-4"
+              >
+                {Array.from({ length: 8 }).map((_, c) => (
+                  <div key={c} className="space-y-2">
+                    <Skeleton
+                      className={c === 7 ? "h-7 !rounded-full" : "h-4"}
+                      style={{ width: c === 7 ? "85%" : skWidth(r + c, c) }}
+                      delay={r * 70 + c * 25}
+                    />
+                    {(c === 0 || c === 1) && (
+                      <Skeleton
+                        className="h-3"
+                        style={{ width: "45%" }}
+                        delay={r * 70 + c * 25 + 60}
+                      />
+                    )}
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        </SkeletonRegion>
       )}
 
       {noResults && (
@@ -28261,7 +29766,7 @@ function ShipmentLookup() {
       )}
 
       {!loading && rows.length > 0 && (
-        <div className="bg-white border border-mist-200 rounded-xl shadow-panel p-5 space-y-4">
+        <div className="cbx-result-in bg-white border border-mist-200 rounded-xl shadow-panel p-5 space-y-4">
           {headerRow && (
             <div className="flex items-center gap-3 border-b border-dashed border-mist-200 pb-4">
               <div className="flex h-12 w-12 items-center justify-center rounded-full bg-signal-blue/10 text-signal-blue font-bold">
@@ -28272,13 +29777,36 @@ function ShipmentLookup() {
               </div>
               <div className="min-w-0">
                 <div className="font-semibold text-signal-blue truncate">
-                  {headerName}
+                  {headerCode && /^\d+$/.test(String(headerCode).trim()) ? (
+                    <Link
+                      to={`/customers/${encodeURIComponent(String(headerCode).trim())}`}
+                      className="hover:underline"
+                    >
+                      {headerName}
+                    </Link>
+                  ) : (
+                    headerName
+                  )}
                 </div>
                 <div className="text-xs text-ink-600/55 flex items-center gap-2">
                   <span>ID {headerCode}</span>
                   <button
                     type="button"
-                    onClick={() => navigator.clipboard?.writeText(headerCode)}
+                    onClick={async () => {
+                      const ok = await cnCopyText(String(headerCode));
+                      if (ok)
+                        emitCBToast(
+                          "success",
+                          "Copied",
+                          `Customer ID ${headerCode}`,
+                        );
+                      else
+                        emitCBToast(
+                          "error",
+                          "Copy failed",
+                          "Please copy the number manually.",
+                        );
+                    }}
                     className="font-semibold text-signal-blue hover:underline"
                   >
                     Copy
@@ -30094,6 +31622,10 @@ const LABEL_CSS = `
   .top{display:flex;flex:1;min-height:0;padding:1.6mm 0;border-bottom:.3mm solid #c9d6f0}
   .lf{width:56%;padding-right:3mm;border-right:.3mm solid #c9d6f0;display:flex;flex-direction:column;justify-content:space-between}
   .uid{font-weight:800;font-size:9.5mm;line-height:1;letter-spacing:-.2mm}
+  .idrow{display:flex;align-items:flex-start;justify-content:space-between;gap:2mm}
+  .shelf{border:.35mm solid #0b1f4d;border-radius:1.5mm;padding:.6mm 2.2mm;text-align:center;min-width:11mm}
+  .shelf .cap{font-size:1.8mm}
+  .shelf .sv{font-weight:800;font-size:6.5mm;line-height:1.05}
   .oid{background:#eef3fd;border-radius:1.5mm;padding:1mm 2mm;margin-top:1.2mm}
   .oid .ov{font-weight:800;font-size:4.4mm;line-height:1.15;color:#1d5fe0;letter-spacing:.1mm}
   .bar svg{display:block;width:100%;height:11mm}
@@ -30127,7 +31659,7 @@ function labelPageHtml(d, codes, brand = {}) {
   </div>
   <div class="top">
     <div class="lf">
-      <div><div class="cap">ID:</div><div class="uid">${e(fmtCustomerId(d.customerId))}</div>
+      <div><div class="idrow"><div><div class="cap">ID:</div><div class="uid">${e(fmtCustomerId(d.customerId))}</div></div>${d.shelf ? `<div class="shelf"><div class="cap">Shelf</div><div class="sv">${e(d.shelf)}</div></div>` : ""}</div>
         <div class="oid"><div class="cap">Order ID</div><div class="ov">${e(d.orderNo)}</div></div></div>
       <div>${brand.showBarcode !== false ? `<div class="bar">${codes.barcode}</div>` : ""}<div class="tk">${e(d.tk)}</div></div>
     </div>
@@ -30288,6 +31820,7 @@ function PrintLabelModal({ open, onClose, pkg, custId, custName }) {
         x.freight_fee !== ""
           ? money(x.freight_fee)
           : "—",
+      shelf: String(x.shelf_number || "").trim(),
       containerNo: cno,
       containerSub: c
         ? [c.container_type, c.shipping_method].filter(Boolean).join(" · ")
@@ -37186,10 +38719,10 @@ function ContainersPageInner() {
             key={key}
             type="button"
             onClick={() => switchTab(key)}
-            className={`flex items-center gap-2 pb-2.5 -mb-px text-sm font-medium border-b-2 ${
+            className={`flex items-center gap-2 pb-2.5 -mb-px text-sm font-medium cbx-tabline border-b-2 ${
               tab === key
                 ? "border-signal-blue text-signal-blue"
-                : "border-transparent text-ink-600/55 hover:text-ink-900"
+                : "border-transparent text-ink-600/55 hover:border-signal-blue hover:text-signal-blue"
             }`}
           >
             {label}
@@ -37537,7 +39070,7 @@ function ContainerDetailInner() {
   const tkColumns = [
     {
       key: "tk",
-      label: "TK Number",
+      label: "Tracking Number",
       strong: true,
       linkTo: (r) => `/packages/${r.tk}`,
     },
@@ -37916,7 +39449,7 @@ function ContainerDetailInner() {
                 key={k}
                 type="button"
                 onClick={() => setTab(k)}
-                className={`px-3 py-2 text-sm font-medium -mb-px border-b-2 ${tab === k ? "border-signal-blue text-signal-blue" : "border-transparent text-ink-600/60 hover:text-ink-900"}`}
+                className={`px-3 py-2 text-sm font-medium -mb-px cbx-tabline border-b-2 ${tab === k ? "border-signal-blue text-signal-blue" : "border-transparent text-ink-600/60 hover:border-signal-blue hover:text-signal-blue"}`}
               >
                 {label}
               </button>
@@ -63204,7 +64737,7 @@ function CnHistoryModal({ history, onClose, timeline = null, status = null }) {
           key={k}
           type="button"
           onClick={() => setTab(k)}
-          className={`-mb-px border-b-2 py-3 text-[15px] font-semibold ${tab === k ? "border-blue-600 text-blue-700" : "border-transparent text-slate-500 hover:text-slate-800"}`}
+          className={`-mb-px cbx-tabline border-b-2 py-3 text-[15px] font-semibold ${tab === k ? "border-blue-600 text-blue-700" : "border-transparent text-slate-500 hover:border-blue-600 hover:text-blue-700"}`}
         >
           {label}
         </button>
@@ -63222,26 +64755,47 @@ function CnHistoryModal({ history, onClose, timeline = null, status = null }) {
               No history.
             </p>
           )}
-          {[...history].reverse().map((h) => (
-            <div key={h.id} className="py-3 text-sm">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-[15px] font-semibold text-slate-900">
-                  {h.event === "payment"
-                    ? "Payment"
-                    : h.event === "edit"
-                      ? "Edited"
-                      : h.status || "Note"}
-                </span>
-                <span className="text-xs text-slate-500">
-                  {formatDbTimestamp(h.created_at)}
-                </span>
+          {[...history]
+            .reverse()
+            .filter((h) => {
+              // Staff action + the automatic "Synced from TK" row for the same
+              // stage (within 2 min) are one step: keep the staff one.
+              if (
+                h.event !== "status" ||
+                !/^Synced from TK/i.test(h.note || "")
+              )
+                return true;
+              const label = cnStageLabel(h.status);
+              const t = new Date(h.created_at).getTime();
+              return !history.some(
+                (o) =>
+                  o !== h &&
+                  o.event === "status" &&
+                  !/^Synced from TK/i.test(o.note || "") &&
+                  cnStageLabel(o.status) === label &&
+                  Math.abs(new Date(o.created_at).getTime() - t) <= 120000,
+              );
+            })
+            .map((h) => (
+              <div key={h.id} className="py-3 text-sm">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-[15px] font-semibold text-slate-900">
+                    {h.event === "payment"
+                      ? "Payment"
+                      : h.event === "edit"
+                        ? "Edited"
+                        : (h.status && cnStageLabel(h.status)) || "Note"}
+                  </span>
+                  <span className="text-xs text-slate-500">
+                    {formatDbTimestamp(h.created_at)}
+                  </span>
+                </div>
+                {h.note && <p className="mt-0.5 text-slate-700">{h.note}</p>}
+                <p className="mt-0.5 text-xs text-slate-500">
+                  {emailOf(h.created_by)}
+                </p>
               </div>
-              {h.note && <p className="mt-0.5 text-slate-700">{h.note}</p>}
-              <p className="mt-0.5 text-xs text-slate-500">
-                {emailOf(h.created_by)}
-              </p>
-            </div>
-          ))}
+            ))}
         </div>
       )}
     </TrackingDrawerShell>
@@ -64222,6 +65776,11 @@ function CnOrdersPage() {
   const [tkError, setTkError] = useState("");
   const [activeTab, setActiveTab] = useState("orders");
   const [q, setQ] = useState("");
+  const [qField, setQField] = useState("uid");
+  const [qDraft, setQDraft] = useState("");
+  useEffect(() => {
+    setQDraft(q);
+  }, [q]);
   const [status, setStatus] = useState("");
   const [pay, setPay] = useState("");
   const [tkStatus, setTkStatus] = useState("");
@@ -64243,6 +65802,12 @@ function CnOrdersPage() {
   // Finance tab still need every row, so they switch to the full client-side
   // load on demand (and reuse it until something changes).
   const serverMode = !!supabase && activeTab === "orders" && !q && !status;
+  // Search (Enter / icon) on the Orders tab reads the matching orders straight
+  // from the database instead of loading every order first.
+  const liveOn = !!supabase && activeTab === "orders" && !!q.trim() && !status;
+  const [liveRows, setLiveRows] = useState(null);
+  const [liveLoading, setLiveLoading] = useState(false);
+  const [liveError, setLiveError] = useState("");
   const fullLoadedRef = useRef(false);
   const [pageRows, setPageRows] = useState([]);
   const [pageTotal, setPageTotal] = useState(0);
@@ -64386,12 +65951,15 @@ function CnOrdersPage() {
   }, []);
   // Full load only when something really needs every row.
   useEffect(() => {
-    if (!serverMode && !fullLoadedRef.current) load();
-  }, [serverMode, load]);
+    if (!serverMode && !liveOn && !fullLoadedRef.current) load();
+  }, [serverMode, liveOn, load]);
   useEffect(() => {
-    if (activeTab === "tks" || (activeTab === "orders" && !serverMode))
+    if (
+      activeTab === "tks" ||
+      (activeTab === "orders" && !serverMode && !liveOn)
+    )
       loadTks();
-  }, [activeTab, serverMode, loadTks]);
+  }, [activeTab, serverMode, liveOn, loadTks]);
   // One page of orders (+ the tracking numbers of just those orders).
   useEffect(() => {
     if (!serverMode) return undefined;
@@ -64464,6 +66032,134 @@ function CnOrdersPage() {
     JSON.stringify(dateRange),
     serverNonce,
   ]);
+  // Live search effect (cached per search; re-read quietly only after the
+  // orders were refreshed or after 5 minutes).
+  useEffect(() => {
+    if (!liveOn) {
+      setLiveRows(null);
+      setLiveLoading(false);
+      setLiveError("");
+      return undefined;
+    }
+    const term = q.trim();
+    const key = `${qField}|${term.toLowerCase()}|${pay}|${quick}|${JSON.stringify(dateRange)}`;
+    const hit = CN_SEARCH_CACHE.get(key);
+    const fresh =
+      hit && hit.ver === serverNonce && Date.now() - hit.at < 300000;
+    let cancelled = false;
+    (async () => {
+      setLiveError("");
+      if (hit) {
+        // Instant data, but with a short skeleton so it doesn't pop in.
+        setLiveLoading(true);
+        setLiveRows(null);
+        await new Promise((r) => setTimeout(r, 380));
+        if (cancelled) return;
+        setTkRows(hit.tks);
+        setParcelRows(hit.parcels);
+        setLiveRows(hit.rows);
+        setLiveLoading(false);
+        if (fresh) return;
+      } else {
+        setLiveLoading(true);
+        setLiveRows(null);
+      }
+      try {
+        const safe = term.replace(/[%,()"\\*]/g, "");
+        const digits = term.replace(/\D/g, "");
+        let qb = supabase.from("cn_orders").select("*");
+        let none = false;
+        if (qField === "uid") {
+          if (!digits) none = true;
+          else
+            qb = qb.or(
+              `customer.ilike."${digits} · %",customer.eq."${digits}"`,
+            );
+        } else if (qField === "order") {
+          if (!safe) none = true;
+          else qb = qb.ilike("order_id", `%${safe}%`);
+        } else if (!safe) {
+          none = true;
+        } else {
+          const [a, b] = await Promise.all([
+            supabase
+              .from("packages")
+              .select("cn_order_id")
+              .ilike("tk", `%${safe}%`)
+              .not("cn_order_id", "is", null)
+              .limit(1000),
+            supabase
+              .from("cn_order_parcels")
+              .select("cn_order_id")
+              .ilike("domestic_tracking", `%${safe}%`)
+              .limit(1000),
+          ]);
+          if (a.error) throw a.error;
+          const found = [
+            ...new Set(
+              [
+                ...(a.data || []).map((x) => x.cn_order_id),
+                ...(b.data || []).map((x) => x.cn_order_id),
+              ].filter(Boolean),
+            ),
+          ].slice(0, 300);
+          if (!found.length) none = true;
+          else qb = qb.in("id", found);
+        }
+        let list = [];
+        if (!none) {
+          const res = await applyServerFilters(qb)
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false })
+            .limit(500);
+          if (res.error) throw res.error;
+          list = res.data || [];
+        }
+        const ids = list.map((r) => r.id).filter(Boolean);
+        let tks = [];
+        let parcels = [];
+        if (ids.length) {
+          const [pk, pc] = await Promise.all([
+            supabase.from("packages").select("*").in("cn_order_id", ids),
+            supabase
+              .from("cn_order_parcels")
+              .select("id,cn_order_id,domestic_tracking,created_at")
+              .in("cn_order_id", ids)
+              .order("created_at", { ascending: true }),
+          ]);
+          tks = pk.error ? [] : pk.data || [];
+          parcels = pc.error ? [] : pc.data || [];
+        }
+        if (cancelled) return;
+        const rowsOut = list.map((r) => {
+          const c = coverCache.current.get(r.id);
+          return c ? { ...r, ...c } : r;
+        });
+        CN_SEARCH_CACHE.set(key, {
+          rows: rowsOut,
+          tks,
+          parcels,
+          ver: serverNonce,
+          at: Date.now(),
+        });
+        setTkRows(tks);
+        setParcelRows(parcels);
+        setLiveRows(rowsOut);
+        setLiveLoading(false);
+      } catch (e) {
+        if (cancelled) return;
+        if (!hit) {
+          setLiveError(e?.message || "Search failed");
+          setLiveRows([]);
+        }
+        setLiveLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveOn, q, qField, pay, quick, JSON.stringify(dateRange), serverNonce]);
   // Stat-card numbers straight from the server (cheap head-only counts).
   useEffect(() => {
     if (!serverMode) return undefined;
@@ -64539,18 +66235,23 @@ function CnOrdersPage() {
         ].includes(cnNormalizeStatus(r.status)),
     },
   ];
-  const quickCounts = serverMode
-    ? Object.fromEntries(
-        quickDefs.map((d) => [d.key, serverCounts ? serverCounts[d.key] : "—"]),
-      )
-    : Object.fromEntries(
-        quickDefs.map((d) => [d.key, rows.filter(d.test).length]),
-      );
-  const totalOrdersCount = serverMode
-    ? serverCounts
-      ? serverCounts.total
-      : "—"
-    : rows.length;
+  const quickCounts =
+    serverMode || liveOn
+      ? Object.fromEntries(
+          quickDefs.map((d) => [
+            d.key,
+            serverCounts ? serverCounts[d.key] : "—",
+          ]),
+        )
+      : Object.fromEntries(
+          quickDefs.map((d) => [d.key, rows.filter(d.test).length]),
+        );
+  const totalOrdersCount =
+    serverMode || liveOn
+      ? serverCounts
+        ? serverCounts.total
+        : "—"
+      : rows.length;
   const quickTest = quickDefs.find((d) => d.key === quick)?.test;
   const orderStats = [
     ["Total Orders", totalOrdersCount, "text-ink-900", ""],
@@ -64596,14 +66297,31 @@ function CnOrdersPage() {
       .filter(Boolean)
       .join(" ")
       .toLowerCase();
+  const matchOrderQ = (r) => {
+    const t = q.trim().toLowerCase();
+    if (!t) return true;
+    if (qField === "order")
+      return String(r.order_id || "")
+        .toLowerCase()
+        .includes(t);
+    if (qField === "tk")
+      return (tkNumbersByOrder.get(r.id) || []).some((x) =>
+        String(x).toLowerCase().includes(t),
+      );
+    const id = String(r.customer || "")
+      .split(" · ")[0]
+      .trim();
+    return !!id && id.replace(/\D/g, "") === t.replace(/\D/g, "");
+  };
   const filtered = rows.filter(
     (r) =>
-      (!q || searchableOrder(r).includes(q.toLowerCase())) &&
+      (!q || matchOrderQ(r)) &&
       (!status || cnStaffTableStatus(r) === status) &&
       (!pay || r.payment_status === pay) &&
       (!quickTest || quickTest(r)) &&
       dateInRange(r.created_at, dateRange),
   );
+  const shownOrders = liveOn && liveRows ? liveRows : filtered;
   // Finance totals follow the active filters (e.g. a date range = monthly P&L).
   const finRows = activeTab === "finance" ? filtered : rows;
   const totalOrderValue = finRows.reduce(
@@ -64748,8 +66466,28 @@ function CnOrdersPage() {
       .filter(Boolean)
       .join(" ")
       .toLowerCase();
+    const qt = q.trim().toLowerCase();
+    const tkMatch =
+      !qt ||
+      (qField === "tk"
+        ? String(p.tk || "")
+            .toLowerCase()
+            .includes(qt)
+        : qField === "order"
+          ? [p.order_no, p.order_id, order?.order_id].some((x) =>
+              String(x || "")
+                .toLowerCase()
+                .includes(qt),
+            )
+          : (() => {
+              const id = String(order?.customer || p.customer || "")
+                .split(" · ")[0]
+                .trim()
+                .replace(/\D/g, "");
+              return !!id && id === qt.replace(/\D/g, "");
+            })());
     return (
-      (!q || hay.includes(q.toLowerCase())) &&
+      tkMatch &&
       (!tkStatus || p.status === tkStatus) &&
       dateInRange(p.created_at, dateRange)
     );
@@ -64770,13 +66508,13 @@ function CnOrdersPage() {
       ? filteredTks.length
       : serverMode
         ? pageTotal
-        : filtered.length;
+        : shownOrders.length;
   const pageCount = Math.max(1, Math.ceil(listTotal / pageSize));
   const curPage = Math.min(page, pageCount - 1);
   const pageFrom = curPage * pageSize;
   const pagedOrders = serverMode
     ? pageRows
-    : filtered.slice(pageFrom, pageFrom + pageSize);
+    : shownOrders.slice(pageFrom, pageFrom + pageSize);
   const pagedTks = filteredTks.slice(pageFrom, pageFrom + pageSize);
 
   const pageIdKey = pagedOrders.map((r) => r.id).join(",");
@@ -64805,6 +66543,9 @@ function CnOrdersPage() {
         if (byId.size) {
           setRows((prev) => prev.map((r) => byId.get(r.id) || r));
           setPageRows((prev) => prev.map((r) => byId.get(r.id) || r));
+          setLiveRows((prev) =>
+            prev ? prev.map((r) => byId.get(r.id) || r) : prev,
+          );
         }
       },
       () => {
@@ -64833,12 +66574,23 @@ function CnOrdersPage() {
       ? filteredTks.length
       : activeTab === "orders" && serverMode
         ? pageTotal
-        : filtered.length;
-  const refreshBusy = serverMode ? pageLoading : loading || tkLoading;
+        : shownOrders.length;
+  const refreshBusy = serverMode
+    ? pageLoading
+    : liveOn
+      ? liveLoading
+      : loading || tkLoading;
   const refreshAll = () => {
     if (serverMode) {
       // Re-fetch the current page + counts; the full cache (if any) is stale.
       fullLoadedRef.current = false;
+      coverCache.current.clear();
+      coverTried.current.clear();
+      setServerNonce((n) => n + 1);
+      return;
+    }
+    if (liveOn) {
+      CN_SEARCH_CACHE.clear();
       coverCache.current.clear();
       coverTried.current.clear();
       setServerNonce((n) => n + 1);
@@ -64988,7 +66740,7 @@ function CnOrdersPage() {
         list,
       );
     if (!serverMode) {
-      orderCsv(filtered, tkNumbersByOrder, linkedTkCount);
+      orderCsv(shownOrders, tkNumbersByOrder, linkedTkCount);
       return;
     }
     // Server mode only holds one page in memory: fetch everything that matches
@@ -65424,6 +67176,7 @@ function CnOrdersPage() {
               type="button"
               onClick={() => {
                 setActiveTab("tks");
+                setQField("order");
                 setQ(r.order_id);
                 setTkStatus("");
                 setDateRange(EMPTY_DATE_RANGE);
@@ -65674,22 +67427,50 @@ function CnOrdersPage() {
           </div>
         )}
         <div className="flex items-center gap-3 px-4 lg:px-5 py-4 border-b border-mist-200 flex-wrap">
-          <div className="cbx-searchbox" style={{ maxWidth: 420 }}>
-            <Icons.Search
-              size={16}
-              className="text-ink-600/40 shrink-0"
-              aria-hidden="true"
+          <div className="flex h-11 min-w-[300px] items-center rounded-xl border border-slate-200 bg-white transition-colors hover:border-slate-300 focus-within:border-blue-500 focus-within:hover:border-blue-500 sm:w-[400px]">
+            <CbSelect
+              compact
+              className="h-full w-[160px] shrink-0 border-r border-slate-200 [&_button]:!h-full [&_button]:!rounded-l-xl [&_button]:!rounded-r-none [&_button]:!border-0 [&_button]:font-medium"
+              value={qField}
+              onChange={(v) => {
+                setQField(v || "uid");
+                setPage(0);
+              }}
+              options={TK_SEARCH_FIELDS}
             />
             <input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              className="bg-transparent outline-none text-sm w-full placeholder:text-ink-600/40"
-              placeholder={
-                activeTab === "tks"
-                  ? "Search TK, CN Order ID, customer or product…"
-                  : "Search Order ID, Customer, Product, Supplier Order…"
-              }
+              value={qDraft}
+              onChange={(e) => {
+                setQDraft(e.target.value);
+                if (!e.target.value.trim() && q) {
+                  setQ("");
+                  setPage(0);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  setQ(qDraft.trim());
+                  setPage(0);
+                }
+              }}
+              aria-label="Search"
+              placeholder={`Search ${TK_SEARCH_FIELDS.find((o) => o.value === qField)?.label}`}
+              style={{ outline: "none", boxShadow: "none", border: 0 }}
+              className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm placeholder:text-slate-400"
             />
+            <button
+              type="button"
+              title="Search"
+              aria-label="Search"
+              onClick={() => {
+                setQ(qDraft.trim());
+                setPage(0);
+              }}
+              className="flex h-full w-10 shrink-0 items-center justify-center border-l border-slate-200 text-slate-400 hover:text-signal-blue"
+            >
+              <Icons.Search size={15} />
+            </button>
           </div>
           {activeTab === "tks" ? (
             <FilterDropdown
@@ -65718,9 +67499,16 @@ function CnOrdersPage() {
             </>
           )}
           <CNDateRangeFilter value={dateRange} onChange={setDateRange} />
-          {hasFilters && (
-            <button type="button" onClick={clearFilters} className="cbx-chip">
-              <X size={16} /> Clear filters
+          {(hasFilters || qDraft) && (
+            <button
+              type="button"
+              onClick={() => {
+                clearFilters();
+                setQDraft("");
+              }}
+              className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-red-50 px-4 text-sm font-semibold text-red-600 hover:bg-red-100"
+            >
+              <X size={14} /> Clear
             </button>
           )}
           <div className="flex items-center gap-2 ml-auto">
@@ -65730,14 +67518,15 @@ function CnOrdersPage() {
                 onClick={exportCurrent}
                 disabled={exporting || !exportCount}
                 title="Download Excel (.xlsx)"
+                aria-label="Download Excel"
                 className="cbx-chip"
               >
                 {exporting ? (
                   <Icons.Loader2 size={16} className="animate-spin" />
                 ) : (
                   <Download size={16} />
-                )}{" "}
-                {exporting ? "Exporting…" : "Download"}
+                )}
+                {exporting ? " Exporting…" : ""}
               </button>
             }
             <button
@@ -65763,7 +67552,7 @@ function CnOrdersPage() {
             columns={cnOrderCols}
             rows={pagedOrders}
             rowKey={(r) => r.id}
-            loading={serverMode ? pageLoading : loading}
+            loading={serverMode ? pageLoading : liveOn ? liveLoading : loading}
             skeletonRows={Math.min(pageSize, 8)}
             onRowClick={(r, e) =>
               openRow(
@@ -65781,12 +67570,16 @@ function CnOrdersPage() {
                       hint: pageError,
                     }
                   : null
-                : loadError && !filtered.length
-                  ? {
-                      title: "Couldn't load CN purchase orders.",
-                      hint: loadError,
-                    }
-                  : null
+                : liveOn && liveError
+                  ? { title: "Search failed.", hint: liveError }
+                  : liveOn
+                    ? null
+                    : loadError && !filtered.length
+                      ? {
+                          title: "Couldn't load CN purchase orders.",
+                          hint: loadError,
+                        }
+                      : null
             }
             onRetry={refreshAll}
             emptyTitle="No CN purchase orders found."
@@ -65814,7 +67607,9 @@ function CnOrdersPage() {
           !(activeTab === "orders"
             ? serverMode
               ? false
-              : loading
+              : liveOn
+                ? liveLoading
+                : loading
             : tkLoading) &&
           listTotal > 0 && (
             <PaginationBar
@@ -72892,7 +74687,7 @@ function SettingsPage() {
                 key={id}
                 type="button"
                 onClick={() => setTab(id)}
-                className={`-mb-px inline-flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-3 text-sm font-semibold transition ${tab === id ? "border-blue-600 text-blue-700" : "border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-800"}`}
+                className={`-mb-px inline-flex items-center gap-2 whitespace-nowrap cbx-tabline border-b-2 px-4 py-3 text-sm font-semibold transition ${tab === id ? "border-blue-600 text-blue-700" : "border-transparent text-slate-500 hover:border-blue-600 hover:text-blue-700"}`}
               >
                 <I size={16} />
                 {label}
@@ -79044,7 +80839,7 @@ function CustomerDetailPage() {
                   key={k}
                   type="button"
                   onClick={() => setTab(k)}
-                  className={`-mb-px inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-semibold transition ${tab === k ? "border-blue-600 text-blue-700" : "border-transparent text-slate-500 hover:text-slate-800"}`}
+                  className={`-mb-px inline-flex items-center gap-2 cbx-tabline border-b-2 px-4 py-2.5 text-sm font-semibold transition ${tab === k ? "border-blue-600 text-blue-700" : "border-transparent text-slate-500 hover:border-blue-600 hover:text-blue-700"}`}
                 >
                   {label}
                   <span
@@ -80674,7 +82469,7 @@ function LoyaltyPage() {
                 key={k}
                 type="button"
                 onClick={() => setTab(k)}
-                className={`-mb-px flex h-11 shrink-0 items-center gap-2 border-b-2 px-4 text-sm font-bold transition-colors ${on ? "border-blue-600 text-blue-600" : "border-transparent text-slate-500 hover:text-slate-800"}`}
+                className={`-mb-px flex h-11 shrink-0 items-center gap-2 cbx-tabline border-b-2 px-4 text-sm font-bold transition-colors ${on ? "border-blue-600 text-blue-600" : "border-transparent text-slate-500 hover:border-blue-600 hover:text-blue-700"}`}
               >
                 {TabIc && <TabIc size={16} />}
                 {l}
@@ -82185,7 +83980,7 @@ function PaymentGatewayPage() {
       type="button"
       onClick={() => setTab(key)}
       className={`group relative flex items-center gap-2 px-4 pb-3 text-[15px] font-semibold transition-colors ${
-        tab === key ? "text-blue-600" : "text-slate-500 hover:text-slate-800"
+        tab === key ? "text-blue-600" : "text-slate-500 hover:text-blue-700"
       }`}
     >
       {label}
@@ -82196,9 +83991,7 @@ function PaymentGatewayPage() {
       )}
       <span
         className={`absolute inset-x-2 -bottom-px h-0.5 rounded transition-colors ${
-          tab === key
-            ? "bg-blue-600"
-            : "bg-transparent group-hover:bg-slate-300"
+          tab === key ? "bg-blue-600" : "bg-transparent group-hover:bg-blue-600"
         }`}
       />
     </button>
@@ -83664,7 +85457,7 @@ function PaymentsPage() {
         setTab(t);
         setPage(0);
       }}
-      className={`relative -mb-px flex items-center gap-2 border-b-2 px-1 pb-3 pt-1 text-sm font-semibold transition ${tab === t ? "border-blue-600 text-blue-700" : "border-transparent text-slate-500 hover:border-blue-600 hover:text-blue-700"}`}
+      className={`relative -mb-px flex items-center gap-2 cbx-tabline border-b-2 px-1 pb-3 pt-1 text-sm font-semibold transition ${tab === t ? "border-blue-600 text-blue-700" : "border-transparent text-slate-500 hover:border-blue-600 hover:text-blue-700"}`}
     >
       {t}
       <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
@@ -84107,7 +85900,7 @@ function ServiceChargePage() {
       key={t}
       type="button"
       onClick={() => setTab(t)}
-      className={`relative -mb-px flex items-center gap-2 border-b-2 px-1 pb-3 pt-1 text-sm font-semibold transition ${tab === t ? "border-blue-600 text-blue-700" : "border-transparent text-slate-500 hover:border-blue-600 hover:text-blue-700"}`}
+      className={`relative -mb-px flex items-center gap-2 cbx-tabline border-b-2 px-1 pb-3 pt-1 text-sm font-semibold transition ${tab === t ? "border-blue-600 text-blue-700" : "border-transparent text-slate-500 hover:border-blue-600 hover:text-blue-700"}`}
     >
       {t}
       {counts[t] > 0 && (
@@ -85701,10 +87494,10 @@ function WalletTopUpDetailPage() {
               key={k}
               type="button"
               onClick={() => setTab(k)}
-              className={`-mb-px border-b-2 px-1 py-3 text-sm font-bold ${
+              className={`-mb-px cbx-tabline border-b-2 px-1 py-3 text-sm font-bold ${
                 tab === k
                   ? "border-blue-600 text-blue-700"
-                  : "border-transparent text-slate-500 hover:text-slate-800"
+                  : "border-transparent text-slate-500 hover:border-blue-600 hover:text-blue-700"
               }`}
             >
               {l}
@@ -89000,7 +90793,7 @@ function DeliveryPage() {
                   key={t}
                   type="button"
                   onClick={() => setTab(t)}
-                  className={`px-3 py-2 text-sm whitespace-nowrap border-b-2 -mb-px ${tab === t ? "border-signal-blue text-signal-blue font-medium" : "border-transparent text-ink-600/60 hover:text-ink-900"}`}
+                  className={`px-3 py-2 text-sm whitespace-nowrap cbx-tabline border-b-2 -mb-px ${tab === t ? "border-signal-blue text-signal-blue font-medium" : "border-transparent text-ink-600/60 hover:border-signal-blue hover:text-signal-blue"}`}
                 >
                   {t} <span className="text-xs opacity-60">{counts[t]}</span>
                 </button>
@@ -90231,7 +92024,7 @@ function DeletedAccountsPage() {
               key={k}
               type="button"
               onClick={() => setTab(k)}
-              className={`-mb-px inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-bold transition ${tab === k ? "border-blue-600 text-blue-700" : "border-transparent text-slate-500 hover:text-slate-800"}`}
+              className={`-mb-px inline-flex items-center gap-2 cbx-tabline border-b-2 px-4 py-2.5 text-sm font-bold transition ${tab === k ? "border-blue-600 text-blue-700" : "border-transparent text-slate-500 hover:border-blue-600 hover:text-blue-700"}`}
             >
               {label}
               <span
@@ -91353,6 +93146,8 @@ async function shopDeleteProductFlow(product, reason, afterChange) {
   return shopErr(error);
 }
 
+const PROD_PAGE_CACHE = new Map();
+
 function ShopProductsPage() {
   const { user } = useAuth();
   const canEdit = hasPermission(user, "shop.product.edit");
@@ -91362,15 +93157,15 @@ function ShopProductsPage() {
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(15);
   const [search, setSearch] = useState("");
+  const [qDraft, setQDraft] = useState("");
   const [cat, setCat] = useState("");
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [edit, setEdit] = useState(null);
   const [reload, setReload] = useState(0);
-  const PAGE = 20;
-  const s = useShopDebounced(search);
 
   useEffect(() => {
     supabase
@@ -91380,14 +93175,23 @@ function ShopProductsPage() {
       .order("name")
       .then(({ data }) => setCats(data || []));
   }, []);
-  useEffect(() => setPage(0), [s, cat, status]);
 
   useEffect(() => {
     let alive = true;
-    (async () => {
+    if (reload > 0) PROD_PAGE_CACHE.clear();
+    const key = `${page}|${pageSize}|${cat}|${status}|${search}`;
+    const hit = PROD_PAGE_CACHE.get(key);
+    if (hit) {
+      setRows(hit.rows);
+      setTotal(hit.total);
+      setError("");
+      setLoading(false);
+    } else {
       setLoading(true);
+    }
+    (async () => {
       let skuIds = [];
-      const term = shopSearchSafe(s);
+      const term = shopSearchSafe(search);
       if (term) {
         const { data } = await supabase
           .from("shop_product_variants")
@@ -91403,7 +93207,7 @@ function ShopProductsPage() {
           { count: "exact" },
         )
         .order("created_at", { ascending: false })
-        .range(page * PAGE, page * PAGE + PAGE - 1);
+        .range(page * pageSize, page * pageSize + pageSize - 1);
       if (status) q = q.eq("status", status);
       if (cat) q = q.eq("category_id", cat);
       if (term) {
@@ -91417,8 +93221,13 @@ function ShopProductsPage() {
       }
       const { data, error: e, count } = await q;
       if (!alive) return;
-      if (e) setError(shopErr(e));
-      else {
+      if (e) {
+        if (!hit) {
+          setError(shopErr(e));
+          setRows([]);
+        }
+      } else {
+        PROD_PAGE_CACHE.set(key, { rows: data || [], total: count || 0 });
         setError("");
         setRows(data || []);
         setTotal(count || 0);
@@ -91428,7 +93237,15 @@ function ShopProductsPage() {
     return () => {
       alive = false;
     };
-  }, [s, cat, status, page, reload]);
+  }, [search, cat, status, page, pageSize, reload]);
+
+  const commitSearch = () => {
+    setSearch(qDraft.trim());
+    setPage(0);
+  };
+  const anyFilter = !!(search || qDraft || cat || status);
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const curPage = Math.min(page, pageCount - 1);
 
   return (
     <ShopGate perm="shop.view" title="Shop products">
@@ -91449,157 +93266,223 @@ function ShopProductsPage() {
             </button>
           )}
         </div>
-        <div className={SHOP_CARD}>
-          <div className="mb-4 flex flex-wrap gap-2">
-            <input
-              className={`${SHOP_FILT} w-64`}
-              placeholder="Search name, code, brand, SKU…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-            <select
-              className={`${SHOP_FILT} w-48`}
-              value={cat}
-              onChange={(e) => setCat(e.target.value)}
-            >
-              <option value="">All categories</option>
-              {cats.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            <select
-              className={`${SHOP_FILT} w-40`}
-              value={status}
-              onChange={(e) => setStatus(e.target.value)}
-            >
-              <option value="">All statuses</option>
-              {["Draft", "Active", "Inactive"].map((x) => (
-                <option key={x}>{x}</option>
-              ))}
-            </select>
-            <button
-              type="button"
-              className={SHOP_BTN_GHOST}
-              onClick={() => setReload((n) => n + 1)}
-            >
-              <Icons.RefreshCw
-                size={15}
-                className={loading ? "animate-spin" : ""}
+        <div className="cb-surface cb-card">
+          <div className="flex flex-wrap items-center gap-3 border-b border-mist-200 px-4 py-4 lg:px-5">
+            <div className="flex h-11 min-w-[260px] items-center rounded-xl border border-slate-200 bg-white transition-colors hover:border-slate-300 focus-within:border-blue-500 focus-within:hover:border-blue-500 sm:w-[340px]">
+              <input
+                value={qDraft}
+                onChange={(e) => {
+                  setQDraft(e.target.value);
+                  if (!e.target.value.trim() && search) {
+                    setSearch("");
+                    setPage(0);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    commitSearch();
+                  }
+                }}
+                aria-label="Search"
+                placeholder="Search name, code, brand, SKU…"
+                style={{ outline: "none", boxShadow: "none", border: 0 }}
+                className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm placeholder:text-slate-400"
               />
-            </button>
+              <button
+                type="button"
+                title="Search"
+                aria-label="Search"
+                onClick={commitSearch}
+                className="flex h-full w-10 shrink-0 items-center justify-center border-l border-slate-200 text-slate-400 hover:text-signal-blue"
+              >
+                <Icons.Search size={15} />
+              </button>
+            </div>
+            <ChipSelect
+              icon="Tags"
+              label="All categories"
+              clearLabel="All categories"
+              value={cat}
+              onChange={(v) => {
+                setCat(v || "");
+                setPage(0);
+              }}
+              options={cats.map((c) => ({ value: c.id, label: c.name }))}
+            />
+            <ChipSelect
+              icon="Layers"
+              label="All statuses"
+              clearLabel="All statuses"
+              value={status}
+              onChange={(v) => {
+                setStatus(v || "");
+                setPage(0);
+              }}
+              options={["Draft", "Active", "Inactive"].map((x) => ({
+                value: x,
+                label: x,
+              }))}
+            />
+            {anyFilter && (
+              <button
+                type="button"
+                onClick={() => {
+                  setQDraft("");
+                  setSearch("");
+                  setCat("");
+                  setStatus("");
+                  setPage(0);
+                }}
+                className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-red-50 px-4 text-sm font-semibold text-red-600 hover:bg-red-100"
+              >
+                <Icons.X size={14} /> Clear
+              </button>
+            )}
+            <div className="ml-auto">
+              <button
+                type="button"
+                title="Refresh"
+                aria-label="Refresh"
+                className="cbx-chip justify-center"
+                style={{ width: 44, padding: 0 }}
+                onClick={() => setReload((n) => n + 1)}
+              >
+                <Icons.RefreshCw
+                  size={16}
+                  className={loading ? "animate-spin" : ""}
+                />
+              </button>
+            </div>
           </div>
-          <ShopTable
-            heads={[
-              "Product",
-              "Category",
-              "Price",
-              "Cost",
-              "Variants",
-              "Status",
-              "",
-            ]}
-            loading={loading && rows.length === 0}
-            error={error}
-            empty={rows.length === 0 ? "No products found." : ""}
-            minW={900}
-          >
-            {rows.map((r) => (
-              <tr key={r.id}>
-                <td className="px-4 py-3">
-                  <div className="flex items-center gap-3">
-                    <div className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-lg bg-slate-100 text-slate-300">
-                      {r.image_urls?.[0] ? (
-                        <img
-                          src={r.image_urls[0]}
-                          alt=""
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <Icons.Package size={18} />
-                      )}
-                    </div>
-                    <div>
-                      <div className="font-semibold text-slate-800">
-                        {r.name}
-                        {r.is_featured && (
-                          <Icons.Star
-                            size={13}
-                            className="ml-1 inline text-amber-500"
+          <div className="p-4">
+            <ShopTable
+              heads={[
+                "Product",
+                "Category",
+                "Price",
+                "Cost",
+                "Variants",
+                "Status",
+                "",
+              ]}
+              loading={loading && rows.length === 0}
+              error={error}
+              empty={!loading && rows.length === 0 ? "No products found." : ""}
+              minW={900}
+            >
+              {rows.map((r) => (
+                <tr key={r.id}>
+                  <td className="px-4 py-3">
+                    <div className="flex items-center gap-3">
+                      <div className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-lg bg-slate-100 text-slate-300">
+                        {r.image_urls?.[0] ? (
+                          <img
+                            src={r.image_urls[0]}
+                            alt=""
+                            className="h-full w-full object-cover"
                           />
+                        ) : (
+                          <Icons.Package size={18} />
                         )}
                       </div>
-                      <div className="text-xs text-slate-400">
-                        {r.product_code}
-                        {r.brand ? ` · ${r.brand}` : ""}
+                      <div>
+                        <div className="font-semibold text-slate-800">
+                          {r.name}
+                          {r.is_featured && (
+                            <Icons.Star
+                              size={13}
+                              className="ml-1 inline text-amber-500"
+                            />
+                          )}
+                        </div>
+                        <div className="text-xs text-slate-400">
+                          {r.product_code}
+                          {r.brand ? ` · ${r.brand}` : ""}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                </td>
-                <td className="px-4 py-3">{r.shop_categories?.name || "—"}</td>
-                <td className="px-4 py-3">
-                  {r.discount_price != null ? (
-                    <>
-                      <b>{money(r.discount_price)}</b>{" "}
-                      <s className="text-xs text-slate-400">
-                        {money(r.selling_price)}
-                      </s>
-                      {shopPctFromPrices(r.selling_price, r.discount_price) && (
-                        <span className="ml-1.5 rounded-full bg-red-50 px-1.5 py-0.5 text-[11px] font-bold text-red-600">
-                          −
-                          {shopPctFromPrices(r.selling_price, r.discount_price)}
-                          %
-                        </span>
-                      )}
-                    </>
-                  ) : (
-                    money(r.selling_price)
-                  )}
-                </td>
-                <td className="px-4 py-3 text-slate-500">
-                  {r.cost_price != null ? money(r.cost_price) : "—"}
-                </td>
-                <td className="px-4 py-3">
-                  {
-                    (r.shop_product_variants || []).filter((x) => x.is_active)
-                      .length
-                  }
-                </td>
-                <td className="px-4 py-3">
-                  <ShopBadge text={r.status} />
-                </td>
-                <td className="px-4 py-3 text-right">
-                  <div className="flex justify-end gap-1.5">
-                    <button
-                      type="button"
-                      className={SHOP_BTN_GHOST}
-                      onClick={() => setEdit(r)}
-                    >
-                      {canEdit ? "Edit" : "View"}
-                    </button>
-                    {canDelete && (
+                  </td>
+                  <td className="px-4 py-3">
+                    {r.shop_categories?.name || "—"}
+                  </td>
+                  <td className="px-4 py-3">
+                    {r.discount_price != null ? (
+                      <>
+                        <b>{money(r.discount_price)}</b>{" "}
+                        <s className="text-xs text-slate-400">
+                          {money(r.selling_price)}
+                        </s>
+                        {shopPctFromPrices(
+                          r.selling_price,
+                          r.discount_price,
+                        ) && (
+                          <span className="ml-1.5 rounded-full bg-red-50 px-1.5 py-0.5 text-[11px] font-bold text-red-600">
+                            −
+                            {shopPctFromPrices(
+                              r.selling_price,
+                              r.discount_price,
+                            )}
+                            %
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      money(r.selling_price)
+                    )}
+                  </td>
+                  <td className="px-4 py-3 text-slate-500">
+                    {r.cost_price != null ? money(r.cost_price) : "—"}
+                  </td>
+                  <td className="px-4 py-3">
+                    {
+                      (r.shop_product_variants || []).filter((x) => x.is_active)
+                        .length
+                    }
+                  </td>
+                  <td className="px-4 py-3">
+                    <ShopBadge text={r.status} />
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    <div className="flex justify-end gap-1.5">
                       <button
                         type="button"
-                        className={`${SHOP_BTN_GHOST} text-red-600`}
-                        aria-label={`Delete ${r.name}`}
-                        title="Delete product"
-                        onClick={() => setDel(r)}
+                        className={SHOP_BTN_GHOST}
+                        onClick={() => setEdit(r)}
                       >
-                        <Icons.Trash2 size={15} />
+                        {canEdit ? "Edit" : "View"}
                       </button>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </ShopTable>
-          <ShopPager
-            page={page}
-            pageSize={PAGE}
-            total={total}
-            onPage={setPage}
-          />
+                      {canDelete && (
+                        <button
+                          type="button"
+                          className={`${SHOP_BTN_GHOST} text-red-600`}
+                          aria-label={`Delete ${r.name}`}
+                          title="Delete product"
+                          onClick={() => setDel(r)}
+                        >
+                          <Icons.Trash2 size={15} />
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </ShopTable>
+          </div>
+          {total > 0 && (
+            <PaginationBar
+              page={curPage}
+              pageCount={pageCount}
+              total={total}
+              shown={rows.length}
+              onPage={setPage}
+              pageSize={pageSize}
+              onPageSize={(n) => {
+                setPageSize(n);
+                setPage(0);
+              }}
+            />
+          )}
         </div>
         {del && (
           <ShopActionModal
@@ -92576,15 +94459,45 @@ function shopDashLink(path, filters = {}) {
   return path + (query.size ? `?${query}` : "");
 }
 
+// Inventory data caches (stale-while-revalidate, cleared after stock changes).
+const INV_PAGE_CACHE = new Map();
+let INV_LEAN_CACHE = null;
+let INV_FULL_CACHE = null;
+const INV_JOIN =
+  "variant_id,on_hand,reserved,low_stock_threshold,shop_product_variants!inner(id,sku,option_color,option_size,is_active,shop_products!inner(id,name,product_code,status,category_id,shop_categories(name)))";
+function invMapRow(r) {
+  const vr = r.shop_product_variants;
+  const p = vr.shop_products;
+  return {
+    variant_id: r.variant_id,
+    on_hand: r.on_hand,
+    reserved: r.reserved,
+    available: r.on_hand - r.reserved,
+    threshold: r.low_stock_threshold,
+    sku: vr.sku,
+    label: shopVariantLabel(vr),
+    vActive: vr.is_active,
+    product: p.name,
+    code: p.product_code,
+    pStatus: p.status,
+    category_id: p.category_id,
+    category: p.shop_categories?.name || "",
+  };
+}
+
 function ShopInventoryPage() {
   const { user } = useAuth();
   const canStock = hasPermission(user, "shop.stock.manage");
-  const [rows, setRows] = useState([]);
+  const [pageData, setPageData] = useState([]); // rows of the current page (server mode)
+  const [pageTotal, setPageTotal] = useState(0);
+  const [fullRows, setFullRows] = useState(null); // all rows (search / stock-level mode)
+  const [lean, setLean] = useState(INV_LEAN_CACHE || []);
   const [cats, setCats] = useState([]);
   const [defaultThr, setDefaultThr] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useShopUrlFilter("q");
+  const [qDraft, setQDraft] = useState(search);
   const [cat, setCat] = useState("");
   const [stockF, setStockF] = useShopUrlFilter("stock", [
     "",
@@ -92594,20 +94507,22 @@ function ShopInventoryPage() {
   ]);
   const [activeOnly, setActiveOnly] = useShopUrlFilter("active", ["", "1"]);
   const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(15);
   const [move, setMove] = useState(null); // { row, type }
   const [hist, setHist] = useState(null);
   const [thr, setThr] = useState(null);
   const [reload, setReload] = useState(0);
-  const PAGE = 25;
+  const fullMode = !!(search.trim() || stockF);
 
+  // Stats + categories + default threshold: small, no joins.
   useEffect(() => {
     let alive = true;
     (async () => {
-      setLoading(true);
-      const [inv, c, st] = await Promise.all([
-        shopDashInventory()
-          .then((data) => ({ data }))
-          .catch((error) => ({ error })),
+      if (reload > 0) {
+        INV_PAGE_CACHE.clear();
+        INV_FULL_CACHE = null;
+      }
+      const [c, st] = await Promise.all([
         supabase.from("shop_categories").select("id,name").order("name"),
         supabase
           .from("shop_settings")
@@ -92615,57 +94530,130 @@ function ShopInventoryPage() {
           .eq("key", "default_low_stock_threshold")
           .maybeSingle(),
       ]);
+      const all = [];
+      for (let offset = 0; ; offset += 1000) {
+        const r = await supabase
+          .from("shop_inventory")
+          .select("variant_id,on_hand,reserved,low_stock_threshold")
+          .order("variant_id")
+          .range(offset, offset + 999);
+        if (r.error) break;
+        all.push(...(r.data || []));
+        if ((r.data || []).length < 1000) break;
+      }
       if (!alive) return;
       setCats(c.data || []);
       setDefaultThr(st.data ? Number(st.data.value) : null);
-      if (inv.error) {
-        setError(shopErr(inv.error));
-      } else {
-        setError("");
-        setRows(
-          (inv.data || [])
-            .map((r) => {
-              const vr = r.shop_product_variants;
-              const p = vr.shop_products;
-              return {
-                variant_id: r.variant_id,
-                on_hand: r.on_hand,
-                reserved: r.reserved,
-                available: r.on_hand - r.reserved,
-                threshold: r.low_stock_threshold,
-                sku: vr.sku,
-                label: shopVariantLabel(vr),
-                vActive: vr.is_active,
-                product: p.name,
-                code: p.product_code,
-                pStatus: p.status,
-                category_id: p.category_id,
-                category: p.shop_categories?.name || "",
-              };
-            })
-            .sort(
-              (a, b) =>
-                a.product.localeCompare(b.product) ||
-                a.sku.localeCompare(b.sku),
-            ),
-        );
-      }
-      setLoading(false);
+      INV_LEAN_CACHE = all;
+      setLean(all);
     })();
     return () => {
       alive = false;
     };
   }, [reload]);
 
+  // Table rows, server-paged (no search / stock-level filter).
+  useEffect(() => {
+    if (fullMode) return undefined;
+    let alive = true;
+    const key = `${page}|${pageSize}|${cat}|${activeOnly}`;
+    const hit = INV_PAGE_CACHE.get(key);
+    if (hit) {
+      setPageData(hit.rows);
+      setPageTotal(hit.total);
+      setError("");
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+    (async () => {
+      let qb = supabase
+        .from("shop_inventory")
+        .select(INV_JOIN, { count: "exact" });
+      if (cat)
+        qb = qb.eq("shop_product_variants.shop_products.category_id", cat);
+      if (activeOnly) {
+        qb = qb
+          .eq("shop_product_variants.is_active", true)
+          .eq("shop_product_variants.shop_products.status", "Active");
+      }
+      const from = page * pageSize;
+      const r = await qb.order("variant_id").range(from, from + pageSize - 1);
+      if (!alive) return;
+      if (r.error) {
+        if (!hit) {
+          setError(shopErr(r.error));
+          setPageData([]);
+        }
+        setLoading(false);
+        return;
+      }
+      const out = (r.data || []).map(invMapRow);
+      INV_PAGE_CACHE.set(key, { rows: out, total: r.count ?? 0 });
+      setPageData(out);
+      setPageTotal(r.count ?? 0);
+      setError("");
+      setLoading(false);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [fullMode, page, pageSize, cat, activeOnly, reload]);
+
+  // Every row, only while searching / filtering by stock level.
+  useEffect(() => {
+    if (!fullMode) return undefined;
+    let alive = true;
+    if (INV_FULL_CACHE) {
+      setFullRows(INV_FULL_CACHE);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+    (async () => {
+      try {
+        const out = [];
+        for (let offset = 0; ; offset += 500) {
+          const r = await supabase
+            .from("shop_inventory")
+            .select(INV_JOIN)
+            .order("variant_id")
+            .range(offset, offset + 499);
+          if (r.error) throw r.error;
+          out.push(...(r.data || []));
+          if ((r.data || []).length < 500) break;
+        }
+        const mapped = out
+          .map(invMapRow)
+          .sort(
+            (a, b) =>
+              a.product.localeCompare(b.product) || a.sku.localeCompare(b.sku),
+          );
+        INV_FULL_CACHE = mapped;
+        if (!alive) return;
+        setFullRows(mapped);
+        setError("");
+      } catch (e) {
+        if (alive && !INV_FULL_CACHE) setError(shopErr(e));
+      }
+      if (alive) setLoading(false);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [fullMode, reload]);
+
   const stateOf = (r) => {
-    if (r.available <= 0) return "out";
-    const t = r.threshold ?? defaultThr;
-    if (t != null && r.available <= t) return "low";
+    const avail = r.available ?? r.on_hand - r.reserved;
+    if (avail <= 0) return "out";
+    const t = r.threshold ?? r.low_stock_threshold ?? defaultThr;
+    if (t != null && avail <= t) return "low";
     return "ok";
   };
   const shown = useMemo(() => {
+    if (!fullMode) return pageData;
     const s = search.trim().toLowerCase();
-    return rows.filter((r) => {
+    return (fullRows || []).filter((r) => {
       if (activeOnly && (!r.vActive || r.pStatus !== "Active")) return false;
       if (cat && r.category_id !== cat) return false;
       if (stockF && stateOf(r) !== stockF) return false;
@@ -92674,11 +94662,25 @@ function ShopInventoryPage() {
         String(x).toLowerCase().includes(s),
       );
     });
-  }, [rows, search, cat, stockF, defaultThr, activeOnly]);
-  useEffect(() => setPage(0), [search, cat, stockF, activeOnly]);
-  const pageRows = shown.slice(page * PAGE, page * PAGE + PAGE);
-  const lowN = rows.filter((r) => stateOf(r) === "low").length;
-  const outN = rows.filter((r) => stateOf(r) === "out").length;
+  }, [
+    fullMode,
+    pageData,
+    fullRows,
+    search,
+    cat,
+    stockF,
+    defaultThr,
+    activeOnly,
+  ]);
+  useEffect(() => setPage(0), [search, cat, stockF, activeOnly, pageSize]);
+  const total = fullMode ? shown.length : pageTotal;
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const curPage = Math.min(page, pageCount - 1);
+  const pageRows = fullMode
+    ? shown.slice(curPage * pageSize, curPage * pageSize + pageSize)
+    : pageData;
+  const lowN = lean.filter((r) => stateOf(r) === "low").length;
+  const outN = lean.filter((r) => stateOf(r) === "out").length;
   const stat = (label, value, tone) => (
     <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="text-xs font-semibold text-slate-500">{label}</div>
@@ -92687,6 +94689,11 @@ function ShopInventoryPage() {
       </div>
     </div>
   );
+  const commitSearch = () => {
+    setSearch(qDraft.trim());
+    setPage(0);
+  };
+  const anyFilter = !!(search || qDraft || cat || stockF || activeOnly);
 
   return (
     <ShopGate perm="shop.view" title="Shop inventory">
@@ -92695,14 +94702,14 @@ function ShopInventoryPage() {
           Shop Inventory
         </h1>
         <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          {stat("Variants", rows.length)}
+          {stat("Variants", lean.length)}
           {stat(
             "On hand (units)",
-            rows.reduce((a, r) => a + r.on_hand, 0),
+            lean.reduce((a, r) => a + r.on_hand, 0),
           )}
           {stat(
             "Reserved (units)",
-            rows.reduce((a, r) => a + r.reserved, 0),
+            lean.reduce((a, r) => a + r.reserved, 0),
           )}
           {stat("Low stock", lowN, lowN ? "text-amber-600" : "")}
           {stat("Out of stock", outN, outN ? "text-red-600" : "")}
@@ -92713,153 +94720,213 @@ function ShopInventoryPage() {
             with their own threshold are flagged as low stock.
           </div>
         )}
-        <div className={SHOP_CARD}>
-          <div className="mb-4 flex flex-wrap gap-2">
-            <input
-              className={`${SHOP_FILT} w-64`}
-              placeholder="Search product, SKU…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-            <select
-              className={`${SHOP_FILT} w-48`}
-              value={cat}
-              onChange={(e) => setCat(e.target.value)}
-            >
-              <option value="">All categories</option>
-              {cats.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            <select
-              className={`${SHOP_FILT} w-44`}
-              value={stockF}
-              onChange={(e) => setStockF(e.target.value)}
-            >
-              <option value="">All stock levels</option>
-              <option value="low">Low stock</option>
-              <option value="out">Out of stock</option>
-              <option value="ok">In stock</option>
-            </select>
-            <label className="flex items-center gap-2 text-sm">
+        <div className="cb-surface cb-card">
+          <div className="flex flex-wrap items-center gap-3 border-b border-mist-200 px-4 py-4 lg:px-5">
+            <div className="flex h-11 min-w-[260px] items-center rounded-xl border border-slate-200 bg-white transition-colors hover:border-slate-300 focus-within:border-blue-500 focus-within:hover:border-blue-500 sm:w-[340px]">
               <input
-                type="checkbox"
-                checked={activeOnly === "1"}
-                onChange={(e) => setActiveOnly(e.target.checked ? "1" : "")}
+                value={qDraft}
+                onChange={(e) => {
+                  setQDraft(e.target.value);
+                  if (!e.target.value.trim() && search) {
+                    setSearch("");
+                    setPage(0);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    commitSearch();
+                  }
+                }}
+                aria-label="Search"
+                placeholder="Search product, SKU…"
+                style={{ outline: "none", boxShadow: "none", border: 0 }}
+                className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm placeholder:text-slate-400"
               />
-              Active products &amp; variants only
-            </label>
+              <button
+                type="button"
+                title="Search"
+                aria-label="Search"
+                onClick={commitSearch}
+                className="flex h-full w-10 shrink-0 items-center justify-center border-l border-slate-200 text-slate-400 hover:text-signal-blue"
+              >
+                <Icons.Search size={15} />
+              </button>
+            </div>
+            <ChipSelect
+              icon="Tags"
+              label="All categories"
+              clearLabel="All categories"
+              value={cat}
+              onChange={(v) => setCat(v || "")}
+              options={cats.map((c) => ({ value: c.id, label: c.name }))}
+            />
+            <ChipSelect
+              icon="Layers"
+              label="All stock levels"
+              clearLabel="All stock levels"
+              value={stockF}
+              onChange={(v) => setStockF(v || "")}
+              options={[
+                { value: "low", label: "Low stock" },
+                { value: "out", label: "Out of stock" },
+                { value: "ok", label: "In stock" },
+              ]}
+            />
             <button
               type="button"
-              className={SHOP_BTN_GHOST}
-              onClick={() => setReload((n) => n + 1)}
+              aria-pressed={activeOnly === "1"}
+              onClick={() => setActiveOnly(activeOnly === "1" ? "" : "1")}
+              className={`cbx-chip${activeOnly === "1" ? " is-active" : ""}`}
             >
-              <Icons.RefreshCw
-                size={15}
-                className={loading ? "animate-spin" : ""}
-              />
+              {activeOnly === "1" ? (
+                <Icons.Check size={16} />
+              ) : (
+                <Icons.Circle size={16} />
+              )}
+              Active only
             </button>
+            {anyFilter && (
+              <button
+                type="button"
+                onClick={() => {
+                  setQDraft("");
+                  setSearch("");
+                  setCat("");
+                  setStockF("");
+                  setActiveOnly("");
+                  setPage(0);
+                }}
+                className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-red-50 px-4 text-sm font-semibold text-red-600 hover:bg-red-100"
+              >
+                <Icons.X size={14} /> Clear
+              </button>
+            )}
+            <div className="ml-auto">
+              <button
+                type="button"
+                title="Refresh"
+                aria-label="Refresh"
+                className="cbx-chip justify-center"
+                style={{ width: 44, padding: 0 }}
+                onClick={() => setReload((n) => n + 1)}
+              >
+                <Icons.RefreshCw
+                  size={16}
+                  className={loading ? "animate-spin" : ""}
+                />
+              </button>
+            </div>
           </div>
-          <ShopTable
-            heads={[
-              "Product",
-              "SKU",
-              "On hand",
-              "Reserved",
-              "Available",
-              "Alert at",
-              "Level",
-              "",
-            ]}
-            loading={loading && rows.length === 0}
-            error={error}
-            empty={shown.length === 0 ? "No inventory found." : ""}
-            minW={980}
-          >
-            {pageRows.map((r) => {
-              const st = stateOf(r);
-              return (
-                <tr key={r.variant_id}>
-                  <td className="px-4 py-3">
-                    <div className="font-semibold text-slate-800">
-                      {r.product}
-                    </div>
-                    <div className="text-xs text-slate-400">
-                      {r.label}
-                      {!r.vActive || r.pStatus !== "Active"
-                        ? " · not on sale"
-                        : ""}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 text-slate-600">{r.sku}</td>
-                  <td className="px-4 py-3">{r.on_hand}</td>
-                  <td className="px-4 py-3">{r.reserved}</td>
-                  <td className="px-4 py-3 font-bold">{r.available}</td>
-                  <td className="px-4 py-3 text-slate-500">
-                    {r.threshold ??
-                      (defaultThr != null ? `${defaultThr} (default)` : "—")}
-                  </td>
-                  <td className="px-4 py-3">
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${st === "out" ? "bg-red-50 text-red-700" : st === "low" ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-700"}`}
-                    >
-                      {st === "out"
-                        ? "Out of stock"
-                        : st === "low"
-                          ? "Low stock"
-                          : "In stock"}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex flex-wrap justify-end gap-1.5">
-                      {canStock && (
-                        <>
-                          <button
-                            type="button"
-                            className={SHOP_BTN_PRIMARY}
-                            onClick={() => setMove({ row: r, type: "receive" })}
-                          >
-                            Receive
-                          </button>
-                          <button
-                            type="button"
-                            className={SHOP_BTN_GHOST}
-                            onClick={() => setMove({ row: r, type: "adjust" })}
-                          >
-                            Adjust
-                          </button>
-                          <button
-                            type="button"
-                            className={SHOP_BTN_GHOST}
-                            onClick={() => setThr(r)}
-                            title="Low-stock alert level"
-                          >
-                            <Icons.Bell size={14} />
-                          </button>
-                        </>
-                      )}
-                      <button
-                        type="button"
-                        className={SHOP_BTN_GHOST}
-                        onClick={() => setHist(r)}
-                        title="Movement history"
+          <div className="p-4">
+            <ShopTable
+              heads={[
+                "Product",
+                "SKU",
+                "On hand",
+                "Reserved",
+                "Available",
+                "Alert at",
+                "Level",
+                "",
+              ]}
+              loading={loading && pageRows.length === 0}
+              error={error}
+              empty={!loading && total === 0 ? "No inventory found." : ""}
+              minW={980}
+            >
+              {pageRows.map((r) => {
+                const st = stateOf(r);
+                return (
+                  <tr key={r.variant_id}>
+                    <td className="px-4 py-3">
+                      <div className="font-semibold text-slate-800">
+                        {r.product}
+                      </div>
+                      <div className="text-xs text-slate-400">
+                        {r.label}
+                        {!r.vActive || r.pStatus !== "Active"
+                          ? " · not on sale"
+                          : ""}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-slate-600">{r.sku}</td>
+                    <td className="px-4 py-3">{r.on_hand}</td>
+                    <td className="px-4 py-3">{r.reserved}</td>
+                    <td className="px-4 py-3 font-bold">{r.available}</td>
+                    <td className="px-4 py-3 text-slate-500">
+                      {r.threshold ??
+                        (defaultThr != null ? `${defaultThr} (default)` : "—")}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${st === "out" ? "bg-red-50 text-red-700" : st === "low" ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-700"}`}
                       >
-                        <Icons.History size={14} />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </ShopTable>
-          <ShopPager
-            page={page}
-            pageSize={PAGE}
-            total={shown.length}
-            onPage={setPage}
-          />
+                        {st === "out"
+                          ? "Out of stock"
+                          : st === "low"
+                            ? "Low stock"
+                            : "In stock"}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap justify-end gap-1.5">
+                        {canStock && (
+                          <>
+                            <button
+                              type="button"
+                              className={SHOP_BTN_PRIMARY}
+                              onClick={() =>
+                                setMove({ row: r, type: "receive" })
+                              }
+                            >
+                              Receive
+                            </button>
+                            <button
+                              type="button"
+                              className={SHOP_BTN_GHOST}
+                              onClick={() =>
+                                setMove({ row: r, type: "adjust" })
+                              }
+                            >
+                              Adjust
+                            </button>
+                            <button
+                              type="button"
+                              className={SHOP_BTN_GHOST}
+                              onClick={() => setThr(r)}
+                              title="Low-stock alert level"
+                            >
+                              <Icons.Bell size={14} />
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          className={SHOP_BTN_GHOST}
+                          onClick={() => setHist(r)}
+                          title="Movement history"
+                        >
+                          <Icons.History size={14} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </ShopTable>
+          </div>
+          {total > 0 && (
+            <PaginationBar
+              page={curPage}
+              pageCount={pageCount}
+              total={total}
+              shown={pageRows.length}
+              onPage={setPage}
+              pageSize={pageSize}
+              onPageSize={setPageSize}
+            />
+          )}
         </div>
         {move && (
           <ShopStockModal
@@ -96907,6 +98974,7 @@ function AdminApp() {
               <Route path="/delivery" element={<DeliveryPage />} />
               <Route path="/delivery/:id" element={<DeliveryPage />} />
               <Route path="/sorting" element={<SortingPage />} />
+              <Route path="/wh-received" element={<WHReceivedPage />} />
               <Route path="/warehouses" element={<WarehouseManagementPage />} />
               <Route path="/addresses" element={<AddressManagementPage />} />
               <Route path="/kh-warehouse" element={<KhWarehousePage />} />
@@ -96989,6 +99057,7 @@ function AdminApp() {
                     "/process-tracking",
                     "/exceptions",
                     "/wh-arrived",
+                    "/wh-received",
                     "/sorting",
                     "/warehouses",
                     "/addresses", // custom page above
@@ -97114,6 +99183,8 @@ const CB_DESIGN_CSS = `
 [class~="text-mist-100/90"]{color:rgba(241,245,249,.90)!important}
 
 .cbx-listtab{border-bottom-style:solid;border-bottom-color:transparent}
+.cbx-tabline{border-bottom-width:3px!important;border-bottom-style:solid}
+.cbx-tabline:hover,.cbx-tabline[class~="border-signal-blue"],.cbx-tabline[class~="border-blue-600"]{border-bottom-color:#2563eb!important}
 .cbx-listtab:hover,.cbx-listtab[aria-selected="true"]{border-bottom-color:#2563eb!important}
 [class~="border-mist-100"]{border-color:#f1f5f9!important}
 [class~="border-mist-200"]{border-color:#e2e8f0!important}
@@ -97963,7 +100034,8 @@ html.cb-admin-dark .cb-app main table td :is(.rounded-full,.rounded-md){border:1
 .cb-app .cbx-kpi-cell .tabular-nums:is(.font-bold,.font-extrabold,.font-semibold),
 .cb-app .cb-stat .tabular-nums:is(.font-bold,.font-extrabold,.font-semibold){font-weight:500;letter-spacing:-.01em;}
 /* Every big figure on the dashboards uses the same medium weight as the "Total Orders" card */
-.cb-app main :is(.tabular-nums,.font-display):is(.text-xl,.text-2xl,.text-3xl,.text-4xl,[class*="text-[20px]"],[class*="text-[22px]"],[class*="text-[24px]"],[class*="text-[26px]"],[class*="text-[28px]"],[class*="text-[30px]"],[class*="text-[32px]"]):is(.font-semibold,.font-bold,.font-extrabold,.font-black){font-weight:500;letter-spacing:-.01em;}
+.cb-app main :is(.tabular-nums,.font-display):not(:is(h1,h2,h3,h4,.cb-page-title,.cbx-page-title)):is(.text-xl,.text-2xl,.text-3xl,.text-4xl,[class*="text-[20px]"],[class*="text-[22px]"],[class*="text-[24px]"],[class*="text-[26px]"],[class*="text-[28px]"],[class*="text-[30px]"],[class*="text-[32px]"]):is(.font-semibold,.font-bold,.font-extrabold,.font-black){font-weight:500;letter-spacing:-.01em;}
+.cb-app main :is(h1,.cbx-h1,.cb-page-title,.cbx-page-title){font-weight:700!important;}
 .cb-app main :is(.jz-fin-group,.jz-fin-stat,.cbx-kpi-strip,.cb-stat) :is(p,span,div).tabular-nums:is(.font-semibold,.font-bold,.font-extrabold){font-weight:500;}
 /* ===== Admin dark = Customer dark (neutral black, orange accent) ===== */
 html.cb-admin-dark{--cb-bg:#0f0f0f;--cb-border:#2c2c2c;--cb-text:#f5f5f5;--cb-muted:#a3a3a3;
@@ -98043,6 +100115,8 @@ html.cb-admin-dark .bg-ink-800,html.cb-admin-dark .bg-ink-700{background-color:#
 
 .cb-app :is(.cb-card,.cb-surface,.cbx-card){box-shadow:0 1px 2px rgba(16,24,40,.04)!important;border-radius:16px!important;}
 .cb-app main table th{background:transparent;text-transform:uppercase;letter-spacing:.06em;font-size:12.5px;font-weight:600;color:var(--cbx-muted);border-bottom:1px solid var(--cbx-border);}
+.cb-app main table tbody td,.cb-app main table tbody td :is(a,span,div,p,b,strong,small,button,label,em,i){font-size:14px!important;line-height:1.5}
+.cb-app main table tbody td :is(svg,.cb-hc-btn){font-size:inherit}
 .cb-app main table td{padding-top:16px;padding-bottom:16px;}
 .cb-app main table td :is(.rounded-full,.rounded-md,.rounded-sm){font-weight:500;padding:2px 10px;}
 
