@@ -49339,7 +49339,17 @@ const CustomerApp = (() => {
   // Account overview only. Language / Appearance / Change Password / Log Out
   // live on the Settings page (gear icon, top right).
   function Profile() {
-    const { me, addrs, tr, say, uploadAvatar, removeAvatar, theme } = useApp();
+    const {
+      me,
+      addrs,
+      tr,
+      say,
+      uploadAvatar,
+      removeAvatar,
+      theme,
+      wallet,
+      walletReady,
+    } = useApp();
     const fileRef = useRef(null);
     const [themeOpen, setThemeOpen] = useState(false);
     const [editOpen, setEditOpen] = useState(false);
@@ -49517,7 +49527,7 @@ const CustomerApp = (() => {
           </button>
         </header>
         <div className="px-4 pt-1 space-y-4">
-          <div className="text-center">
+          <div className="jz-pf-hero text-center">
             <input
               ref={fileRef}
               type="file"
@@ -49525,7 +49535,7 @@ const CustomerApp = (() => {
               className="hidden"
               onChange={onPick}
             />
-            <div className="relative w-24 h-24 mx-auto">
+            <div className="jz-pf-ring relative w-[108px] h-[108px] mx-auto">
               <button
                 type="button"
                 disabled={avatarBusy}
@@ -49533,7 +49543,7 @@ const CustomerApp = (() => {
                   me.avatar_url ? setPhotoOpen(true) : fileRef.current?.click()
                 }
                 aria-label={tr("Change photo", "ប្តូររូបភាព")}
-                className="relative w-24 h-24 rounded-full overflow-hidden bg-blue-600 text-white text-4xl font-bold grid place-items-center ring-4 ring-white shadow-[0_6px_20px_-6px_rgba(15,40,90,.35)] disabled:opacity-60"
+                className="jz-pf-av relative w-full h-full rounded-full overflow-hidden bg-blue-600 text-white text-4xl font-bold grid place-items-center disabled:opacity-60"
               >
                 {me.avatar_url && !imgBroken ? (
                   <img
@@ -49562,28 +49572,109 @@ const CustomerApp = (() => {
                 onClose={() => setPhotoOpen(false)}
               />
             )}
-            <p className="font-bold text-xl mt-3">{me.name}</p>
-            <p className="text-xs text-slate-500 mt-0.5">
-              {tr("Customer ID", "លេខសម្គាល់អតិថិជន")}:{" "}
-              {fmtCustomerId(me.customer_code) || "—"}
-            </p>
+            <p className="jz-pf-name">{me.name}</p>
+            <div className="jz-pf-chips">
+              <button
+                type="button"
+                data-haptic
+                className="jz-pf-chip"
+                onClick={() => {
+                  const t = fmtCustomerId(me.customer_code) || "";
+                  try {
+                    navigator.clipboard?.writeText(String(t));
+                    say(tr("Customer ID copied", "បានចម្លងលេខសម្គាល់"));
+                  } catch (e) {
+                    /* clipboard unavailable */
+                  }
+                }}
+              >
+                <span className="jz-pf-chip-k">ID</span>
+                {fmtCustomerId(me.customer_code) || "—"}
+                <Icons.Copy size={12} className="opacity-60" />
+              </button>
+              <span className="jz-pf-chip jz-pf-role">
+                {(Icons.BadgeCheck || Icons.Star) &&
+                  (() => {
+                    const RI = Icons.BadgeCheck || Icons.Star;
+                    return <RI size={13} strokeWidth={2.6} />;
+                  })()}
+                {me.customer_role || DEFAULT_CUSTOMER_ROLE}
+              </span>
+            </div>
+            <button
+              type="button"
+              data-haptic
+              onClick={() => setEditOpen(true)}
+              className="jz-pf-edit"
+            >
+              <Icons.Pencil size={15} />
+              {tr("Edit Profile", "កែប្រែប្រវត្តិរូប")}
+            </button>
           </div>
-          <Btn ghost onClick={() => setEditOpen(true)}>
-            <Icons.Pencil size={17} />
-            {tr("Edit Profile", "កែប្រែប្រវត្តិរូប")}
-          </Btn>
+          {(feat("wallet") || (loyalty.on && loyalty.data)) && (
+            <div
+              className={`jz-pf-stats ${feat("wallet") && loyalty.on && loyalty.data ? "is-two" : ""}`}
+            >
+              {feat("wallet") && (
+                <button
+                  type="button"
+                  data-haptic
+                  className="jz-pf-stat"
+                  onClick={() => nav(P("/wallet"))}
+                >
+                  <span className="jz-pf-stat-ic is-green">
+                    <Wallet size={18} strokeWidth={2.4} />
+                  </span>
+                  <span className="jz-pf-stat-k">{tr("Wallet", "កាបូប")}</span>
+                  <b
+                    className={`jz-pf-stat-v ${wallet?.balance < 0 ? "is-neg" : ""}`}
+                  >
+                    {walletReady ? moneyS(wallet.balance) : "…"}
+                  </b>
+                </button>
+              )}
+              {loyalty.on && loyalty.data && (
+                <button
+                  type="button"
+                  data-haptic
+                  className="jz-pf-stat"
+                  onClick={() => nav(P("/points"))}
+                >
+                  <span className="jz-pf-stat-ic is-amber">
+                    <Gift size={18} strokeWidth={2.4} />
+                  </span>
+                  <span className="jz-pf-stat-k">{tr("Points", "ពិន្ទុ")}</span>
+                  <b className="jz-pf-stat-v">{fmtPts(loyalty.data.balance)}</b>
+                </button>
+              )}
+            </div>
+          )}
           {editOpen && <EditProfileSheet onClose={() => setEditOpen(false)} />}
           {qrOpen && <MyQrSheet onClose={() => setQrOpen(false)} />}
-          <Card className="divide-y divide-slate-100">
-            {info.map(([k, v]) => (
-              <div
-                key={k}
-                className="flex justify-between gap-4 px-4 py-3 text-sm"
-              >
-                <span className="text-slate-500">{k}</span>
-                <span className="font-medium text-right">{v}</span>
-              </div>
-            ))}
+          <p className="jz-pf-sec">
+            {tr("Personal Info", "ព័ត៌មានផ្ទាល់ខ្លួន")}
+          </p>
+          <Card className="jz-pf-info divide-y divide-slate-100">
+            {info.map(([k, v], i) => {
+              const II = [
+                Icons.User,
+                Icons.Phone,
+                Icons.Mail,
+                Icons.Users || Icons.User,
+                Icons.Cake || Icons.Calendar,
+                Icons.MapPin,
+                Icons.BadgeCheck || Icons.Star,
+              ][i];
+              return (
+                <div key={k} className="jz-pf-row">
+                  <span className="jz-pf-row-ic">
+                    {II ? <II size={16} strokeWidth={2.2} /> : null}
+                  </span>
+                  <span className="jz-pf-row-k">{k}</span>
+                  <span className="jz-pf-row-v">{v}</span>
+                </div>
+              );
+            })}
           </Card>
           {links.length > 0 && (
             <Card className="divide-y divide-slate-100 overflow-hidden">
@@ -101138,6 +101229,36 @@ html.cb-admin-dark .cb-app main table td :is(.rounded-full,.rounded-md){border:1
    scrolling) — native-app feel. Only a subtle tint shows on a real press. */
 .jz-customer .jz-menu-row,.jz-customer .jz-menu-row:active,.jz-customer .jz-prof-btn,.jz-customer .jz-prof-btn:active,.jz-customer .jz-lang-pill,.jz-customer .jz-lang-pill:active{scale:1!important;transform:none!important;transition-property:background-color,color!important;}
 .jz-customer .jz-menu-row{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;}
+/* ===== Customer Profile — premium layout ===== */
+.jz-customer .jz-pf-hero{position:relative;margin:calc(-1 * (max(.75rem,env(safe-area-inset-top)) + 44px + .5rem + 4px)) -1rem 0;padding:calc(max(.75rem,env(safe-area-inset-top)) + 44px + .5rem + 4px + 6px) 1rem 18px;background:radial-gradient(120% 90% at 50% 0%,rgba(59,130,246,.28) 0%,rgba(99,102,241,.14) 42%,rgba(255,255,255,0) 75%),linear-gradient(180deg,rgba(219,234,254,.75) 0%,rgba(243,246,251,0) 100%);border-radius:0 0 32px 32px;}
+.jz-customer.cb-cust-dark .jz-pf-hero{background:radial-gradient(120% 90% at 50% 0%,rgba(59,130,246,.30) 0%,rgba(99,102,241,.14) 45%,rgba(0,0,0,0) 75%);}
+.jz-customer .jz-pf-ring{padding:3.5px;border-radius:999px;background:conic-gradient(from 210deg,#38bdf8,#6366f1,#a855f7,#f59e0b,#38bdf8);box-shadow:0 14px 30px -12px rgba(59,90,220,.55);}
+.jz-customer .jz-pf-av{border:4px solid var(--jz-c-card,#fff);}
+.jz-customer .jz-pf-name{margin:14px 0 0;font-size:23px;line-height:1.2;font-weight:800;letter-spacing:-.01em;color:var(--jz-c-text,#14284b);}
+.jz-customer .jz-pf-chips{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;margin-top:10px;}
+.jz-customer .jz-pf-chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border-radius:999px;font-size:12px;font-weight:600;color:var(--jz-c-text,#14284b);background:var(--jz-c-card,#fff);box-shadow:0 1px 0 rgba(255,255,255,.8) inset,0 0 0 1px var(--jz-c-border,#e2e8f0);}
+.jz-customer .jz-pf-chip-k{font-size:10px;font-weight:800;letter-spacing:.06em;color:#2563eb;}
+.jz-customer .jz-pf-role{color:#92400e;background:linear-gradient(135deg,#fef3c7,#fde68a);box-shadow:0 0 0 1px rgba(217,119,6,.28);}
+.jz-customer.cb-cust-dark .jz-pf-role{color:#fde68a;background:rgba(245,158,11,.16);box-shadow:0 0 0 1px rgba(245,158,11,.35);}
+.jz-customer .jz-pf-edit{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:42px;padding:0 22px;margin-top:16px;border-radius:999px;font-size:14px;font-weight:700;color:#fff;background:linear-gradient(135deg,#2563eb,#4f46e5);box-shadow:0 10px 22px -10px rgba(37,99,235,.75),inset 0 1px 0 rgba(255,255,255,.28);}
+.jz-customer .jz-pf-edit:active{filter:brightness(.94);}
+.jz-customer .jz-pf-stats{display:grid;grid-template-columns:1fr;gap:12px;}
+.jz-customer .jz-pf-stats.is-two{grid-template-columns:1fr 1fr;}
+.jz-customer .jz-pf-stat{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:14px;border-radius:20px;text-align:left;background:var(--jz-c-card,#fff);box-shadow:0 8px 22px -14px rgba(15,40,90,.35),0 0 0 1px var(--jz-c-border,#e2e8f0);}
+.jz-customer .jz-pf-stat:active{background:rgba(100,116,139,.08);}
+.jz-customer .jz-pf-stat-ic{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;margin-bottom:8px;color:#fff;}
+.jz-customer .jz-pf-stat-ic.is-green{background:linear-gradient(150deg,#2fd98a,#0a9a56);box-shadow:0 6px 12px -6px rgba(10,154,86,.7);}
+.jz-customer .jz-pf-stat-ic.is-amber{background:linear-gradient(150deg,#ffc233,#f26a0a);box-shadow:0 6px 12px -6px rgba(242,106,10,.7);}
+.jz-customer .jz-pf-stat-k{font-size:12px;font-weight:600;color:var(--jz-c-muted,#64748b);}
+.jz-customer .jz-pf-stat-v{font-size:20px;line-height:1.2;font-weight:800;color:var(--jz-c-text,#14284b);}
+.jz-customer .jz-pf-stat-v.is-neg{color:#dc2626;}
+.jz-customer .jz-pf-sec{margin:6px 4px -4px;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--jz-c-muted,#64748b);}
+.jz-customer .jz-pf-info{border-radius:20px!important;overflow:hidden;}
+.jz-customer .jz-pf-row{display:flex;align-items:center;gap:12px;padding:13px 16px;font-size:14px;}
+.jz-customer .jz-pf-row-ic{width:30px;height:30px;flex:none;display:grid;place-items:center;border-radius:10px;color:#2563eb;background:rgba(37,99,235,.09);}
+.jz-customer .jz-pf-row-k{color:var(--jz-c-muted,#64748b);white-space:nowrap;}
+.jz-customer .jz-pf-row-v{flex:1;min-width:0;text-align:right;font-weight:600;color:var(--jz-c-text,#14284b);overflow-wrap:anywhere;}
+
 .jz-customer .jz-menu-row:active{background:rgba(100,116,139,.08);}
 .jz-customer.cb-cust-dark .jz-menu-row:active{background:rgba(255,255,255,.05);}
 /* Language pill follows the colour theme (light / dark / device) */
