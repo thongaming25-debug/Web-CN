@@ -3462,6 +3462,15 @@ const PERMISSION_GROUPS = [
     ],
   },
   {
+    key: "order_audit",
+    label: "Order Auditing",
+    perms: [
+      ["order_audit.view", "Order Auditing: view late orders (read only)"],
+      ["order_audit.update", "Order Auditing: update orders / TK from MORE"],
+      ["order_audit.settings", "Order Auditing: manage Late rules (days)"],
+    ],
+  },
+  {
     key: "reports",
     label: "Exceptions & Audit",
     perms: [
@@ -3557,7 +3566,7 @@ const PATH_VIEW = {
   "/customer-recovery": "customer.recovery.view",
   "/orders": "order.view",
   "/cn-orders": "cn_order.view",
-  "/order-auditing": "report.view",
+  "/order-auditing": "order_audit.view",
   "/warehouses": "warehouse.view",
   "/addresses": "warehouse.view",
   "/locations": "location.view",
@@ -93769,18 +93778,20 @@ function OaMoreModal({ row, onClose, onUpdate }) {
         >
           <Icons.X size={18} />
         </button>
-        <div className="p-4">
-          <button
-            type="button"
-            onClick={() => onUpdate(row)}
-            className="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 text-left hover:bg-slate-50"
-          >
-            <span className="grid h-11 w-11 place-items-center rounded-lg bg-slate-100 text-slate-600">
-              <Icons.Send size={18} />
-            </span>
-            <b className="text-sm text-slate-900">{OA_NEXT[row.tab]}</b>
-          </button>
-        </div>
+        {onUpdate && (
+          <div className="p-4">
+            <button
+              type="button"
+              onClick={() => onUpdate(row)}
+              className="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 text-left hover:bg-slate-50"
+            >
+              <span className="grid h-11 w-11 place-items-center rounded-lg bg-slate-100 text-slate-600">
+                <Icons.Send size={18} />
+              </span>
+              <b className="text-sm text-slate-900">{OA_NEXT[row.tab]}</b>
+            </button>
+          </div>
+        )}
         <div className="flex items-center justify-between rounded-b-2xl bg-slate-50 px-6 py-4 text-sm">
           <span className="text-slate-600">
             {row.kind === "cn" ? "Order ID" : "TK"}: {row.ref}
@@ -93806,12 +93817,9 @@ function OaTkUpdateModal({ row, onClose, onSaved }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const allowed =
-    hasPermission(user, "tk.process") || hasPermission(user, "tk.scan");
   async function save(ev) {
     ev.preventDefault();
     if (busy) return;
-    if (!allowed) return setErr("You do not have permission to advance a TK.");
     if (!next) return setErr("This TK has no next status.");
     setBusy(true);
     setErr("");
@@ -93859,7 +93867,8 @@ function OaTkUpdateModal({ row, onClose, onSaved }) {
 
 function OrderAuditingPage() {
   const { user } = useAuth();
-  const canEdit = hasPermission(user, "settings.edit");
+  const canEdit = hasPermission(user, "order_audit.settings");
+  const canUpdate = hasPermission(user, "order_audit.update");
   const [data, setData] = useState(OA_CACHE);
   const [loading, setLoading] = useState(!OA_CACHE);
   const [error, setError] = useState(null);
@@ -93875,16 +93884,15 @@ function OrderAuditingPage() {
   const [cnUpd, setCnUpd] = useState(null); // { row, parcels }
   const [tkUpd, setTkUpd] = useState(null);
   const navigate = useNavigate();
-  const canPurchase = hasPermission(user, "cn_order.purchase");
   async function startUpdate(r) {
     setMore(null);
+    if (!canUpdate)
+      return emitCBToast(
+        "error",
+        "Not allowed",
+        "Your role cannot update from Order Auditing.",
+      );
     if (r.tab === "purchase" || r.tab === "tracking") {
-      if (!canPurchase)
-        return emitCBToast(
-          "error",
-          "Not allowed",
-          "You cannot update CN orders.",
-        );
       const [o, p] = await Promise.all([
         supabase.from("cn_orders").select("*").eq("id", r.cnId).single(),
         supabase.from("cn_order_parcels").select("*").eq("cn_order_id", r.cnId),
@@ -94208,7 +94216,7 @@ function OrderAuditingPage() {
         <OaMoreModal
           row={more}
           onClose={() => setMore(null)}
-          onUpdate={startUpdate}
+          onUpdate={canUpdate ? startUpdate : null}
         />
       )}
       {cnUpd && (
