@@ -43458,7 +43458,9 @@ const CustomerApp = (() => {
     const navType = useNavigationType();
     useLayoutEffect(() => {
       if (navType === "POP") return;
-      if (/\/shop\/?$/.test(pathname) && shopCache?.ui?.y > 0) return;
+      // Arriving at the Shop list by a tab tap / link (not Back) starts at the
+      // top; the saved position is only for Back from a product.
+      if (/\/shop\/?$/.test(pathname) && shopCache?.ui) shopCache.ui.y = 0;
       window.scrollTo(0, 0);
     }, [pathname]); // eslint-disable-line react-hooks/exhaustive-deps
     // Active-tab check that ignores a trailing slash / index.html. A PWA
@@ -52394,8 +52396,9 @@ const CustomerApp = (() => {
       shopCache.ui.sort = sort;
     }, [q, cat, sort]);
     // Back from a product: return to the same scroll position.
+    const shopNavType = useNavigationType();
     useLayoutEffect(() => {
-      if (shopCache.ui.y > 0 && items.length > 0)
+      if (shopNavType === "POP" && shopCache.ui.y > 0 && items.length > 0)
         window.scrollTo(0, shopCache.ui.y);
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
