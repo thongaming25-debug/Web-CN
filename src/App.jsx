@@ -30081,7 +30081,7 @@ const LABEL_CSS = `
   @page{size:${LABEL_W_MM}mm ${LABEL_H_MM}mm;margin:0}
   *{box-sizing:border-box}
   html,body{margin:0;padding:0;background:#fff}
-  body{font-family:'Noto Sans Khmer','Khmer OS Battambang','Inter',Arial,sans-serif;color:#0b1f4d;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body{font-family:'Noto Sans Khmer','Khmer OS Battambang','Inter',Arial,sans-serif;color:#0b1f4d;-webkit-print-color-adjust:exact;print-color-adjust:exact;line-height:1.2}
   .page{width:${LABEL_W_MM}mm;height:${LABEL_H_MM}mm;padding:3mm 4mm;display:flex;flex-direction:column;page-break-after:always;overflow:hidden}
   .page:last-child{page-break-after:auto}
   .cap{font-size:2.3mm;font-weight:700;letter-spacing:.2mm;color:#5b6b8f;text-transform:uppercase}
@@ -30097,7 +30097,9 @@ const LABEL_CSS = `
   .oid{background:#eef3fd;border-radius:1.5mm;padding:1mm 2mm;margin-top:1.2mm}
   .oid .ov{font-weight:800;font-size:4.4mm;line-height:1.15;color:#1d5fe0;letter-spacing:.1mm}
   .bar svg{display:block;width:100%;height:11mm}
-  .tk{text-align:center;font-weight:700;font-size:3.6mm;margin-top:.8mm}
+  .tk{text-align:center;font-weight:800;font-size:4mm;line-height:1.1;margin-top:.8mm;letter-spacing:.2mm;position:relative;z-index:1}
+  .lf>div:last-child{flex:none}
+  .top{position:relative;z-index:1}
   .rt{flex:1;padding-left:3mm;display:flex;flex-direction:column;justify-content:space-between}
   .v{font-weight:700;font-size:3.3mm;line-height:1.15;word-break:break-word}
   .sub{font-size:2.5mm;color:#5b6b8f}
@@ -30127,7 +30129,7 @@ function labelPageHtml(d, codes, brand = {}) {
     <div class="lf">
       <div><div class="cap">ID:</div><div class="uid">${e(fmtCustomerId(d.customerId))}</div>
         <div class="oid"><div class="cap">Order ID</div><div class="ov">${e(d.orderNo)}</div></div></div>
-      <div>${brand.showBarcode !== false ? `<div class="bar">${codes.barcode}</div>` : ""}<div class="tk">TK: ${e(d.tk)}</div></div>
+      <div>${brand.showBarcode !== false ? `<div class="bar">${codes.barcode}</div>` : ""}<div class="tk">${e(d.tk)}</div></div>
     </div>
     <div class="rt">
       <div><div class="cap">Order Date</div><div class="v">${e(d.orderDate)}</div></div>
