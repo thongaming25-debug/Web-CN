@@ -48900,6 +48900,13 @@ const CustomerApp = (() => {
       const oldVp = vp?.getAttribute("content");
       if (vp && oldVp && !/viewport-fit/.test(oldVp))
         vp.setAttribute("content", oldVp + ", viewport-fit=cover");
+      // Behave like a native app: the page never zooms when a field is focused.
+      if (vp && !/maximum-scale/.test(vp.getAttribute("content") || ""))
+        vp.setAttribute(
+          "content",
+          (vp.getAttribute("content") || "") +
+            ", maximum-scale=1, user-scalable=no",
+        );
       // Belt and braces for iOS: while a text field is focused, lock the
       // viewport scale so Safari can never zoom in; restore on blur.
       const isTextField = (t) =>
@@ -48927,7 +48934,7 @@ const CustomerApp = (() => {
           );
       };
       const onFocusIn = (e) => isTextField(e.target) && lockVp();
-      const onFocusOut = (e) => isTextField(e.target) && unlockVp();
+      const onFocusOut = () => {}; // viewport stays locked (app-like)
       const iosDevice =
         /iPad|iPhone|iPod/.test(navigator.userAgent) ||
         (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -100886,7 +100893,12 @@ html.cb-admin-dark .cb-app :is(.cb-card,.cb-surface,.cbx-card){background:var(--
 .jz-customer a[href]:not(.jz-bottom-nav a):active{opacity:.72;transition-duration:.06s;}
 /* iOS zooms the page when a field under 16px is focused: keep fields at 16px so nothing jumps. */
 .jz-customer :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),select,textarea){font-size:16px;}
-.jz-customer :is(a,button,input,select,textarea):focus-visible{outline:2px solid #3b82f6;outline-offset:2px;}
+.jz-customer :is(a,button):focus-visible{outline:2px solid #3b82f6;outline-offset:2px;}
+/* App-like fields: no blue focus ring / border, no zoom (fields stay 16px). */
+.jz-customer :is(input,select,textarea):is(:focus,:focus-visible){outline:none!important;box-shadow:none!important;}
+.jz-customer [class*="focus-within:ring"]:focus-within,.jz-customer [class*="focus:ring"]:focus{--tw-ring-shadow:0 0 #0000!important;--tw-ring-color:transparent!important;box-shadow:none!important;}
+.jz-customer [class*="focus-within:border-"]:focus-within,.jz-customer [class*="focus:border-"]:focus{border-color:var(--jz-c-border,#e2e8f0)!important;}
+.jz-customer :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),select,textarea){font-size:16px!important;-webkit-text-size-adjust:100%;}
 @media (prefers-reduced-motion:reduce){.jz-customer button:active,.jz-customer [role="tab"]:active{scale:1;}}
 /* iOS haptic overlay: a real finger tap must land on a native switch (iOS 26.5+). Kept near-transparent, full-cover, and scroll-friendly. */
 .jz-hx{position:absolute;inset:0;z-index:5;display:block;margin:0;padding:0;border-radius:inherit;opacity:.01;touch-action:pan-x pan-y;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;cursor:pointer;}
