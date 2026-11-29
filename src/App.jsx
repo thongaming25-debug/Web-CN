@@ -48894,7 +48894,7 @@ const CustomerApp = (() => {
         name: "apple-mobile-web-app-title",
         content: "Jen-Z Express",
       });
-      add("meta", { name: "theme-color", content: "#ffffff" });
+      add("meta", { name: "theme-color", content: "#f3f6fb" });
       // notch / home-indicator safe areas when opened as an app
       const vp = document.querySelector('meta[name="viewport"]');
       const oldVp = vp?.getAttribute("content");
@@ -51720,6 +51720,69 @@ const CustomerApp = (() => {
     );
   }
 
+  // Custom sort dropdown (replaces the native iOS picker popup).
+  function ShopSortMenu({ value, onChange, options, label }) {
+    const [open, setOpen] = useState(false);
+    useEffect(() => {
+      if (!open) return undefined;
+      const h = (e) => e.key === "Escape" && setOpen(false);
+      window.addEventListener("keydown", h);
+      return () => window.removeEventListener("keydown", h);
+    }, [open]);
+    const cur = options.find((o) => o[0] === value) || options[0];
+    return (
+      <div className="relative">
+        <button
+          type="button"
+          data-haptic
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          aria-label={label}
+          onClick={() => setOpen((v) => !v)}
+          className="jz-sp-sortbtn"
+        >
+          <span>{cur[1]}</span>
+          <Icons.ChevronDown
+            size={16}
+            strokeWidth={2.6}
+            className={`jz-sp-sortchev ${open ? "is-open" : ""}`}
+          />
+        </button>
+        {open && (
+          <>
+            <div
+              className="fixed inset-0 z-[70]"
+              onClick={() => setOpen(false)}
+              aria-hidden="true"
+            />
+            <div role="listbox" className="jz-sp-menu">
+              {options.map(([id, text, Ic]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="option"
+                  aria-selected={id === value}
+                  data-haptic
+                  onClick={() => {
+                    onChange(id);
+                    setOpen(false);
+                  }}
+                  className={`jz-sp-opt ${id === value ? "is-on" : ""}`}
+                >
+                  <span className="jz-sp-opt-ic">
+                    {Ic ? <Ic size={16} strokeWidth={2.4} /> : null}
+                  </span>
+                  <span className="flex-1 text-left">{text}</span>
+                  {id === value && <Icons.Check size={17} strokeWidth={3} />}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+    );
+  }
+
   function ShopCPrice({ final, list, big }) {
     return (
       <span>
@@ -52294,6 +52357,9 @@ const CustomerApp = (() => {
       `${shopCache.ui.sort}|${shopCache.ui.cat}|${shopCache.ui.q.trim()}`,
     );
     const initFresh = shopFresh(initHit);
+    // Coming back from a product (cache hit): no entrance animation, so the
+    // list is there instantly instead of fading/sliding in again.
+    const [animIn] = useState(!initFresh);
     const [items, setItems] = useState(() => {
       if (!initFresh) return [];
       const list =
@@ -52499,7 +52565,7 @@ const CustomerApp = (() => {
           title={tr("Shop", "ហាង")}
           right={<ShopCCartLink count={cartN} />}
         />
-        <div className="px-4 pt-4 space-y-3 cb-shop-fade">
+        <div className={`px-4 pt-4 space-y-3 ${animIn ? "cb-shop-fade" : ""}`}>
           <div className="flex gap-2">
             <div className="flex-1 relative">
               <Icons.Search
@@ -52512,7 +52578,7 @@ const CustomerApp = (() => {
                 placeholder={tr("Search products", "ស្វែងរកផលិតផល")}
                 aria-label={tr("Search products", "ស្វែងរកផលិតផល")}
                 enterKeyHint="search"
-                className="w-full h-12 pl-10 pr-10 rounded-xl border border-slate-200 bg-white text-[15px] outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+                className="jz-sp-search w-full h-12 pl-10 pr-10 rounded-2xl border border-slate-200 bg-white text-[15px] outline-none transition"
               />
               {q && (
                 <button
@@ -52527,7 +52593,7 @@ const CustomerApp = (() => {
             </div>
             <Link
               to={P("/shop/orders")}
-              className="cb-shop-press h-12 px-3.5 rounded-xl bg-white border border-slate-200 text-blue-700 text-[13px] font-semibold flex items-center gap-1.5 shrink-0 active:bg-blue-50"
+              className="jz-sp-orders cb-shop-press h-12 px-3.5 rounded-2xl bg-white border border-slate-200 text-blue-700 text-[13px] font-semibold flex items-center gap-1.5 shrink-0 active:bg-blue-50"
             >
               <Icons.Receipt size={17} />
               {tr("My Orders", "ការបញ្ជាទិញ")}
@@ -52535,7 +52601,7 @@ const CustomerApp = (() => {
           </div>
           <div
             ref={chipsRef}
-            className="jz-chip-row cb-shop-hscroll flex gap-2 overflow-x-auto -mx-4 px-4 pb-1"
+            className="jz-chip-row jz-sp-chips cb-shop-hscroll flex gap-2 overflow-x-auto -mx-4 px-4 pb-1"
             role="tablist"
           >
             {[{ id: "", name: tr("All", "ទាំងអស់") }, ...cats].map((c) => (
@@ -52573,23 +52639,27 @@ const CustomerApp = (() => {
                 </button>
               )}
             </span>
-            <select
+            <ShopSortMenu
               value={sort}
-              onChange={(e) => setSort(e.target.value)}
-              aria-label={tr("Sort", "តម្រៀប")}
-              className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-[14px] outline-none focus:border-blue-500"
-            >
-              <option value="for_you">{tr("For you", "សម្រាប់អ្នក")}</option>
-              <option value="newest">{tr("Newest", "ថ្មីបំផុត")}</option>
-              <option value="featured">{tr("Featured", "ពិសេស")}</option>
-              <option value="price_asc">
-                {tr("Price: low to high", "តម្លៃ: ទាបទៅខ្ពស់")}
-              </option>
-              <option value="price_desc">
-                {tr("Price: high to low", "តម្លៃ: ខ្ពស់ទៅទាប")}
-              </option>
-              <option value="name">{tr("Name", "ឈ្មោះ")}</option>
-            </select>
+              onChange={setSort}
+              label={tr("Sort", "តម្រៀប")}
+              options={[
+                ["for_you", tr("For you", "សម្រាប់អ្នក"), Icons.Sparkles],
+                ["newest", tr("Newest", "ថ្មីបំផុត"), Icons.Clock],
+                ["featured", tr("Featured", "ពិសេស"), Icons.Star],
+                [
+                  "price_asc",
+                  tr("Price: low to high", "តម្លៃ: ទាបទៅខ្ពស់"),
+                  Icons.ArrowUpNarrowWide,
+                ],
+                [
+                  "price_desc",
+                  tr("Price: high to low", "តម្លៃ: ខ្ពស់ទៅទាប"),
+                  Icons.ArrowDownWideNarrow,
+                ],
+                ["name", tr("Name", "ឈ្មោះ"), Icons.ArrowDownAZ],
+              ]}
+            />
           </div>
           {err && (
             <div
@@ -52641,10 +52711,12 @@ const CustomerApp = (() => {
                 onClick={() => {
                   shopCache.ui.y = window.scrollY || 0;
                 }}
-                className="block cb-shop-up"
-                style={{ "--d": `${Math.min(i, 8) * 45}ms` }}
+                className={`block ${animIn ? "cb-shop-up" : ""}`}
+                style={
+                  animIn ? { "--d": `${Math.min(i, 8) * 45}ms` } : undefined
+                }
               >
-                <Card className="cb-shop-card overflow-hidden h-full">
+                <Card className="jz-sp-card cb-shop-card overflow-hidden h-full flex flex-col">
                   <div className="relative">
                     <AirImg
                       src={p.image}
@@ -52665,14 +52737,19 @@ const CustomerApp = (() => {
                           : tr("SALE", "បញ្ចុះតម្លៃ")}
                       </span>
                     )}
+                    {p.in_stock && (
+                      <span className="jz-sp-plus" aria-hidden="true">
+                        <Icons.Plus size={18} strokeWidth={2.8} />
+                      </span>
+                    )}
                   </div>
-                  <div className="p-3">
-                    <p className="text-[13px] font-semibold leading-snug line-clamp-2 min-h-[2.5rem]">
+                  <div className="p-3 flex flex-col flex-1">
+                    <p className="jz-sp-name text-[13.5px] font-semibold leading-snug line-clamp-2 min-h-[2.5rem]">
                       {p.name}
                     </p>
-                    <div className="mt-1">
+                    <div className="jz-sp-price mt-auto pt-2">
                       {Number(p.price_from) !== Number(p.price_to) && (
-                        <span className="text-[11px] text-slate-400 mr-1">
+                        <span className="jz-sp-from">
                           {tr("from", "ចាប់ពី")}
                         </span>
                       )}
@@ -101230,8 +101307,35 @@ html.cb-admin-dark .cb-app main table td :is(.rounded-full,.rounded-md){border:1
 .jz-customer .jz-menu-row,.jz-customer .jz-menu-row:active,.jz-customer .jz-prof-btn,.jz-customer .jz-prof-btn:active,.jz-customer .jz-lang-pill,.jz-customer .jz-lang-pill:active{scale:1!important;transform:none!important;transition-property:background-color,color!important;}
 .jz-customer .jz-menu-row{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;}
 /* ===== Customer Profile — premium layout ===== */
-.jz-customer .jz-pf-hero{position:relative;margin:calc(-1 * (max(.75rem,env(safe-area-inset-top)) + 44px + .5rem + 4px)) -1rem 0;padding:calc(max(.75rem,env(safe-area-inset-top)) + 44px + .5rem + 4px + 6px) 1rem 18px;background:linear-gradient(180deg,#fff 0,rgba(255,255,255,.85) 28px,rgba(255,255,255,0) 150px),radial-gradient(110% 80% at 50% 38%,rgba(59,130,246,.30) 0%,rgba(99,102,241,.15) 48%,rgba(255,255,255,0) 78%),linear-gradient(180deg,rgba(219,234,254,.8) 0%,rgba(243,246,251,0) 100%);border-radius:0 0 32px 32px;}
+.jz-customer .jz-pf-hero{position:relative;margin:calc(-1 * (max(.75rem,env(safe-area-inset-top)) + 44px + .5rem + 4px)) -1rem 0;padding:calc(max(.75rem,env(safe-area-inset-top)) + 44px + .5rem + 4px + 6px) 1rem 18px;background:linear-gradient(180deg,#f3f6fb 0,rgba(243,246,251,.85) 28px,rgba(243,246,251,0) 150px),radial-gradient(110% 80% at 50% 38%,rgba(59,130,246,.30) 0%,rgba(99,102,241,.15) 48%,rgba(255,255,255,0) 78%),linear-gradient(180deg,rgba(219,234,254,.8) 0%,rgba(243,246,251,0) 100%);border-radius:0 0 32px 32px;}
 .jz-customer.cb-cust-dark .jz-pf-hero{background:radial-gradient(120% 90% at 50% 0%,rgba(59,130,246,.30) 0%,rgba(99,102,241,.14) 45%,rgba(0,0,0,0) 75%);}
+html:has(.jz-customer),body:has(.jz-customer){background:#f3f6fb;}
+html:has(.jz-customer.cb-cust-dark),body:has(.jz-customer.cb-cust-dark){background:#0b1323;}
+/* ===== Customer Shop — premium ===== */
+.jz-customer .jz-sp-search{box-shadow:0 6px 18px -12px rgba(15,40,90,.35);border-color:var(--jz-c-border,#e2e8f0)!important;background:var(--jz-c-card,#fff);color:var(--jz-c-text,#14284b);}
+.jz-customer .jz-sp-orders{box-shadow:0 6px 18px -12px rgba(15,40,90,.35);border-color:var(--jz-c-border,#e2e8f0)!important;background:var(--jz-c-card,#fff)!important;}
+.jz-customer .jz-chip-row.jz-sp-chips>button{height:40px!important;padding:0 18px!important;font-size:14px;font-weight:600;background:var(--jz-c-card,#fff)!important;color:var(--jz-c-muted,#60718a)!important;border:1px solid var(--jz-c-border,#e2e8f0)!important;box-shadow:0 4px 12px -10px rgba(15,40,90,.35)!important;backdrop-filter:none;-webkit-backdrop-filter:none;}
+.jz-customer .jz-chip-row.jz-sp-chips>button[aria-selected="true"]{background:linear-gradient(135deg,#2563eb,#4f46e5)!important;color:#fff!important;border-color:transparent!important;box-shadow:0 10px 20px -10px rgba(37,99,235,.75),inset 0 1px 0 rgba(255,255,255,.25)!important;}
+.jz-customer .jz-sp-sort{-webkit-appearance:none;appearance:none;background-color:var(--jz-c-card,#fff);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 11px center;color:var(--jz-c-text,#14284b);border-color:var(--jz-c-border,#e2e8f0)!important;box-shadow:0 4px 12px -10px rgba(15,40,90,.35);}
+.jz-customer .jz-sp-sortbtn{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 12px 0 16px;border-radius:999px;font-size:14px;font-weight:700;color:var(--jz-c-text,#14284b);background:var(--jz-c-card,#fff);border:1px solid var(--jz-c-border,#e2e8f0);box-shadow:0 4px 12px -10px rgba(15,40,90,.35);}
+.jz-customer .jz-sp-sortchev{color:var(--jz-c-muted,#60718a);transition:transform .2s ease;}
+.jz-customer .jz-sp-sortchev.is-open{transform:rotate(180deg);}
+.jz-customer .jz-sp-menu{position:absolute;right:0;top:calc(100% + 8px);z-index:71;width:244px;padding:6px;border-radius:20px;background:var(--jz-c-card,#fff);border:1px solid var(--jz-c-border,#e2e8f0);box-shadow:0 24px 48px -16px rgba(5,20,45,.35),0 4px 12px rgba(5,20,45,.08);transform-origin:top right;animation:jz-sp-pop .18s cubic-bezier(.22,1,.36,1) both;}
+@keyframes jz-sp-pop{from{opacity:0;transform:scale(.94) translateY(-6px)}to{opacity:1;transform:none}}
+.jz-customer .jz-sp-opt{width:100%;display:flex;align-items:center;gap:10px;min-height:46px;padding:0 12px;border-radius:14px;font-size:14.5px;font-weight:600;color:var(--jz-c-text,#14284b);}
+.jz-customer .jz-sp-opt:active{background:rgba(100,116,139,.1);}
+.jz-customer .jz-sp-opt-ic{width:28px;height:28px;flex:none;display:grid;place-items:center;border-radius:9px;color:var(--jz-c-muted,#60718a);background:rgba(100,116,139,.1);}
+.jz-customer .jz-sp-opt.is-on{color:#1d4ed8;background:rgba(37,99,235,.09);}
+.jz-customer .jz-sp-opt.is-on .jz-sp-opt-ic{color:#fff;background:linear-gradient(135deg,#2563eb,#4f46e5);}
+.jz-customer.cb-cust-dark .jz-sp-opt.is-on{color:#8db3ff;}
+.jz-customer .jz-sp-card{border-radius:22px!important;box-shadow:0 10px 26px -16px rgba(15,40,90,.35),0 0 0 1px var(--jz-c-border,#e1e8f2)!important;background:var(--jz-c-card,#fff);}
+.jz-customer .jz-sp-name{color:var(--jz-c-text,#17263e);}
+.jz-customer .jz-sp-price{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 6px;}
+.jz-customer .jz-sp-price>span:not(.jz-sp-from){display:inline-flex;align-items:baseline;gap:4px;}
+.jz-customer .jz-sp-price b{font-size:18px!important;font-weight:800;letter-spacing:-.01em;color:#1d4ed8;}
+.jz-customer.cb-cust-dark .jz-sp-price b{color:#7aa7ff;}
+.jz-customer .jz-sp-from{font-size:11px;font-weight:600;color:var(--jz-c-muted,#60718a);}
+.jz-customer .jz-sp-plus{position:absolute;right:8px;bottom:8px;width:34px;height:34px;border-radius:999px;display:grid;place-items:center;color:#fff;background:linear-gradient(135deg,#2563eb,#4f46e5);box-shadow:0 8px 16px -8px rgba(37,99,235,.85),inset 0 1px 0 rgba(255,255,255,.3);}
 .jz-customer .jz-pf-ring{padding:3.5px;border-radius:999px;background:conic-gradient(from 210deg,#38bdf8,#6366f1,#a855f7,#f59e0b,#38bdf8);box-shadow:0 14px 30px -12px rgba(59,90,220,.55);}
 .jz-customer .jz-pf-av{border:4px solid var(--jz-c-card,#fff);}
 .jz-customer .jz-pf-name{margin:14px 0 0;font-size:23px;line-height:1.2;font-weight:800;letter-spacing:-.01em;color:var(--jz-c-text,#14284b);}
