@@ -100870,10 +100870,6 @@ html.cb-admin-dark .cb-app :is(.cb-card,.cb-surface,.cbx-card){background:var(--
 .jz-customer .jz-bottom-nav a svg{width:25px;height:25px;}
 .jz-customer .jz-bottom-nav a[aria-current="page"]{color:var(--jz-c-brand);}
 .jz-customer .jz-bottom-nav a[aria-current="page"] svg{stroke-width:2.4;transform:translateY(-1px) scale(1.08);}
-/* dock: lower + slimmer, sits just above the home indicator */
-.jz-customer .jz-bottom-nav{bottom:max(8px,calc(env(safe-area-inset-bottom) - 14px))!important;padding:3px!important;}
-.jz-customer .jz-bottom-nav a{min-height:56px!important;padding:6px 1px!important;gap:3px!important;}
-.jz-customer .jz-bottom-nav a svg{width:23px!important;height:23px!important;}
 .jz-customer{--jz-c-pill-bg:linear-gradient(180deg,rgba(110,118,132,.2),rgba(110,118,132,.13));--jz-c-pill-edge:rgba(255,255,255,.55);}
 .jz-customer.cb-cust-dark{--jz-c-pill-bg:linear-gradient(180deg,rgba(255,255,255,.2),rgba(255,255,255,.1));--jz-c-pill-edge:rgba(255,255,255,.22);}
 .jz-customer .jz-nav-pill{top:0;bottom:0;border-radius:999px;background:var(--jz-c-pill-bg);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);box-shadow:inset 0 1px 0 var(--jz-c-pill-edge),inset 0 -1px 0 rgba(255,255,255,.12),0 6px 16px -10px rgba(5,20,45,.35);}
