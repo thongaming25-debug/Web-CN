@@ -2175,6 +2175,17 @@ html.cb-admin-dark .cbx-act.is-on{ background:rgba(74,222,128,.14); border-color
 .cbx-modal-fin .cbx-modal-foot .cbx-btn.cbx-btn-danger{ background:#dc2626; border-color:#dc2626; color:#fff; font-weight:700; padding:0 28px; box-shadow:none; }
 .cbx-modal-fin .cbx-modal-foot .cbx-btn.cbx-btn-danger:hover:not(:disabled){ background:#b91c1c; border-color:#b91c1c; }
 .cbx-modal-fin .cbx-modal-foot .cbx-btn:disabled{ opacity:.4; }
+.cbx-wm label.uppercase,.cbx-wm div.uppercase,.cbx-wm .tracking-wide.uppercase{ text-transform:none; letter-spacing:0; font-size:15px; font-weight:600; color:#0f172a; }
+.cbx-wm :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),select){ height:48px; margin-top:8px; border-radius:8px; border:1px solid #cbd5e1; background:#fff; padding:0 14px; font-size:15px; font-weight:500; color:#0f172a; box-shadow:0 1px 2px rgba(15,23,42,.05); outline:none; }
+.cbx-wm textarea{ margin-top:8px; border-radius:8px; border:1px solid #cbd5e1; background:#fff; padding:12px 14px; font-size:15px; font-weight:500; color:#0f172a; box-shadow:0 1px 2px rgba(15,23,42,.05); outline:none; }
+.cbx-wm :is(input,select,textarea):focus{ border-color:#64748b; }
+.cbx-wm input::placeholder,.cbx-wm textarea::placeholder{ font-weight:400; color:#64748b; }
+.cbx-wm .space-y-3{ display:flex; flex-direction:column; gap:20px; }
+.cbx-wm > .mt-5.flex.justify-end,.cbx-wm .mt-5.flex.justify-end{ margin-top:24px; padding-top:20px; border-top:1px solid #f1f5f9; }
+.cbx-wm button.h-10{ height:44px; border-radius:8px; font-size:14px; font-weight:600; }
+.cbx-wm button.h-10.bg-blue-600,.cbx-wm button.h-10.bg-red-600{ font-weight:700; padding:0 28px; }
+.cbx-wm .max-h-\\[70vh\\]{ max-height:none; overflow:visible; padding-right:0; }
+
 /* Finance-style fields (Label / Input / Select) — wrap a modal body in .cbx-fin-form */
 .cbx-fin-form label.uppercase{ text-transform:none; letter-spacing:0; font-size:15px; font-weight:600; color:#0f172a; margin-bottom:8px; }
 .cbx-fin-form :is(input,select,textarea).border-mist-200,
@@ -44698,6 +44709,33 @@ const CustomerApp = (() => {
           environment: r.environment,
         });
         setStep("pay");
+        // ABA Pay on a phone: jump straight into ABA Mobile right after "Pay".
+        // If the app does not take over the screen within ~2s (not installed /
+        // blocked), show the KHQR so the customer can still pay with any bank app.
+        const ua =
+          typeof navigator !== "undefined" ? navigator.userAgent || "" : "";
+        if (
+          r.method === "aba_pay" &&
+          r.deeplink &&
+          /Android|iPhone|iPad|iPod/i.test(ua)
+        ) {
+          let left = false;
+          const mark = () => {
+            left = true;
+          };
+          document.addEventListener("visibilitychange", mark, { once: true });
+          window.addEventListener("pagehide", mark, { once: true });
+          window.addEventListener("blur", mark, { once: true });
+          setTimeout(() => {
+            window.location.href = r.deeplink;
+          }, 60);
+          setTimeout(() => {
+            document.removeEventListener("visibilitychange", mark);
+            window.removeEventListener("pagehide", mark);
+            window.removeEventListener("blur", mark);
+            if (!left && !document.hidden) setShowQr(true);
+          }, 2600);
+        }
       } catch (e) {
         setErr(errText(e));
       } finally {
@@ -74308,21 +74346,46 @@ const walletErr = (e) =>
     ? "Run supabase_wallet_payment.sql in Supabase first."
     : e?.message || "Request failed.";
 
+// Same shell as the Finance modals (cbx-modal-fin): big title, divider, roomy
+// body. Fields/labels/buttons inside are restyled by the .cbx-wm CSS rules.
 function WalletModal({ title, onClose, children }) {
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === "Escape") closeRef.current?.();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
   return createPortal(
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/40 p-4">
-      <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
-        <div className="mb-4 flex items-center justify-between">
-          <h3 className="text-base font-extrabold text-slate-900">{title}</h3>
+    <div
+      className="cbx-modal-backdrop cb-modal-backdrop"
+      style={{ zIndex: 80 }}
+      onClick={() => onClose?.()}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        onClick={(e) => e.stopPropagation()}
+        className="cbx-modal cbx-modal-fin max-w-lg w-full"
+      >
+        <div className="cbx-modal-head">
+          <div className="min-w-0">
+            <h3 className="cbx-modal-title">{title}</h3>
+          </div>
           <button
             type="button"
-            onClick={onClose}
-            className="text-slate-400 hover:text-slate-700"
+            className="cbx-modal-x"
+            onClick={() => onClose?.()}
+            aria-label="Close"
           >
             <Icons.X size={18} />
           </button>
         </div>
-        {children}
+        <div className="cbx-modal-body">
+          <div className="cbx-wm cbx-fin-form">{children}</div>
+        </div>
       </div>
     </div>,
     document.body,
@@ -97909,7 +97972,7 @@ html.cb-admin-dark{--cb-bg:#0f0f0f;--cb-border:#2c2c2c;--cb-text:#f5f5f5;--cb-mu
  --cbx-side-active-bg:rgba(255,143,58,.16);--cbx-side-active-text:#ff8f3a;--cbx-side-bar:#ff8f3a;
  --cbx-input-bg:#141414;--cbx-input-border:#3a3a3a;--cbx-avatar-bg:#3a3a3a;
  --jz-glass:rgba(34,34,34,.6);--jz-shadow:none;}
-html.cb-admin-dark body,html.cb-admin-dark .bg-\[\#f4f7fb\]{background:#0f0f0f;color:#f5f5f5}
+html.cb-admin-dark body,html.cb-admin-dark .bg-\\[\\#f4f7fb\\]{background:#0f0f0f;color:#f5f5f5}
 html.cb-admin-dark .cb-surface,html.cb-admin-dark .cb-bell-btn,html.cb-admin-dark .cb-user-pill,html.cb-admin-dark .cb-confirm-card{background-color:#1b1b1b;border-color:#2c2c2c}
 html.cb-admin-dark .cb-topbar{background:rgba(15,15,15,.85);border-bottom-color:#2c2c2c}
 html.cb-admin-dark .cb-input,html.cb-admin-dark .cb-input:focus{background:#141414;border-color:#2c2c2c;color:#f5f5f5}
@@ -97921,25 +97984,25 @@ html.cb-admin-dark .cb-confirm-cancel{background-color:#262626;border-color:#3a3
 html.cb-admin-dark .cb-confirm-x:hover{background-color:#262626}
 html.cb-admin-dark input::placeholder,html.cb-admin-dark textarea::placeholder{color:#737373}
 html.cb-admin-dark .cb-sk,html.cb-admin-dark .cb-app .cb-sk,html.cb-admin-dark .cb-premium-dialog .cb-sk{background-color:#262626}
-html.cb-admin-dark .bg-white,html.cb-admin-dark .hover\:bg-white:hover{background-color:#1b1b1b!important}
-html.cb-admin-dark .focus\:bg-white:focus,html.cb-admin-dark .bg-\[\#fbfcfe\]{background-color:#141414!important}
-html.cb-admin-dark .bg-mist-50,html.cb-admin-dark .bg-slate-50,html.cb-admin-dark .disabled\:bg-mist-50:disabled{background-color:#141414!important}
-html.cb-admin-dark .bg-mist-50\/70,html.cb-admin-dark .bg-mist-50\/60,html.cb-admin-dark .bg-mist-50\/50,html.cb-admin-dark .bg-slate-50\/70{background-color:rgba(20,20,20,.7)!important}
+html.cb-admin-dark .bg-white,html.cb-admin-dark .hover\\:bg-white:hover{background-color:#1b1b1b!important}
+html.cb-admin-dark .focus\\:bg-white:focus,html.cb-admin-dark .bg-\\[\\#fbfcfe\\]{background-color:#141414!important}
+html.cb-admin-dark .bg-mist-50,html.cb-admin-dark .bg-slate-50,html.cb-admin-dark .disabled\\:bg-mist-50:disabled{background-color:#141414!important}
+html.cb-admin-dark .bg-mist-50\\/70,html.cb-admin-dark .bg-mist-50\\/60,html.cb-admin-dark .bg-mist-50\\/50,html.cb-admin-dark .bg-slate-50\\/70{background-color:rgba(20,20,20,.7)!important}
 html.cb-admin-dark .bg-mist-100,html.cb-admin-dark .bg-slate-100{background-color:#262626!important}
 html.cb-admin-dark .bg-mist-200,html.cb-admin-dark .bg-slate-200{background-color:#333!important}
-html.cb-admin-dark .hover\:bg-mist-50:hover,html.cb-admin-dark .hover\:bg-slate-50:hover,html.cb-admin-dark .hover\:bg-mist-100:hover,html.cb-admin-dark .hover\:bg-slate-100:hover{background-color:#262626!important}
+html.cb-admin-dark .hover\\:bg-mist-50:hover,html.cb-admin-dark .hover\\:bg-slate-50:hover,html.cb-admin-dark .hover\\:bg-mist-100:hover,html.cb-admin-dark .hover\\:bg-slate-100:hover{background-color:#262626!important}
 html.cb-admin-dark .text-ink-900,html.cb-admin-dark .text-slate-900{color:#f5f5f5!important}
 html.cb-admin-dark .text-ink-800,html.cb-admin-dark .text-slate-800{color:#ededed!important}
 html.cb-admin-dark .text-ink-700,html.cb-admin-dark .text-slate-700{color:#d4d4d4!important}
 html.cb-admin-dark .text-ink-600,html.cb-admin-dark .text-slate-600{color:#b5b5b5!important}
-html.cb-admin-dark .text-slate-500,html.cb-admin-dark .text-ink-600\/70,html.cb-admin-dark .text-ink-600\/65,html.cb-admin-dark .text-ink-600\/60,html.cb-admin-dark .text-ink-600\/55{color:#a3a3a3!important}
-html.cb-admin-dark .text-slate-400,html.cb-admin-dark .text-ink-600\/50,html.cb-admin-dark .text-ink-600\/45{color:#7d7d7d!important}
-html.cb-admin-dark .text-ink-600\/40,html.cb-admin-dark .text-ink-600\/35{color:#6b6b6b!important}
-html.cb-admin-dark .hover\:text-ink-800:hover,html.cb-admin-dark .hover\:text-slate-700:hover{color:#ededed!important}
+html.cb-admin-dark .text-slate-500,html.cb-admin-dark .text-ink-600\\/70,html.cb-admin-dark .text-ink-600\\/65,html.cb-admin-dark .text-ink-600\\/60,html.cb-admin-dark .text-ink-600\\/55{color:#a3a3a3!important}
+html.cb-admin-dark .text-slate-400,html.cb-admin-dark .text-ink-600\\/50,html.cb-admin-dark .text-ink-600\\/45{color:#7d7d7d!important}
+html.cb-admin-dark .text-ink-600\\/40,html.cb-admin-dark .text-ink-600\\/35{color:#6b6b6b!important}
+html.cb-admin-dark .hover\\:text-ink-800:hover,html.cb-admin-dark .hover\\:text-slate-700:hover{color:#ededed!important}
 html.cb-admin-dark .border-mist-200,html.cb-admin-dark .border-slate-200{border-color:#2c2c2c!important}
 html.cb-admin-dark .border-mist-100,html.cb-admin-dark .border-slate-100,html.cb-admin-dark .divide-mist-100>:not([hidden])~:not([hidden]),html.cb-admin-dark .divide-slate-100>:not([hidden])~:not([hidden]){border-color:#262626!important}
 html.cb-admin-dark .divide-mist-200>:not([hidden])~:not([hidden]){border-color:#2c2c2c!important}
-html.cb-admin-dark .border-mist-300,html.cb-admin-dark .hover\:border-mist-300:hover{border-color:#3a3a3a!important}
+html.cb-admin-dark .border-mist-300,html.cb-admin-dark .hover\\:border-mist-300:hover{border-color:#3a3a3a!important}
 html.cb-admin-dark .bg-slate-100.text-slate-600,html.cb-admin-dark .bg-slate-100.text-slate-700{background-color:rgba(255,255,255,.08)!important;color:#d4d4d4!important}
 html.cb-admin-dark .cb-app :is(.cb-card,.cb-surface,.cbx-card){background:#1b1b1b!important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)!important;border-color:#2c2c2c}
 html.cb-admin-dark .cb-app .cbx-sidebar{--cbx-side-bg:#121212;--cbx-side-border:#2c2c2c;--cbx-side-title:#f5f5f5;--cbx-side-sub:#a3a3a3;--cbx-side-group:#8a8a8a;--cbx-side-text:#d4d4d4;--cbx-side-hover-bg:#262626;--cbx-side-hover-text:#fff;--cbx-side-active-bg:rgba(255,143,58,.16);--cbx-side-active-text:#ff8f3a;box-shadow:none}
@@ -97969,6 +98032,11 @@ html.cb-admin-dark :is(.cbx-modal,.cb-premium-dialog,.cb-modal-backdrop) :is(inp
 html.cb-admin-dark :is(.cbx-modal,.cb-premium-dialog,.cb-modal-backdrop) :is(input,select,textarea):focus{border-color:#ff8f3a}
 html.cb-admin-dark :is(.cbx-modal,.cb-premium-dialog,.cb-modal-backdrop) :is(h1,h2,h3,h4,label){color:#f5f5f5}
 html.cb-admin-dark .bg-ink-900{background-color:#2c2c2c!important;color:#f5f5f5}
+html.cb-admin-dark .cbx-wm label.uppercase,html.cb-admin-dark .cbx-wm div.uppercase{color:#e5e5e5}
+html.cb-admin-dark .cbx-wm :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),select,textarea){background:#141414;border-color:#3a3a3a;color:#f5f5f5;box-shadow:none}
+html.cb-admin-dark .cbx-wm :is(input,select,textarea):focus{border-color:#ff8f3a}
+html.cb-admin-dark .cbx-wm .mt-5.flex.justify-end{border-top-color:#2c2c2c}
+html.cb-admin-dark .cbx-wm button.h-10:not(.bg-blue-600):not(.bg-red-600){background:#262626;border-color:#3a3a3a;color:#f5f5f5}
 html.cb-admin-dark .bg-ink-800,html.cb-admin-dark .bg-ink-700{background-color:#333!important;color:#f5f5f5}
 
 .cb-app :is(.cb-card,.cb-surface,.cbx-card){box-shadow:0 1px 2px rgba(16,24,40,.04)!important;border-radius:16px!important;}
