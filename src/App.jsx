@@ -3128,6 +3128,11 @@ const NAV_SECTIONS = [
         icon: "ShoppingCart",
         path: "/cn-orders",
       },
+      {
+        label: "Order Auditing",
+        icon: "ClipboardCheck",
+        path: "/order-auditing",
+      },
     ],
   },
   {
@@ -3552,6 +3557,7 @@ const PATH_VIEW = {
   "/customer-recovery": "customer.recovery.view",
   "/orders": "order.view",
   "/cn-orders": "cn_order.view",
+  "/order-auditing": "report.view",
   "/warehouses": "warehouse.view",
   "/addresses": "warehouse.view",
   "/locations": "location.view",
@@ -17382,6 +17388,7 @@ function DataTable({
   emptyTitle,
   emptyHint,
   emptyAction,
+  actionsClassName = "",
 }) {
   const colSpan = columns.length + (rowActions ? 1 : 0);
   const showError = !loading && !!error;
@@ -17412,7 +17419,10 @@ function DataTable({
               </th>
             ))}
             {rowActions && (
-              <th scope="col" className="cbx-th w-24 px-4 py-3">
+              <th
+                scope="col"
+                className={`cbx-th w-24 px-4 py-3 ${actionsClassName}`}
+              >
                 <span className="sr-only">Actions</span>
               </th>
             )}
@@ -17491,7 +17501,9 @@ function DataTable({
                   </td>
                 ))}
                 {rowActions && (
-                  <td className="px-4 py-3 whitespace-nowrap text-right">
+                  <td
+                    className={`px-4 py-3 whitespace-nowrap text-right ${actionsClassName}`}
+                  >
                     {rowActions(row)}
                   </td>
                 )}
@@ -20871,7 +20883,7 @@ function Layout() {
         <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden overscroll-x-none p-4 lg:p-6 xl:p-7">
           <div
             key={pathname}
-            className={`cb-page-enter${pathname === "/settings" || pathname === "/shop/settings" ? " is-settings" : ""}${pathname === "/cn-orders" || pathname === "/packages" || pathname === "/wh-arrived" || pathname === "/wh-received" || pathname === "/inbound-origin" || pathname === "/outbound-origin" ? " is-wide" : ""}`}
+            className={`cb-page-enter${pathname === "/settings" || pathname === "/shop/settings" ? " is-settings" : ""}${pathname === "/cn-orders" || pathname === "/order-auditing" || pathname === "/packages" || pathname === "/wh-arrived" || pathname === "/wh-received" || pathname === "/inbound-origin" || pathname === "/outbound-origin" ? " is-wide" : ""}`}
           >
             <Outlet />
           </div>
@@ -41829,7 +41841,7 @@ const CustomerApp = (() => {
     // ----- Profile: name / email / photo (customers row) -----
     // NOTE: `email` here is only a CONTACT email. The login email stays the
     // phone-derived one, so changing it never breaks Phone + Password login.
-    const saveProfile = async ({ name, email }) => {
+    const saveProfile = async ({ name, email, gender, dob }) => {
       const n = String(name || "").trim();
       const e = String(email || "").trim();
       if (!supabase || !me)
@@ -41842,12 +41854,23 @@ const CustomerApp = (() => {
         return tr("Invalid email address", "អ៊ីមែលមិនត្រឹមត្រូវ");
       // RPC (security definer) — a plain table update was silently blocked
       // by RLS (0 rows changed, no error), so nothing was saved.
+      const g = gender === "Male" || gender === "Female" ? gender : null;
+      const d = /^\d{4}-\d{2}-\d{2}$/.test(dob || "") ? dob : null;
+      if (d && (d > new Date().toISOString().slice(0, 10) || d < "1900-01-01"))
+        return tr("Invalid date of birth", "ថ្ងៃខែឆ្នាំកំណើតមិនត្រឹមត្រូវ");
       const { error } = await supabase.rpc("customer_update_profile", {
         p_name: n,
         p_email: e,
+        p_gender: g,
+        p_dob: d,
+        p_set_extra: true,
       });
       if (error) return error.message;
-      setMe((m) => (m ? { ...m, name: n, email: e || null } : m));
+      setMe((m) =>
+        m
+          ? { ...m, name: n, email: e || null, gender: g, date_of_birth: d }
+          : m,
+      );
       return null;
     };
     const uploadAvatar = async (file) => {
@@ -48399,17 +48422,207 @@ const CustomerApp = (() => {
     );
   }
 
+  // ---------- iOS-style wheel date picker (smooth snap + soft tick) ----------
+  const WH_ITEM = 40;
+  const WH_PAD = 80; // (200px viewport - 40px row) / 2
+  function WheelColumn({ items, index, onIndex, flex = 1, label }) {
+    const ref = useRef(null);
+    const raf = useRef(0);
+    const timer = useRef(0);
+    const lastTick = useRef(index);
+    const paint = () => {
+      const el = ref.current;
+      if (!el) return;
+      const pos = el.scrollTop / WH_ITEM;
+      const kids = el.children;
+      for (let i = 0; i < kids.length; i++) {
+        const d = i - pos;
+        const a = Math.abs(d);
+        if (a > 3.2) {
+          kids[i].style.opacity = "0";
+          continue;
+        }
+        kids[i].style.opacity = String(Math.max(0.18, 1 - a * 0.34));
+        kids[i].style.transform =
+          `perspective(260px) rotateX(${-d * 24}deg) scale(${1 - Math.min(a, 3) * 0.045})`;
+        kids[i].style.fontWeight = a < 0.5 ? "600" : "400";
+      }
+    };
+    useEffect(() => {
+      const el = ref.current;
+      if (!el) return;
+      const target = index * WH_ITEM;
+      if (Math.abs(el.scrollTop - target) > 1) el.scrollTop = target;
+      lastTick.current = index;
+      paint();
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [index, items.length]);
+    useEffect(
+      () => () => {
+        cancelAnimationFrame(raf.current);
+        clearTimeout(timer.current);
+      },
+      [],
+    );
+    const onScroll = () => {
+      cancelAnimationFrame(raf.current);
+      raf.current = requestAnimationFrame(paint);
+      const el = ref.current;
+      const idx = Math.max(
+        0,
+        Math.min(items.length - 1, Math.round(el.scrollTop / WH_ITEM)),
+      );
+      if (idx !== lastTick.current) {
+        lastTick.current = idx;
+        hapticPulse(6); // faint tick for every row that passes the centre
+      }
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => {
+        if (idx !== index) onIndex(idx);
+      }, 110);
+    };
+    return (
+      <div
+        ref={ref}
+        onScroll={onScroll}
+        role="listbox"
+        aria-label={label}
+        className="jz-wheel"
+        style={{
+          flex,
+          height: WH_ITEM * 5,
+          overflowY: "auto",
+          scrollSnapType: "y mandatory",
+          paddingBlock: WH_PAD,
+          overscrollBehavior: "contain",
+          touchAction: "pan-y",
+          WebkitOverflowScrolling: "touch",
+          scrollbarWidth: "none",
+        }}
+      >
+        {items.map((it, i) => (
+          <div
+            key={`${it}-${i}`}
+            role="option"
+            aria-selected={i === index}
+            onClick={() =>
+              ref.current?.scrollTo({ top: i * WH_ITEM, behavior: "smooth" })
+            }
+            style={{
+              height: WH_ITEM,
+              scrollSnapAlign: "center",
+              scrollSnapStop: "always",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 19,
+              cursor: "pointer",
+              willChange: "transform, opacity",
+              userSelect: "none",
+            }}
+          >
+            {it}
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  function DateWheel({ value, onChange }) {
+    const { tr } = useApp();
+    const now = new Date();
+    const maxY = now.getFullYear();
+    const years = [];
+    for (let y = 1900; y <= maxY; y++) years.push(y);
+    const months = [
+      tr("January", "មករា"),
+      tr("February", "កុម្ភៈ"),
+      tr("March", "មីនា"),
+      tr("April", "មេសា"),
+      tr("May", "ឧសភា"),
+      tr("June", "មិថុនា"),
+      tr("July", "កក្កដា"),
+      tr("August", "សីហា"),
+      tr("September", "កញ្ញា"),
+      tr("October", "តុលា"),
+      tr("November", "វិច្ឆិកា"),
+      tr("December", "ធ្នូ"),
+    ];
+    const [y, m, d] = (value || "2000-01-01").split("-").map(Number);
+    const dim = new Date(y, m, 0).getDate();
+    const days = Array.from({ length: dim }, (_, i) => i + 1);
+    const commit = (ny, nm, nd) => {
+      const maxD = new Date(ny, nm, 0).getDate();
+      let day = Math.min(nd, maxD);
+      let mon = nm;
+      let yr = ny;
+      const today = [maxY, now.getMonth() + 1, now.getDate()];
+      if (
+        yr > today[0] ||
+        (yr === today[0] &&
+          (mon > today[1] || (mon === today[1] && day > today[2])))
+      ) {
+        [yr, mon, day] = today;
+      }
+      onChange(
+        `${yr}-${String(mon).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
+      );
+    };
+    return (
+      <div className="relative select-none">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 rounded-xl bg-slate-100"
+          style={{ top: WH_PAD, height: WH_ITEM }}
+        />
+        <div
+          className="relative flex"
+          style={{
+            perspective: 600,
+            WebkitMaskImage:
+              "linear-gradient(to bottom,transparent 0%,#000 30%,#000 70%,transparent 100%)",
+            maskImage:
+              "linear-gradient(to bottom,transparent 0%,#000 30%,#000 70%,transparent 100%)",
+          }}
+        >
+          <WheelColumn
+            label={tr("Month", "ខែ")}
+            flex={1.5}
+            items={months}
+            index={m - 1}
+            onIndex={(i) => commit(y, i + 1, d)}
+          />
+          <WheelColumn
+            label={tr("Day", "ថ្ងៃ")}
+            items={days}
+            index={d - 1}
+            onIndex={(i) => commit(y, m, i + 1)}
+          />
+          <WheelColumn
+            label={tr("Year", "ឆ្នាំ")}
+            items={years}
+            index={y - 1900}
+            onIndex={(i) => commit(1900 + i, m, d)}
+          />
+        </div>
+      </div>
+    );
+  }
+
   // ---------- Edit profile sheet (name + email) ----------
   function EditProfileSheet({ onClose }) {
     const { me, tr, say, saveProfile } = useApp();
     const [name, setName] = useState(me.name || "");
     const [email, setEmail] = useState(me.email || "");
+    const [gender, setGender] = useState(me.gender || "");
+    const [dob, setDob] = useState(me.date_of_birth || "");
+    const [dobOpen, setDobOpen] = useState(false);
     const [busy, setBusy] = useState(false);
     const [err, setErr] = useState("");
     const submit = async () => {
       setBusy(true);
       setErr("");
-      const msg = await saveProfile({ name, email });
+      const msg = await saveProfile({ name, email, gender, dob });
       setBusy(false);
       if (msg) return setErr(msg);
       say(tr("Profile updated", "បានកែប្រែប្រវត្តិរូប"));
@@ -48422,7 +48635,7 @@ const CustomerApp = (() => {
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="cb-fade-in bg-white w-full max-w-md rounded-t-3xl p-5 space-y-4"
+          className="cb-fade-in bg-white w-full max-w-md rounded-t-3xl p-5 space-y-4 max-h-[92vh] overflow-y-auto"
           style={{ paddingBottom: "max(1.25rem, env(safe-area-inset-bottom))" }}
         >
           <h2 className="font-bold text-lg">
@@ -48447,6 +48660,80 @@ const CustomerApp = (() => {
               "ជាអ៊ីមែលទំនាក់ទំនងប៉ុណ្ណោះ — អ្នកនៅតែចូលដោយលេខទូរស័ព្ទ + លេខសម្ងាត់។",
             )}
           />
+          <div>
+            <span className="text-[13px] font-semibold text-slate-700 mb-1.5 block">
+              {tr("Gender", "ភេទ")}
+            </span>
+            <div className="grid grid-cols-2 gap-2.5">
+              {[
+                ["Male", tr("Male", "ប្រុស")],
+                ["Female", tr("Female", "ស្រី")],
+              ].map(([val, label]) => (
+                <button
+                  key={val}
+                  type="button"
+                  aria-pressed={gender === val}
+                  onClick={() => setGender(gender === val ? "" : val)}
+                  className={`h-12 rounded-xl border text-[15px] font-semibold transition-colors ${
+                    gender === val
+                      ? "border-blue-500 bg-blue-50 text-blue-700"
+                      : "border-slate-200 bg-slate-50 text-slate-600"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <span className="text-[13px] font-semibold text-slate-700 mb-1.5 block">
+              {tr("Date of Birth", "ថ្ងៃខែឆ្នាំកំណើត")}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                if (!dobOpen && !dob) setDob("2000-01-01");
+                setDobOpen(!dobOpen);
+              }}
+              aria-expanded={dobOpen}
+              className="flex h-12 w-full items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-left"
+            >
+              <Icons.Cake size={18} className="shrink-0 text-slate-400" />
+              <span
+                className={`flex-1 text-[16px] ${dob ? "text-slate-900" : "text-slate-400"}`}
+              >
+                {dob ? dob.split("-").reverse().join("/") : "—"}
+              </span>
+              <Icons.ChevronDown
+                size={18}
+                className={`text-slate-400 transition-transform ${dobOpen ? "rotate-180" : ""}`}
+              />
+            </button>
+            {dobOpen && (
+              <div className="mt-2 rounded-2xl border border-slate-200 bg-white px-2 py-1">
+                <DateWheel value={dob || "2000-01-01"} onChange={setDob} />
+                <div className="flex justify-between px-2 pb-1 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDob("");
+                      setDobOpen(false);
+                    }}
+                    className="h-10 text-sm font-semibold text-slate-500"
+                  >
+                    {tr("Clear", "សម្អាត")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDobOpen(false)}
+                    className="h-10 text-sm font-bold text-blue-600"
+                  >
+                    {tr("Done", "រួចរាល់")}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
           {err && (
             <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">
               {err}
@@ -49080,6 +49367,20 @@ const CustomerApp = (() => {
       [tr("Full Name", "ឈ្មោះពេញ"), me.name],
       [tr("Phone Number", "លេខទូរស័ព្ទ"), me.phone],
       [tr("Email", "អ៊ីមែល"), me.email || "—"],
+      [
+        tr("Gender", "ភេទ"),
+        me.gender === "Male"
+          ? tr("Male", "ប្រុស")
+          : me.gender === "Female"
+            ? tr("Female", "ស្រី")
+            : "—",
+      ],
+      [
+        tr("Date of Birth", "ថ្ងៃខែឆ្នាំកំណើត"),
+        me.date_of_birth
+          ? me.date_of_birth.split("-").reverse().join("/")
+          : "—",
+      ],
       [
         tr("Default Address", "អាសយដ្ឋានលំនាំដើម"),
         def ? [def.district, def.province].filter(Boolean).join(", ") : "—",
@@ -80903,6 +81204,12 @@ function CustomerDetailPage() {
                 icon="CircleDot"
                 value={isActive ? "Active" : cust.status}
               />
+              <CdRow label="Gender" icon="User" value={cust.gender || "—"} />
+              <CdRow
+                label="Date of Birth"
+                icon="Cake"
+                value={cust.date_of_birth || "—"}
+              />
               <CustomerRoleRow
                 cust={cust}
                 canEdit={hasPermission(user, "customer.edit")}
@@ -92323,7 +92630,8 @@ function ShopActionModal({
   const [vals, setVals] = useState({});
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  async function submit() {
+  async function submit(ev) {
+    ev?.preventDefault?.();
     if (busy) return;
     for (const f of fields)
       if (f.required && !String(vals[f.key] || "").trim()) {
@@ -92337,53 +92645,46 @@ function ShopActionModal({
     if (msg) setErr(msg);
   }
   return (
-    <ShopModal
+    <AppModal
       title={title}
+      className="cbx-modal-fin"
+      maxW="max-w-xl"
       onClose={busy ? () => {} : onClose}
-      footer={
-        <>
-          <button
-            type="button"
-            className={SHOP_BTN_GHOST}
-            onClick={onClose}
-            disabled={busy}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            className={danger ? SHOP_BTN_DANGER : SHOP_BTN_PRIMARY}
-            onClick={submit}
-            disabled={busy}
-          >
-            {busy ? "Working…" : confirmLabel}
-          </button>
-        </>
-      }
+      onSubmit={submit}
+      error={err}
+      busy={busy}
+      busyLabel="Working…"
+      submitLabel={confirmLabel}
+      submitTone={danger ? "danger" : "primary"}
     >
-      {intro && <p className="mb-3 text-sm text-slate-600">{intro}</p>}
-      <div className="space-y-3">
-        {fields.map((f) => (
-          <ShopField key={f.key} label={f.label + (f.required ? " *" : "")}>
-            {f.multiline ? (
-              <textarea
-                rows={3}
-                className={SHOP_TXT}
-                value={vals[f.key] || ""}
-                onChange={(e) => setVals({ ...vals, [f.key]: e.target.value })}
-              />
-            ) : (
-              <input
-                className={SHOP_INP}
-                value={vals[f.key] || ""}
-                onChange={(e) => setVals({ ...vals, [f.key]: e.target.value })}
-              />
-            )}
-          </ShopField>
-        ))}
+      <div className="cbx-shop-form flex flex-col gap-5">
+        {intro && <p className="text-[15px] text-slate-600">{intro}</p>}
+        <div className="flex flex-col gap-5">
+          {fields.map((f) => (
+            <ShopField key={f.key} label={f.label + (f.required ? " *" : "")}>
+              {f.multiline ? (
+                <textarea
+                  rows={3}
+                  className={SHOP_TXT}
+                  value={vals[f.key] || ""}
+                  onChange={(e) =>
+                    setVals({ ...vals, [f.key]: e.target.value })
+                  }
+                />
+              ) : (
+                <input
+                  className={SHOP_INP}
+                  value={vals[f.key] || ""}
+                  onChange={(e) =>
+                    setVals({ ...vals, [f.key]: e.target.value })
+                  }
+                />
+              )}
+            </ShopField>
+          ))}
+        </div>
       </div>
-      {err && <p className="mt-3 text-sm font-semibold text-red-600">{err}</p>}
-    </ShopModal>
+    </AppModal>
   );
 }
 
@@ -93146,6 +93447,807 @@ async function shopDeleteProductFlow(product, reason, afterChange) {
   return shopErr(error);
 }
 
+// ------------------------------------------------------------
+// Order Auditing — orders / shipments that are "late" at each stage.
+// The number of days that counts as late is set per stage in
+// order_audit_settings (edited from the "Late rules" button).
+// Parse-link (CN) orders count from the stage they are in; plain
+// shipments only count from Inbound Origin onward.
+// ------------------------------------------------------------
+const OA_DEFAULTS = {
+  purchase_days: 2,
+  tracking_days: 2,
+  inbound_days: 7,
+  outbound_days: 3,
+  arrive_days: 7,
+};
+const OA_TABS = [
+  {
+    key: "purchase",
+    label: "Late Purchase",
+    setKey: "purchase_days",
+    rule: "Approve Purchase, not yet purchased",
+  },
+  {
+    key: "tracking",
+    label: "Late Update Tracking",
+    setKey: "tracking_days",
+    rule: "Purchased, tracking not yet updated (not In Transit)",
+  },
+  {
+    key: "inbound",
+    label: "Late Inbound",
+    setKey: "inbound_days",
+    rule: "In Transit, not yet Inbound at the China warehouse",
+  },
+  {
+    key: "outbound",
+    label: "Late Outbound",
+    setKey: "outbound_days",
+    rule: "Inbound Origin, not yet Outbound (counts from Inbound Origin)",
+  },
+  {
+    key: "arrive",
+    label: "Late Arrived",
+    setKey: "arrive_days",
+    rule: "Outbound, not yet Arrived at the destination",
+  },
+];
+let OA_CACHE = null;
+
+const oaChunks = (arr, n) => {
+  const out = [];
+  for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n));
+  return out;
+};
+
+async function oaFetchAll() {
+  const [setR, cnR, pkR] = await Promise.all([
+    supabase.from("order_audit_settings").select("*").eq("id", 1).maybeSingle(),
+    supabase
+      .from("cn_orders")
+      .select(
+        "id,order_id,customer,platform,shop_name,product_name,status,purchased_at,shipping_method,created_at,updated_at",
+      )
+      .in("status", ["Order Processing", "Purchased", "Shipping to China WH"])
+      .limit(5000),
+    supabase
+      .from("packages")
+      .select(
+        "id,tk,cn_order_id,order_no,order_id,customer,product_name,shipping_method,status,inbound_at,outboundAt,created_at,updated_at,dest_branch_code",
+      )
+      .in("status", ["Inbound Origin", "Outbound Origin"])
+      .limit(5000),
+  ]);
+  if (cnR.error) throw cnR.error;
+  if (pkR.error) throw pkR.error;
+  const settings = { ...OA_DEFAULTS, ...(setR.data || {}) };
+  const cn = cnR.data || [];
+  const pk = pkR.data || [];
+
+  const hist = {};
+  const parcels = {};
+  const phist = {};
+  await Promise.all([
+    ...oaChunks(
+      cn.map((o) => o.id),
+      80,
+    ).map(async (ids) => {
+      const [h, p] = await Promise.all([
+        supabase
+          .from("cn_order_history")
+          .select("cn_order_id,status,created_at")
+          .eq("event", "status")
+          .in("cn_order_id", ids),
+        supabase
+          .from("cn_order_parcels")
+          .select("cn_order_id,domestic_tracking")
+          .in("cn_order_id", ids),
+      ]);
+      (h.data || []).forEach((r) => {
+        const k = `${r.cn_order_id}|${r.status}`;
+        if (!hist[k] || r.created_at > hist[k]) hist[k] = r.created_at;
+      });
+      (p.data || []).forEach((r) => {
+        (parcels[r.cn_order_id] = parcels[r.cn_order_id] || []).push(
+          r.domestic_tracking,
+        );
+      });
+    }),
+    ...oaChunks(
+      pk.map((p) => p.tk),
+      80,
+    ).map(async (tks) => {
+      const h = await supabase
+        .from("status_history")
+        .select("tk,status,created_at")
+        .in("tk", tks);
+      (h.data || []).forEach((r) => {
+        const k = `${r.tk}|${r.status}`;
+        if (!phist[k] || r.created_at > phist[k]) phist[k] = r.created_at;
+      });
+    }),
+  ]);
+
+  // A TK linked to a CN order (Parse link) opens the CN order detail, which
+  // is addressed by its order number — look it up when the TK row lacks it.
+  const cnNoById = {};
+  const cnMethodById = {};
+  cn.forEach((o) => {
+    cnNoById[o.id] = o.order_id;
+    cnMethodById[o.id] = o.shipping_method || "";
+  });
+  const missing = [
+    ...new Set(
+      pk
+        .filter(
+          (p) =>
+            p.cn_order_id &&
+            (!cnNoById[p.cn_order_id] || !p.shipping_method) &&
+            !(p.cn_order_id in cnMethodById),
+        )
+        .map((p) => p.cn_order_id),
+    ),
+  ];
+  for (const ids of oaChunks(missing, 80)) {
+    const r = await supabase
+      .from("cn_orders")
+      .select("id,order_id,shipping_method")
+      .in("id", ids);
+    (r.data || []).forEach((o) => {
+      cnNoById[o.id] = o.order_id;
+      cnMethodById[o.id] = o.shipping_method || "";
+    });
+  }
+  const cnNoOf = (p) =>
+    p.cn_order_id ? cnNoById[p.cn_order_id] || p.order_no || "" : "";
+
+  const now = Date.now();
+  const items = [];
+  const daysSince = (iso) =>
+    iso ? Math.max(0, Math.floor((now - new Date(iso).getTime()) / 864e5)) : 0;
+  cn.forEach((o) => {
+    const tab =
+      o.status === "Order Processing"
+        ? "purchase"
+        : o.status === "Purchased"
+          ? "tracking"
+          : "inbound";
+    const since =
+      hist[`${o.id}|${o.status}`] ||
+      (tab === "purchase"
+        ? o.created_at
+        : o.purchased_at || o.updated_at || o.created_at);
+    items.push({
+      key: `cn-${o.id}`,
+      tab,
+      kind: "cn",
+      ref: o.order_id,
+      sub: o.shop_name || o.platform || "",
+      customer: o.customer,
+      tracking: (parcels[o.id] || []).filter(Boolean).join(", "),
+      method: o.shipping_method || "",
+      platform: o.platform || "",
+      status: o.status,
+      since,
+      days: daysSince(since),
+      link: `/cn-orders/${encodeURIComponent(o.order_id || o.id)}`,
+      cnId: o.id,
+    });
+  });
+  pk.forEach((p) => {
+    const out = p.status === "Outbound Origin";
+    const since =
+      phist[`${p.tk}|${p.status}`] ||
+      (out ? p.outboundAt || p.updated_at : p.inbound_at || p.created_at);
+    items.push({
+      key: `pk-${p.id}`,
+      tab: out ? "arrive" : "outbound",
+      kind: "pkg",
+      ref: p.tk,
+      sub:
+        cnNoOf(p) ||
+        p.order_no ||
+        (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(p.order_id || "")
+          ? ""
+          : p.order_id) ||
+        "",
+      customer: p.customer,
+      tracking: p.tk,
+      method:
+        p.shipping_method ||
+        (p.cn_order_id ? cnMethodById[p.cn_order_id] || "" : ""),
+      platform: p.cn_order_id ? "Parse link" : "Shipment",
+      status: p.status,
+      since,
+      days: daysSince(since),
+      link: cnNoOf(p)
+        ? `/cn-orders/${encodeURIComponent(cnNoOf(p))}`
+        : `/packages/${encodeURIComponent(p.tk)}`,
+    });
+  });
+  return { settings, items };
+}
+
+function OaSettingsModal({ settings, onClose, onSaved }) {
+  const { user } = useAuth();
+  const [v, setV] = useState(() =>
+    Object.fromEntries(
+      OA_TABS.map((t) => [t.setKey, String(settings[t.setKey])]),
+    ),
+  );
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  async function save(ev) {
+    ev.preventDefault();
+    if (busy) return;
+    const patch = {};
+    for (const t of OA_TABS) {
+      const n = Number(v[t.setKey]);
+      if (!Number.isInteger(n) || n < 1 || n > 365)
+        return setErr(`${t.label}: enter whole days from 1 to 365.`);
+      patch[t.setKey] = n;
+    }
+    setBusy(true);
+    setErr("");
+    const { error } = await supabase
+      .from("order_audit_settings")
+      .update({
+        ...patch,
+        updated_by: user?.full_name || user?.name || user?.email || null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", 1);
+    setBusy(false);
+    if (error) return setErr(error.message);
+    emitCBToast("success", "Order Auditing", "Late rules updated");
+    onSaved({ ...settings, ...patch });
+  }
+  return (
+    <AppModal
+      title="Late rules"
+      subtitle="Days after which an order or shipment counts as late at each stage."
+      className="cbx-modal-fin"
+      maxW="max-w-xl"
+      onClose={busy ? () => {} : onClose}
+      onSubmit={save}
+      error={err}
+      busy={busy}
+    >
+      <div className="cbx-shop-form flex flex-col gap-5">
+        {OA_TABS.map((t) => (
+          <ShopField key={t.key} label={t.label} hint={t.rule}>
+            <div className="flex items-center gap-3">
+              <input
+                type="number"
+                min="1"
+                max="365"
+                step="1"
+                className={SHOP_INP}
+                value={v[t.setKey]}
+                onChange={(e) => setV({ ...v, [t.setKey]: e.target.value })}
+              />
+              <span className="shrink-0 text-sm text-slate-500">days</span>
+            </div>
+          </ShopField>
+        ))}
+        <p className="text-sm text-slate-500">
+          Parse-link orders count from the stage they are in (starting at
+          Approve Purchase). Plain shipments count only from Inbound Origin.
+        </p>
+      </div>
+    </AppModal>
+  );
+}
+
+const OA_NEXT = {
+  purchase: "Update (Purchased)",
+  tracking: "Update (In Transit)",
+  inbound: "Update (Inbound)",
+  outbound: "Update (Outbound)",
+  arrive: "Update (Arrived)",
+};
+function OaMoreModal({ row, onClose, onUpdate }) {
+  useEffect(() => {
+    const k = (e) => e.key === "Escape" && onClose();
+    document.addEventListener("keydown", k);
+    return () => document.removeEventListener("keydown", k);
+  }, [onClose]);
+  return createPortal(
+    <div className="cbx-modal-backdrop cb-modal-backdrop" onClick={onClose}>
+      <div
+        className="relative w-full max-w-md overflow-visible rounded-2xl bg-white shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+      >
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close"
+          className="absolute -right-3 -top-3 grid h-10 w-10 place-items-center rounded-full border-2 border-blue-500 bg-white text-slate-800 shadow"
+        >
+          <Icons.X size={18} />
+        </button>
+        <div className="p-4">
+          <button
+            type="button"
+            onClick={() => onUpdate(row)}
+            className="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 text-left hover:bg-slate-50"
+          >
+            <span className="grid h-11 w-11 place-items-center rounded-lg bg-slate-100 text-slate-600">
+              <Icons.Send size={18} />
+            </span>
+            <b className="text-sm text-slate-900">{OA_NEXT[row.tab]}</b>
+          </button>
+        </div>
+        <div className="flex items-center justify-between rounded-b-2xl bg-slate-50 px-6 py-4 text-sm">
+          <span className="text-slate-600">
+            {row.kind === "cn" ? "Order ID" : "TK"}: {row.ref}
+          </span>
+          <Link
+            to={row.link}
+            onClick={onClose}
+            className="font-bold text-blue-600 hover:underline"
+          >
+            Details →
+          </Link>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+function OaTkUpdateModal({ row, onClose, onSaved }) {
+  const { user } = useAuth();
+  const { syncTimelineToStatus, upsertPackage } = usePackageTracking();
+  const next = PACKAGE_STAGES[PACKAGE_STAGES.indexOf(row.status) + 1] || "";
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const allowed =
+    hasPermission(user, "tk.process") || hasPermission(user, "tk.scan");
+  async function save(ev) {
+    ev.preventDefault();
+    if (busy) return;
+    if (!allowed) return setErr("You do not have permission to advance a TK.");
+    if (!next) return setErr("This TK has no next status.");
+    setBusy(true);
+    setErr("");
+    try {
+      const by = user?.name || user?.email || "Admin";
+      await syncTimelineToStatus(row.ref, next, by, note.trim() || undefined);
+      if (next === "Outbound Origin")
+        await upsertPackage({
+          tk: row.ref,
+          outboundAt: new Date().toISOString(),
+        });
+      emitCBToast("ok", "TK updated", `${row.ref} → ${next}`);
+      onSaved();
+    } catch (e) {
+      setErr(e.message || "Unable to update TK.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <AppModal
+      title={`Update (${next ? tkUnifiedLabel(next) : "—"})`}
+      subtitle={`${row.ref} · ${tkUnifiedLabel(row.status)} → ${next ? tkUnifiedLabel(next) : "—"}`}
+      className="cbx-modal-fin"
+      maxW="max-w-xl"
+      onClose={busy ? () => {} : onClose}
+      onSubmit={save}
+      error={err}
+      busy={busy}
+      submitLabel="Update"
+      submitDisabled={!next}
+    >
+      <div className="cbx-shop-form flex flex-col gap-5">
+        <ShopField label="Remark (optional)">
+          <input
+            className={SHOP_INP}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
+        </ShopField>
+      </div>
+    </AppModal>
+  );
+}
+
+function OrderAuditingPage() {
+  const { user } = useAuth();
+  const canEdit = hasPermission(user, "settings.edit");
+  const [data, setData] = useState(OA_CACHE);
+  const [loading, setLoading] = useState(!OA_CACHE);
+  const [error, setError] = useState(null);
+  const [tab, setTab] = useState("purchase");
+  const [qDraft, setQDraft] = useState("");
+  const [q, setQ] = useState("");
+  const [method, setMethod] = useState("");
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(15);
+  const [reload, setReload] = useState(0);
+  const [rules, setRules] = useState(false);
+  const [more, setMore] = useState(null);
+  const [cnUpd, setCnUpd] = useState(null); // { row, parcels }
+  const [tkUpd, setTkUpd] = useState(null);
+  const navigate = useNavigate();
+  const canPurchase = hasPermission(user, "cn_order.purchase");
+  async function startUpdate(r) {
+    setMore(null);
+    if (r.tab === "purchase" || r.tab === "tracking") {
+      if (!canPurchase)
+        return emitCBToast(
+          "error",
+          "Not allowed",
+          "You cannot update CN orders.",
+        );
+      const [o, p] = await Promise.all([
+        supabase.from("cn_orders").select("*").eq("id", r.cnId).single(),
+        supabase.from("cn_order_parcels").select("*").eq("cn_order_id", r.cnId),
+      ]);
+      if (o.error)
+        return emitCBToast("error", "Order Auditing", o.error.message);
+      setCnUpd({ row: o.data, parcels: p.data || [] });
+    } else if (r.tab === "outbound") setTkUpd(r);
+    else navigate(r.tab === "inbound" ? "/inbound-origin" : "/wh-arrived");
+  }
+
+  useEffect(() => {
+    let alive = true;
+    if (OA_CACHE) {
+      setData(OA_CACHE);
+      setLoading(false);
+    } else setLoading(true);
+    oaFetchAll()
+      .then((d) => {
+        if (!alive) return;
+        OA_CACHE = d;
+        setData(d);
+        setError(null);
+        setLoading(false);
+      })
+      .catch((e) => {
+        if (!alive) return;
+        if (!OA_CACHE)
+          setError({ title: "Couldn't load Order Auditing", hint: e.message });
+        setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [reload]);
+
+  const settings = data?.settings || OA_DEFAULTS;
+  const late = useMemo(() => {
+    const by = {};
+    OA_TABS.forEach((t) => (by[t.key] = []));
+    (data?.items || []).forEach((it) => {
+      const t = OA_TABS.find((x) => x.key === it.tab);
+      if (t && it.days >= settings[t.setKey]) by[it.tab].push(it);
+    });
+    Object.values(by).forEach((a) => a.sort((x, y) => y.days - x.days));
+    return by;
+  }, [data, settings]);
+
+  const cur = OA_TABS.find((t) => t.key === tab);
+  const methods = useMemo(
+    () => [...new Set(late[tab].map((r) => r.method).filter(Boolean))],
+    [late, tab],
+  );
+  const filtered = useMemo(() => {
+    const term = q.trim().toLowerCase();
+    return late[tab].filter(
+      (r) =>
+        (!method || r.method === method) &&
+        (!term ||
+          [r.ref, r.sub, r.tracking, r.customer]
+            .join(" ")
+            .toLowerCase()
+            .includes(term)),
+    );
+  }, [late, tab, q, method]);
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const curPage = Math.min(page, pageCount - 1);
+  const rows = filtered.slice(
+    curPage * pageSize,
+    curPage * pageSize + pageSize,
+  );
+  const anyFilter = !!(q || qDraft || method);
+  const thr = settings[cur.setKey];
+
+  const columns = [
+    {
+      key: "since",
+      label: "Since",
+      render: (r) => (
+        <div>
+          <div className="font-medium text-slate-900">
+            {r.since ? fmtIsoDayTime(r.since) : "—"}
+          </div>
+          <div className="text-xs font-semibold text-red-600">
+            {r.days} day{r.days === 1 ? "" : "s"} ago
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "ref",
+      label: "Order ID",
+      render: (r) => (
+        <div>
+          <HoverCopy value={r.kind === "pkg" ? r.sub || r.ref : r.ref}>
+            <b className="font-semibold text-slate-900">
+              {r.kind === "pkg" ? r.sub || r.ref : r.ref}
+            </b>
+          </HoverCopy>
+          <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
+            {r.method && <span>{r.method}</span>}
+            {r.platform && (
+              <span className="rounded-md bg-blue-50 px-1.5 py-0.5 font-semibold text-blue-700">
+                {r.platform}
+              </span>
+            )}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "tracking",
+      label: "Tracking Number",
+      render: (r) =>
+        r.tracking ? (
+          <HoverCopy value={r.tracking}>
+            <span>{r.tracking}</span>
+          </HoverCopy>
+        ) : (
+          <span className="text-slate-400">—</span>
+        ),
+    },
+    {
+      key: "customer",
+      label: "Customer",
+      render: (r) => fmtCustomerText(r.customer) || "—",
+    },
+    {
+      key: "status",
+      label: "Status",
+      render: (r) => (
+        <StatusBadge
+          label={
+            r.status === "Order Processing"
+              ? "Approve Purchase"
+              : r.status === "Shipping to China WH"
+                ? "In Transit"
+                : r.status
+          }
+        />
+      ),
+    },
+    {
+      key: "late",
+      label: "Late by",
+      render: (r) => (
+        <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-bold text-red-700">
+          +{r.days - thr} day{r.days - thr === 1 ? "" : "s"}
+        </span>
+      ),
+    },
+  ];
+
+  return (
+    <div className="w-full min-w-0">
+      <div className="mb-5 flex items-center justify-between">
+        <h1 className="cb-page-title text-2xl font-extrabold text-slate-900">
+          Order Auditing
+        </h1>
+        {canEdit && (
+          <button
+            type="button"
+            className="cbx-btn"
+            onClick={() => setRules(true)}
+          >
+            <Icons.Settings size={15} /> Late rules
+          </button>
+        )}
+      </div>
+      <div className="mb-4 flex gap-6 overflow-x-auto border-b border-mist-200">
+        {OA_TABS.map((t) => {
+          const n = late[t.key].length;
+          return (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => {
+                setTab(t.key);
+                setPage(0);
+                setMethod("");
+              }}
+              className={`flex items-center gap-2 whitespace-nowrap pb-3 text-[15px] font-semibold cbx-tabline border-b-2 -mb-px ${
+                tab === t.key
+                  ? "border-signal-blue text-signal-blue"
+                  : "border-transparent text-ink-600/60 hover:border-signal-blue hover:text-signal-blue"
+              }`}
+            >
+              {t.label}
+              {n > 0 && (
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-600">
+                  {n}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+      <div className="cb-surface cb-card">
+        <div className="flex flex-wrap items-center gap-3 border-b border-mist-200 px-4 py-4 lg:px-5">
+          <div className="flex h-11 min-w-[260px] items-center rounded-xl border border-slate-200 bg-white transition-colors hover:border-slate-300 focus-within:border-blue-500 focus-within:hover:border-blue-500 sm:w-[340px]">
+            <input
+              value={qDraft}
+              onChange={(e) => {
+                setQDraft(e.target.value);
+                if (!e.target.value.trim() && q) {
+                  setQ("");
+                  setPage(0);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  setQ(qDraft.trim());
+                  setPage(0);
+                }
+              }}
+              aria-label="Search"
+              placeholder="Search order, tracking, customer…"
+              style={{ outline: "none", boxShadow: "none", border: 0 }}
+              className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm placeholder:text-slate-400"
+            />
+            <button
+              type="button"
+              title="Search"
+              aria-label="Search"
+              onClick={() => {
+                setQ(qDraft.trim());
+                setPage(0);
+              }}
+              className="flex h-full w-10 shrink-0 items-center justify-center border-l border-slate-200 text-slate-400 hover:text-signal-blue"
+            >
+              <Icons.Search size={15} />
+            </button>
+          </div>
+          <ChipSelect
+            icon="Truck"
+            label="Shipping Method"
+            clearLabel="All methods"
+            value={method}
+            onChange={(v) => {
+              setMethod(v || "");
+              setPage(0);
+            }}
+            options={methods.map((m) => ({ value: m, label: m }))}
+          />
+          {anyFilter && (
+            <button
+              type="button"
+              onClick={() => {
+                setQDraft("");
+                setQ("");
+                setMethod("");
+                setPage(0);
+              }}
+              className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-red-50 px-4 text-sm font-semibold text-red-600 hover:bg-red-100"
+            >
+              <Icons.X size={14} /> Clear
+            </button>
+          )}
+          <div className="ml-auto flex items-center gap-3">
+            <span className="hidden text-sm text-slate-500 md:inline">
+              Late after <b>{thr}</b> day{thr === 1 ? "" : "s"} · {cur.rule}
+            </span>
+            <button
+              type="button"
+              title="Refresh"
+              aria-label="Refresh"
+              className="cbx-chip justify-center"
+              style={{ width: 44, padding: 0 }}
+              onClick={() => setReload((n) => n + 1)}
+            >
+              <Icons.RefreshCw
+                size={16}
+                className={loading ? "animate-spin" : ""}
+              />
+            </button>
+          </div>
+        </div>
+        <DataTable
+          columns={columns}
+          rows={rows}
+          loading={loading && !data}
+          error={error}
+          onRetry={() => setReload((n) => n + 1)}
+          rowKey={(r) => r.key}
+          minWidth={900}
+          emptyTitle="Nothing is late here"
+          emptyHint={`No ${cur.label.toLowerCase()} items right now.`}
+          onRowClick={(r, e) =>
+            e?.metaKey || e?.ctrlKey
+              ? window.open(r.link, "_blank")
+              : navigate(r.link)
+          }
+          actionsClassName="oa-act"
+          rowActions={(r) => (
+            <button
+              type="button"
+              onClick={() => setMore(r)}
+              className="inline-flex items-center gap-1 text-sm font-semibold uppercase tracking-wide text-slate-800 hover:text-signal-blue"
+            >
+              More <Icons.MoreVertical size={14} />
+            </button>
+          )}
+        />
+        {filtered.length > 0 && (
+          <PaginationBar
+            page={curPage}
+            pageCount={pageCount}
+            total={filtered.length}
+            shown={rows.length}
+            onPage={setPage}
+            pageSize={pageSize}
+            onPageSize={(n) => {
+              setPageSize(n);
+              setPage(0);
+            }}
+          />
+        )}
+      </div>
+      {more && (
+        <OaMoreModal
+          row={more}
+          onClose={() => setMore(null)}
+          onUpdate={startUpdate}
+        />
+      )}
+      {cnUpd && (
+        <CnStatusUpdateModal
+          open
+          row={cnUpd.row}
+          parcels={cnUpd.parcels}
+          onClose={() => setCnUpd(null)}
+          onSaved={() => {
+            setCnUpd(null);
+            setReload((n) => n + 1);
+          }}
+        />
+      )}
+      {tkUpd && (
+        <OaTkUpdateModal
+          row={tkUpd}
+          onClose={() => setTkUpd(null)}
+          onSaved={() => {
+            setTkUpd(null);
+            setReload((n) => n + 1);
+          }}
+        />
+      )}
+      {rules && (
+        <OaSettingsModal
+          settings={settings}
+          onClose={() => setRules(false)}
+          onSaved={(s) => {
+            OA_CACHE = OA_CACHE ? { ...OA_CACHE, settings: s } : OA_CACHE;
+            setData((d) => (d ? { ...d, settings: s } : d));
+            setRules(false);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
 const PROD_PAGE_CACHE = new Map();
 
 function ShopProductsPage() {
@@ -93166,6 +94268,7 @@ function ShopProductsPage() {
   const [error, setError] = useState("");
   const [edit, setEdit] = useState(null);
   const [reload, setReload] = useState(0);
+  const [viewer, setViewer] = useState(null);
 
   useEffect(() => {
     supabase
@@ -93375,17 +94478,32 @@ function ShopProductsPage() {
                 <tr key={r.id}>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-3">
-                      <div className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-lg bg-slate-100 text-slate-300">
-                        {r.image_urls?.[0] ? (
-                          <img
+                      {r.image_urls?.[0] ? (
+                        <div className="relative shrink-0">
+                          <AirImg
                             src={r.image_urls[0]}
-                            alt=""
-                            className="h-full w-full object-cover"
+                            onClick={() =>
+                              setViewer({
+                                images: r.image_urls
+                                  .filter(Boolean)
+                                  .map((u) => ({ url: u, caption: r.name })),
+                                start: 0,
+                              })
+                            }
+                            className="h-14 w-14 rounded-xl border border-slate-200 bg-white"
+                            FallbackIcon={Icons.Package}
                           />
-                        ) : (
-                          <Icons.Package size={18} />
-                        )}
-                      </div>
+                          {r.image_urls.filter(Boolean).length > 1 && (
+                            <span className="absolute -bottom-1.5 -right-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-blue-600 px-1.5 text-[10px] font-bold text-white ring-2 ring-white">
+                              +{r.image_urls.filter(Boolean).length - 1}
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="grid h-14 w-14 shrink-0 place-items-center rounded-xl border border-dashed border-slate-200 bg-slate-50 text-slate-300">
+                          <Icons.Package size={20} />
+                        </div>
+                      )}
                       <div>
                         <div className="font-semibold text-slate-800">
                           {r.name}
@@ -93484,6 +94602,13 @@ function ShopProductsPage() {
             />
           )}
         </div>
+        {viewer && (
+          <AirImageViewer
+            images={viewer.images}
+            start={viewer.start}
+            onClose={() => setViewer(null)}
+          />
+        )}
         {del && (
           <ShopActionModal
             title={`Delete “${del.name}”?`}
@@ -94984,7 +96109,8 @@ function ShopStockModal({ row, startType, onClose, onDone }) {
       ? crypto.randomUUID()
       : String(Date.now()) + Math.random(),
   );
-  async function submit() {
+  async function submit(ev) {
+    ev?.preventDefault?.();
     if (busy) return;
     const q = Number(qty);
     if (!Number.isInteger(q) || q === 0)
@@ -95011,114 +96137,102 @@ function ShopStockModal({ row, startType, onClose, onDone }) {
     onDone();
   }
   return (
-    <ShopModal
+    <AppModal
       title={`Stock — ${row.product} (${row.sku})`}
+      className="cbx-modal-fin"
+      maxW="max-w-xl"
       onClose={busy ? () => {} : onClose}
-      footer={
-        <>
-          <button
-            type="button"
-            className={SHOP_BTN_GHOST}
-            onClick={onClose}
-            disabled={busy}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            className={SHOP_BTN_PRIMARY}
-            onClick={submit}
-            disabled={busy}
-          >
-            {busy ? "Saving…" : "Save"}
-          </button>
-        </>
-      }
+      onSubmit={submit}
+      error={err}
+      busy={busy}
     >
-      <p className="mb-3 text-sm text-slate-500">
-        On hand <b>{row.on_hand}</b> · Reserved <b>{row.reserved}</b> ·
-        Available <b>{row.available}</b>
-      </p>
-      <div className="space-y-3">
-        <ShopField label="Type">
-          <select
-            className={SHOP_INP}
-            value={type}
-            onChange={(e) => setType(e.target.value)}
+      <div className="cbx-shop-form flex flex-col gap-5">
+        <p className="text-[15px] text-slate-500">
+          On hand <b>{row.on_hand}</b> · Reserved <b>{row.reserved}</b> ·
+          Available <b>{row.available}</b>
+        </p>
+        <div className="flex flex-col gap-5">
+          <ShopField label="Type">
+            <select
+              className={SHOP_INP}
+              value={type}
+              onChange={(e) => setType(e.target.value)}
+            >
+              {SHOP_MOVE_TYPES.map(([k, l]) => (
+                <option key={k} value={k}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          </ShopField>
+          <ShopField
+            label="Quantity *"
+            hint={
+              type === "adjust"
+                ? "Use a negative number to remove stock."
+                : undefined
+            }
           >
-            {SHOP_MOVE_TYPES.map(([k, l]) => (
-              <option key={k} value={k}>
-                {l}
-              </option>
-            ))}
-          </select>
-        </ShopField>
-        <ShopField
-          label="Quantity *"
-          hint={
-            type === "adjust"
-              ? "Use a negative number to remove stock."
-              : undefined
-          }
-        >
-          <input
-            type="number"
-            step="1"
-            className={SHOP_INP}
-            value={qty}
-            onChange={(e) => setQty(e.target.value)}
-          />
-        </ShopField>
-        {row.available > 0 && (
-          <button
-            type="button"
-            className="text-xs font-bold text-red-600 underline"
-            onClick={() => {
-              setType("adjust");
-              setQty(String(-row.available));
-            }}
+            <input
+              type="number"
+              step="1"
+              className={SHOP_INP}
+              value={qty}
+              onChange={(e) => setQty(e.target.value)}
+            />
+          </ShopField>
+          {row.available > 0 && (
+            <button
+              type="button"
+              className="text-xs font-bold text-red-600 underline"
+              onClick={() => {
+                setType("adjust");
+                setQty(String(-row.available));
+              }}
+            >
+              Remove all available stock ({row.available})
+            </button>
+          )}
+          <ShopField
+            label={type === "receive" ? "Note (optional)" : "Reason *"}
           >
-            Remove all available stock ({row.available})
-          </button>
-        )}
-        <ShopField label={type === "receive" ? "Note (optional)" : "Reason *"}>
-          <input
-            className={SHOP_INP}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-          />
-        </ShopField>
-        {type === "receive" && (
-          <div className="grid grid-cols-3 gap-3">
-            <ShopField label="Supplier">
-              <input
-                className={SHOP_INP}
-                value={supplier}
-                onChange={(e) => setSupplier(e.target.value)}
-              />
-            </ShopField>
-            <ShopField label="Unit cost">
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                className={SHOP_INP}
-                value={cost}
-                onChange={(e) => setCost(e.target.value)}
-              />
-            </ShopField>
-            <ShopField label="Reference / PO">
-              <input
-                className={SHOP_INP}
-                value={ref}
-                onChange={(e) => setRef(e.target.value)}
-              />
-            </ShopField>
-          </div>
-        )}
-        {err && <p className="text-sm font-semibold text-red-600">{err}</p>}
+            <input
+              className={SHOP_INP}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </ShopField>
+          {type === "receive" && (
+            <div className="grid grid-cols-3 gap-3">
+              <ShopField label="Supplier">
+                <input
+                  className={SHOP_INP}
+                  value={supplier}
+                  onChange={(e) => setSupplier(e.target.value)}
+                />
+              </ShopField>
+              <ShopField label="Unit cost">
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  className={SHOP_INP}
+                  value={cost}
+                  onChange={(e) => setCost(e.target.value)}
+                />
+              </ShopField>
+              <ShopField label="Reference / PO">
+                <input
+                  className={SHOP_INP}
+                  value={ref}
+                  onChange={(e) => setRef(e.target.value)}
+                />
+              </ShopField>
+            </div>
+          )}
+        </div>
       </div>
-    </ShopModal>
+    </AppModal>
   );
 }
 
@@ -95142,10 +96256,16 @@ function ShopMovementsModal({ row, onClose }) {
       });
   }, [row.variant_id]);
   return (
-    <ShopModal
-      wide
+    <AppModal
       title={`Movements — ${row.product} (${row.sku})`}
+      className="cbx-modal-fin cbx-modal-fin-lg"
       onClose={onClose}
+      footer={
+        <button type="button" className="cbx-btn" onClick={onClose}>
+          <Icons.X size={15} />
+          Close
+        </button>
+      }
     >
       <ShopTable
         heads={[
@@ -95189,7 +96309,7 @@ function ShopMovementsModal({ row, onClose }) {
           </tr>
         ))}
       </ShopTable>
-    </ShopModal>
+    </AppModal>
   );
 }
 
@@ -98960,6 +100080,7 @@ function AdminApp() {
             >
               <Route path="/" element={<Dashboard />} />
               <Route path="/orders/:id" element={<OrderDetail />} />
+              <Route path="/order-auditing" element={<OrderAuditingPage />} />
               <Route path="/cn-orders" element={<CnOrdersPage />} />
               <Route path="/cn-orders/:id" element={<CnOrderDetailPage />} />
               <Route path="/packages/:tk" element={<PackageDetail />} />
@@ -99183,6 +100304,8 @@ const CB_DESIGN_CSS = `
 [class~="text-mist-100/90"]{color:rgba(241,245,249,.90)!important}
 
 .cbx-listtab{border-bottom-style:solid;border-bottom-color:transparent}
+.jz-wheel::-webkit-scrollbar{display:none}
+.oa-act{position:sticky;right:0;background:#f8fafc}
 .cbx-tabline{border-bottom-width:3px!important;border-bottom-style:solid}
 .cbx-tabline:hover,.cbx-tabline[class~="border-signal-blue"],.cbx-tabline[class~="border-blue-600"]{border-bottom-color:#2563eb!important}
 .cbx-listtab:hover,.cbx-listtab[aria-selected="true"]{border-bottom-color:#2563eb!important}
