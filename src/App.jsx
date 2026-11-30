@@ -43446,6 +43446,121 @@ const CustomerApp = (() => {
     return null;
   }
 
+  // ---------- Seasonal snow (Customer app) ----------
+  // Auto from Nov 25 to Jan 8; the customer can switch it on/off in Settings.
+  const jzSnowSeason = () => {
+    const d = new Date();
+    const m = d.getMonth();
+    const day = d.getDate();
+    return m === 11 || (m === 10 && day >= 25) || (m === 0 && day <= 8);
+  };
+  const jzSnowOn = () => {
+    try {
+      const v = localStorage.getItem("jz-snow");
+      if (v === "on") return true;
+      if (v === "off") return false;
+    } catch (e) {
+      /* storage unavailable */
+    }
+    return jzSnowSeason();
+  };
+  function jzSnowSet(on) {
+    try {
+      localStorage.setItem("jz-snow", on ? "on" : "off");
+    } catch (e) {
+      /* storage unavailable */
+    }
+    window.dispatchEvent(new Event("jz-snow-change"));
+  }
+  function SeasonalSnow() {
+    const ref = useRef(null);
+    const [on, setOn] = useState(jzSnowOn);
+    useEffect(() => {
+      const h = () => setOn(jzSnowOn());
+      window.addEventListener("jz-snow-change", h);
+      return () => window.removeEventListener("jz-snow-change", h);
+    }, []);
+    useEffect(() => {
+      if (!on) return undefined;
+      if (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches)
+        return undefined;
+      const cv = ref.current;
+      const ctx = cv && cv.getContext("2d");
+      if (!cv || !ctx) return undefined;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      let W = 0;
+      let H = 0;
+      let raf = 0;
+      let last = 0;
+      let flakes = [];
+      const mk = (initial) => {
+        const depth = Math.random();
+        return {
+          x: Math.random() * W,
+          y: initial ? Math.random() * H : -12,
+          r: 1.3 + depth * 3,
+          v: 22 + depth * 46,
+          a: 0.5 + depth * 0.45,
+          ph: Math.random() * 6.283,
+          sw: 6 + Math.random() * 16,
+          sp: 0.4 + Math.random() * 0.7,
+        };
+      };
+      const resize = () => {
+        W = window.innerWidth;
+        H = window.innerHeight;
+        cv.width = Math.round(W * dpr);
+        cv.height = Math.round(H * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const n = W < 500 ? 38 : 80;
+        flakes = Array.from({ length: n }, () => mk(true));
+      };
+      resize();
+      const frame = (t) => {
+        const dt = Math.min(0.05, last ? (t - last) / 1000 : 0.016);
+        last = t;
+        ctx.clearRect(0, 0, W, H);
+        for (const f of flakes) {
+          f.y += f.v * dt;
+          const x = f.x + Math.sin((t / 1000) * f.sp + f.ph) * f.sw;
+          if (f.y > H + 12) Object.assign(f, mk(false));
+          ctx.globalAlpha = f.a * 0.38;
+          ctx.fillStyle = "#8fb0e8";
+          ctx.beginPath();
+          ctx.arc(x, f.y, f.r + 1.1, 0, 6.283);
+          ctx.fill();
+          ctx.globalAlpha = f.a;
+          ctx.fillStyle = "#ffffff";
+          ctx.beginPath();
+          ctx.arc(x, f.y, f.r, 0, 6.283);
+          ctx.fill();
+        }
+        raf = requestAnimationFrame(frame);
+      };
+      const start = () => {
+        if (!raf) {
+          last = 0;
+          raf = requestAnimationFrame(frame);
+        }
+      };
+      const stop = () => {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      };
+      const onVis = () => (document.hidden ? stop() : start());
+      start();
+      window.addEventListener("resize", resize);
+      document.addEventListener("visibilitychange", onVis);
+      return () => {
+        stop();
+        window.removeEventListener("resize", resize);
+        document.removeEventListener("visibilitychange", onVis);
+      };
+    }, [on]);
+    if (!on) return null;
+    return <canvas ref={ref} className="jz-snow" aria-hidden="true" />;
+  }
+
   // ---------- Shell (bottom nav) ----------
   function Shell() {
     const { me, toast, loading, refreshMoney, tr } = useApp();
@@ -43832,6 +43947,7 @@ const CustomerApp = (() => {
             </div>
           )}
         </div>
+        <SeasonalSnow />
         {!hideNav && <div aria-hidden="true" className="jz-dock-mask" />}
         {!hideNav && (
           <nav
@@ -49817,6 +49933,7 @@ const CustomerApp = (() => {
     const feat = useCustomerFeatures();
     const [langOpen, setLangOpen] = useState(false);
     const [signOutOpen, setSignOutOpen] = useState(false);
+    const [snowOn, setSnowOn] = useState(jzSnowOn);
     return (
       <>
         <Top title={tr("Settings", "ការកំណត់")} back />
@@ -49833,6 +49950,16 @@ const CustomerApp = (() => {
             />
             <PushMenuRow />
             <InstallMenuRow />
+            <MenuRow
+              icon={Icons.Snowflake || Icons.Sparkles}
+              tone="teal"
+              label={tr("Snow Effect", "ព្រិលធ្លាក់")}
+              value={snowOn ? tr("On", "បើក") : tr("Off", "បិទ")}
+              onClick={() => {
+                jzSnowSet(!snowOn);
+                setSnowOn(!snowOn);
+              }}
+            />
           </Card>
           <>
             <p className="px-1 pt-1 text-[13px] font-semibold text-slate-500">
@@ -101339,6 +101466,7 @@ html:has(.jz-customer.cb-cust-dark),body:has(.jz-customer.cb-cust-dark){backgrou
 .jz-customer.cb-cust-dark .jz-sp-price b{color:#7aa7ff;}
 .jz-customer .jz-sp-from{font-size:11px;font-weight:600;color:var(--jz-c-muted,#60718a);}
 .jz-customer .jz-sp-plus{position:absolute;right:8px;bottom:8px;width:34px;height:34px;border-radius:999px;display:grid;place-items:center;color:#fff;background:linear-gradient(135deg,#2563eb,#4f46e5);box-shadow:0 8px 16px -8px rgba(37,99,235,.85),inset 0 1px 0 rgba(255,255,255,.3);}
+.jz-customer .jz-snow{position:fixed;inset:0;width:100%;height:100%;z-index:35;pointer-events:none;-webkit-mask-image:linear-gradient(180deg,#000 0,#000 55%,rgba(0,0,0,.25) 85%,transparent 100%);mask-image:linear-gradient(180deg,#000 0,#000 55%,rgba(0,0,0,.25) 85%,transparent 100%);}
 .jz-customer .jz-pf-ring{padding:3.5px;border-radius:999px;background:conic-gradient(from 210deg,#38bdf8,#6366f1,#a855f7,#f59e0b,#38bdf8);box-shadow:0 14px 30px -12px rgba(59,90,220,.55);}
 .jz-customer .jz-pf-av{border:4px solid var(--jz-c-card,#fff);}
 .jz-customer .jz-pf-name{margin:14px 0 0;font-size:23px;line-height:1.2;font-weight:800;letter-spacing:-.01em;color:var(--jz-c-text,#14284b);}
