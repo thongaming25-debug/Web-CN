@@ -3128,11 +3128,7 @@ const NAV_SECTIONS = [
         icon: "ShoppingCart",
         path: "/cn-orders",
       },
-      {
-        label: "Order Auditing",
-        icon: "ClipboardCheck",
-        path: "/order-auditing",
-      },
+      { label: "Order Auditing", icon: "ClipboardCheck", path: "/order-auditing" },
     ],
   },
   {
@@ -3145,11 +3141,7 @@ const NAV_SECTIONS = [
       },
       { label: "Cambodia Warehouse", icon: "Warehouse", path: "/kh-warehouse" },
       { label: "Sorting", icon: "ListOrdered", path: "/sorting" },
-      {
-        label: "W.H Received (DT)",
-        icon: "PackageCheck",
-        path: "/wh-received",
-      },
+      { label: "W.H Received (DT)", icon: "PackageCheck", path: "/wh-received" },
       { label: "Delivery", icon: "Truck", path: "/delivery" },
     ],
   },
@@ -3480,14 +3472,8 @@ const PERMISSION_GROUPS = [
       ["payment.manage", "Top Up Wallet & Record Shipping Payments"],
       ["payment.view", "View Payments (menu & list)"],
       ["payment_gateway.view", "Payment Gateway: view overview & settings"],
-      [
-        "payment_gateway.transactions",
-        "Payment Gateway: view all transactions",
-      ],
-      [
-        "payment_gateway.reconcile",
-        "Payment Gateway: recheck payment status with ABA",
-      ],
+      ["payment_gateway.transactions", "Payment Gateway: view all transactions"],
+      ["payment_gateway.reconcile", "Payment Gateway: recheck payment status with ABA"],
       ["payment_gateway.logs", "Payment Gateway: view callback & audit logs"],
       ["points.view", "View Customer Points, Rewards & Redemptions"],
       [
@@ -5819,7 +5805,10 @@ function DateRangeFilter({
   const shownFrom = draftStart || resolved.from;
   const shownTo = draftStart ? "" : resolved.to;
   const todayKey = localDayKey(new Date());
-  const fmt = (key) => (key ? key : "");
+  const fmt = (key) =>
+    key
+      ? key
+      : "";
   // Fast selection: press on a day and drag to another day (release = done),
   // or click a start day and then click an end day.
   const dragging = useRef(false);
@@ -5952,9 +5941,7 @@ function DateRangeFilter({
               <button
                 key={key}
                 type="button"
-                onMouseEnter={() =>
-                  draftStart && hover !== key && setHover(key)
-                }
+                onMouseEnter={() => draftStart && hover !== key && setHover(key)}
                 onMouseDown={(e) => dayDown(key, e)}
                 onMouseUp={() => dayUp(key)}
                 onClick={(e) => dayKey(key, e)}
@@ -6356,10 +6343,7 @@ function PaginationBar({
             className="w-[84px]"
             value={String(pageSize)}
             onChange={(v) => v && onPageSize(Number(v))}
-            options={pageSizes.map((n) => ({
-              value: String(n),
-              label: String(n),
-            }))}
+            options={pageSizes.map((n) => ({ value: String(n), label: String(n) }))}
           />
         </div>
         <span>
@@ -11004,27 +10988,16 @@ function VerifyScanModal({
   allowRemeasure = false,
   askShelf = false,
 }) {
-  const {
-    findPackage,
-    syncTimelineToStatus,
-    upsertPackage,
-    logStatus,
-    packages: allPkgs,
-  } = usePackageTracking();
+  const { findPackage, syncTimelineToStatus, upsertPackage, logStatus, packages: allPkgs } =
+    usePackageTracking();
   const [shelfIn, setShelfIn] = useState("");
   useEffect(() => {
     setShelfIn("");
   }, [tk]);
-  const shelfCode = String(shelfIn || "")
-    .trim()
-    .toUpperCase();
-  const shelfBad =
-    !!shelfCode && !/^[A-Z0-9][A-Z0-9\-_/]{0,11}$/.test(shelfCode);
+  const shelfCode = String(shelfIn || "").trim().toUpperCase();
+  const shelfBad = !!shelfCode && !/^[A-Z0-9][A-Z0-9\-_/]{0,11}$/.test(shelfCode);
   const shelfList = useMemo(
-    () =>
-      [
-        ...new Set((allPkgs || []).map((p) => p.shelf_number).filter(Boolean)),
-      ].sort(),
+    () => [...new Set((allPkgs || []).map((p) => p.shelf_number).filter(Boolean))].sort(),
     [allPkgs],
   );
   const { user } = useAuth();
@@ -11410,8 +11383,7 @@ function VerifyScanModal({
         {askShelf && (
           <div className="border border-slate-200 rounded-xl overflow-hidden bg-white">
             <div className="bg-slate-50 px-5 py-3 text-sm font-semibold text-ink-900 border-b border-slate-200">
-              Shelf Number{" "}
-              <span className="font-normal text-ink-600/55">(optional)</span>
+              Shelf Number <span className="font-normal text-ink-600/55">(optional)</span>
             </div>
             <div className="p-5">
               <input
@@ -13955,84 +13927,84 @@ function WarehouseFormModal({ open, type, existing, onClose, onSave }) {
       busyLabel="កំពុងSave..."
     >
       <div className="cbx-fin-form flex flex-col gap-5">
-        {fields.map(([key, label]) => {
-          if (
-            isKh &&
-            (key === "province" || key === "district" || key === "commune")
-          ) {
-            // Pick from the Address master data so names always match what
-            // customers choose (Admin → Address).
-            const po = khTree.find((r) => khMatch(r, v.province));
-            const dO = po?.[3].find((r) => khMatch(r, v.district));
-            const opts =
-              key === "province"
-                ? khTree
-                : key === "district"
-                  ? po?.[3] || []
-                  : dO?.[3] || [];
-            const cur = v[key] || "";
-            const known = !cur || opts.some((r) => khMatch(r, cur));
-            return (
-              <div key={key}>
-                <label className={LABEL_CLS}>{label}</label>
-                <select
-                  value={cur}
-                  disabled={
-                    (key === "district" && !v.province) ||
-                    (key === "commune" && !v.district)
-                  }
-                  onChange={(e) =>
-                    setV((x) => ({
-                      ...x,
-                      [key]: e.target.value,
-                      ...(key === "province"
-                        ? { district: "", commune: "" }
-                        : {}),
-                      ...(key === "district" ? { commune: "" } : {}),
-                    }))
-                  }
-                  className={`${INPUT_CLS} disabled:bg-mist-50 disabled:text-ink-600/60`}
-                >
-                  <option value="">— Select —</option>
-                  {!known && <option value={cur}>{cur}</option>}
-                  {opts.map((r) => (
-                    <option key={r[0]} value={r[2]}>
-                      {r[2]}
-                      {r[1] ? ` · ${r[1]}` : ""}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            );
-          }
+      {fields.map(([key, label]) => {
+        if (
+          isKh &&
+          (key === "province" || key === "district" || key === "commune")
+        ) {
+          // Pick from the Address master data so names always match what
+          // customers choose (Admin → Address).
+          const po = khTree.find((r) => khMatch(r, v.province));
+          const dO = po?.[3].find((r) => khMatch(r, v.district));
+          const opts =
+            key === "province"
+              ? khTree
+              : key === "district"
+                ? po?.[3] || []
+                : dO?.[3] || [];
+          const cur = v[key] || "";
+          const known = !cur || opts.some((r) => khMatch(r, cur));
           return (
             <div key={key}>
               <label className={LABEL_CLS}>{label}</label>
-              <input
-                value={v[key] ?? ""}
-                disabled={key === "code" && !!existing}
-                onChange={(e) => setV((x) => ({ ...x, [key]: e.target.value }))}
+              <select
+                value={cur}
+                disabled={
+                  (key === "district" && !v.province) ||
+                  (key === "commune" && !v.district)
+                }
+                onChange={(e) =>
+                  setV((x) => ({
+                    ...x,
+                    [key]: e.target.value,
+                    ...(key === "province"
+                      ? { district: "", commune: "" }
+                      : {}),
+                    ...(key === "district" ? { commune: "" } : {}),
+                  }))
+                }
                 className={`${INPUT_CLS} disabled:bg-mist-50 disabled:text-ink-600/60`}
-              />
-              {key === "code" && existing && (
-                <p className="text-[11px] text-ink-600/50 mt-1">
-                  Code មិនអាចប្តូរបានទេ ព្រោះ Order/TK ប្រើវាជាឯកសារយោង
-                </p>
-              )}
+              >
+                <option value="">— Select —</option>
+                {!known && <option value={cur}>{cur}</option>}
+                {opts.map((r) => (
+                  <option key={r[0]} value={r[2]}>
+                    {r[2]}
+                    {r[1] ? ` · ${r[1]}` : ""}
+                  </option>
+                ))}
+              </select>
             </div>
           );
-        })}
-        <div>
-          <label className={LABEL_CLS}>Status</label>
-          <select
-            value={v.status}
-            onChange={(e) => setV((x) => ({ ...x, status: e.target.value }))}
-            className={INPUT_CLS}
-          >
-            <option value="Active">Active</option>
-            <option value="Disabled">Disabled</option>
-          </select>
-        </div>
+        }
+        return (
+          <div key={key}>
+            <label className={LABEL_CLS}>{label}</label>
+            <input
+              value={v[key] ?? ""}
+              disabled={key === "code" && !!existing}
+              onChange={(e) => setV((x) => ({ ...x, [key]: e.target.value }))}
+              className={`${INPUT_CLS} disabled:bg-mist-50 disabled:text-ink-600/60`}
+            />
+            {key === "code" && existing && (
+              <p className="text-[11px] text-ink-600/50 mt-1">
+                Code មិនអាចប្តូរបានទេ ព្រោះ Order/TK ប្រើវាជាឯកសារយោង
+              </p>
+            )}
+          </div>
+        );
+      })}
+      <div>
+        <label className={LABEL_CLS}>Status</label>
+        <select
+          value={v.status}
+          onChange={(e) => setV((x) => ({ ...x, status: e.target.value }))}
+          className={INPUT_CLS}
+        >
+          <option value="Active">Active</option>
+          <option value="Disabled">Disabled</option>
+        </select>
+      </div>
       </div>
     </AppModal>
   );
@@ -14701,98 +14673,94 @@ function KhAddrFormModal({
       busyLabel="កំពុង Save..."
     >
       <div className="cbx-fin-form flex flex-col gap-5">
-        {(kind === "district" || kind === "commune") && (
-          <div>
-            <label className={LABEL_CLS}>Municipality *</label>
-            <select
-              value={v.province_code}
-              disabled={kind === "district" && !!existing}
-              onChange={(e) =>
-                setV((x) => ({
-                  ...x,
-                  province_code: e.target.value,
-                  district_code: "",
-                }))
-              }
-              className={`${INPUT_CLS} disabled:bg-mist-50 disabled:text-ink-600/60`}
-            >
-              <option value="">— Select —</option>
-              {provinces.map((p) => (
-                <option key={p.code} value={p.code}>
-                  {p.name_en} {p.name_km ? `· ${p.name_km}` : ""}
+      {(kind === "district" || kind === "commune") && (
+        <div>
+          <label className={LABEL_CLS}>Municipality *</label>
+          <select
+            value={v.province_code}
+            disabled={kind === "district" && !!existing}
+            onChange={(e) =>
+              setV((x) => ({
+                ...x,
+                province_code: e.target.value,
+                district_code: "",
+              }))
+            }
+            className={`${INPUT_CLS} disabled:bg-mist-50 disabled:text-ink-600/60`}
+          >
+            <option value="">— Select —</option>
+            {provinces.map((p) => (
+              <option key={p.code} value={p.code}>
+                {p.name_en} {p.name_km ? `· ${p.name_km}` : ""}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      {kind === "commune" && (
+        <div>
+          <label className={LABEL_CLS}>District *</label>
+          <select
+            value={v.district_code}
+            disabled={!v.province_code || !!existing}
+            onChange={set("district_code")}
+            className={`${INPUT_CLS} disabled:bg-mist-50 disabled:text-ink-600/60`}
+          >
+            <option value="">— Select —</option>
+            {districts
+              .filter((d) => d.province_code === v.province_code)
+              .map((d) => (
+                <option key={d.code} value={d.code}>
+                  {d.name_en} {d.name_km ? `· ${d.name_km}` : ""}
                 </option>
               ))}
-            </select>
-          </div>
-        )}
-        {kind === "commune" && (
-          <div>
-            <label className={LABEL_CLS}>District *</label>
-            <select
-              value={v.district_code}
-              disabled={!v.province_code || !!existing}
-              onChange={set("district_code")}
-              className={`${INPUT_CLS} disabled:bg-mist-50 disabled:text-ink-600/60`}
-            >
-              <option value="">— Select —</option>
-              {districts
-                .filter((d) => d.province_code === v.province_code)
-                .map((d) => (
-                  <option key={d.code} value={d.code}>
-                    {d.name_en} {d.name_km ? `· ${d.name_km}` : ""}
-                  </option>
-                ))}
-            </select>
-          </div>
-        )}
-        <div>
-          <label className={LABEL_CLS}>Code *</label>
-          <input
-            value={v.code}
-            disabled={!!existing}
-            onChange={set("code")}
-            className={`${INPUT_CLS} disabled:bg-mist-50 disabled:text-ink-600/60`}
-          />
-          <p className="text-[11px] text-ink-600/50 mt-1">
-            {existing
-              ? "Code មិនអាចប្តូរបានទេ ព្រោះទិន្នន័យផ្សេងប្រើវាជាឯកសារយោង"
-              : hint}
-          </p>
-        </div>
-        <div>
-          <label className={LABEL_CLS}>Name KH</label>
-          <input
-            value={v.name_km}
-            onChange={set("name_km")}
-            className={INPUT_CLS}
-          />
-        </div>
-        <div>
-          <label className={LABEL_CLS}>Name EN *</label>
-          <input
-            value={v.name_en}
-            onChange={set("name_en")}
-            className={INPUT_CLS}
-          />
-          <p className="text-[11px] text-ink-600/50 mt-1">
-            ឈ្មោះ EN ត្រូវបានរក្សាទុកក្នុងអាសយដ្ឋានអតិថិជន និងប្រើផ្គូផ្គងជាមួយ
-            Branch
-          </p>
-        </div>
-        <div>
-          <label className={LABEL_CLS}>Status</label>
-          <select
-            value={v.status}
-            onChange={set("status")}
-            className={INPUT_CLS}
-          >
-            <option value="Active">Active</option>
-            <option value="Disabled">Disabled</option>
           </select>
-          <p className="text-[11px] text-ink-600/50 mt-1">
-            Disabled = លាក់ពី Customer (និងកូនរបស់វា) ប៉ុន្តែទិន្នន័យចាស់នៅដដែល
-          </p>
         </div>
+      )}
+      <div>
+        <label className={LABEL_CLS}>Code *</label>
+        <input
+          value={v.code}
+          disabled={!!existing}
+          onChange={set("code")}
+          className={`${INPUT_CLS} disabled:bg-mist-50 disabled:text-ink-600/60`}
+        />
+        <p className="text-[11px] text-ink-600/50 mt-1">
+          {existing
+            ? "Code មិនអាចប្តូរបានទេ ព្រោះទិន្នន័យផ្សេងប្រើវាជាឯកសារយោង"
+            : hint}
+        </p>
+      </div>
+      <div>
+        <label className={LABEL_CLS}>Name KH</label>
+        <input
+          value={v.name_km}
+          onChange={set("name_km")}
+          className={INPUT_CLS}
+        />
+      </div>
+      <div>
+        <label className={LABEL_CLS}>Name EN *</label>
+        <input
+          value={v.name_en}
+          onChange={set("name_en")}
+          className={INPUT_CLS}
+        />
+        <p className="text-[11px] text-ink-600/50 mt-1">
+          ឈ្មោះ EN ត្រូវបានរក្សាទុកក្នុងអាសយដ្ឋានអតិថិជន និងប្រើផ្គូផ្គងជាមួយ
+          Branch
+        </p>
+      </div>
+      <div>
+        <label className={LABEL_CLS}>Status</label>
+        <select value={v.status} onChange={set("status")} className={INPUT_CLS}>
+          <option value="Active">Active</option>
+          <option value="Disabled">Disabled</option>
+        </select>
+        <p className="text-[11px] text-ink-600/50 mt-1">
+          Disabled = លាក់ពី Customer (និងកូនរបស់វា) ប៉ុន្តែទិន្នន័យចាស់នៅដដែល
+        </p>
+      </div>
       </div>
     </AppModal>
   );
@@ -15649,7 +15617,9 @@ function WHReceivedPage() {
   const shelfSuggestions = useMemo(
     () =>
       [
-        ...new Set((packages || []).map((p) => p.shelf_number).filter(Boolean)),
+        ...new Set(
+          (packages || []).map((p) => p.shelf_number).filter(Boolean),
+        ),
       ].sort(),
     [packages],
   );
@@ -15708,10 +15678,7 @@ function WHReceivedPage() {
     { value: "shelf", label: "Shelf Number" },
   ];
 
-  const normShelf = (v) =>
-    String(v || "")
-      .trim()
-      .toUpperCase();
+  const normShelf = (v) => String(v || "").trim().toUpperCase();
   const shelfOk = (v) => /^[A-Z0-9][A-Z0-9\-_/]{0,11}$/.test(v);
 
   const [shelfEdit, setShelfEdit] = useState(null);
@@ -15723,10 +15690,7 @@ function WHReceivedPage() {
     if (!shelfEdit || shelfEdit.saving) return;
     const code = normShelf(shelfEdit.value);
     if (code && !shelfOk(code)) {
-      setShelfEdit((m) => ({
-        ...m,
-        error: "Use letters, numbers, - _ / (max 12)",
-      }));
+      setShelfEdit((m) => ({ ...m, error: "Use letters, numbers, - _ / (max 12)" }));
       return;
     }
     setShelfEdit((m) => ({ ...m, saving: true, error: "" }));
@@ -15740,8 +15704,7 @@ function WHReceivedPage() {
         .eq("id", shelfEdit.r.id)
         .select("id");
       if (error) throw error;
-      if (!data?.length)
-        throw new Error("Could not save the shelf (no access).");
+      if (!data?.length) throw new Error("Could not save the shelf (no access).");
       await refetch?.();
       emitCBToast(
         "ok",
@@ -15751,11 +15714,7 @@ function WHReceivedPage() {
       setShelfEdit(null);
     } catch (e) {
       emitCBToast("err", "Update failed", e.message || "");
-      setShelfEdit((m) => ({
-        ...m,
-        saving: false,
-        error: e.message || "Save failed",
-      }));
+      setShelfEdit((m) => ({ ...m, saving: false, error: e.message || "Save failed" }));
     }
   }
 
@@ -15763,14 +15722,8 @@ function WHReceivedPage() {
     if (ok) setOkCount((n) => n + 1);
     else setFailCount((n) => n + 1);
     setLastScan({ ok, text, at: new Date() });
-    if (ok && tk)
-      setRecent((r) => [{ tk, text, at: new Date() }, ...r].slice(0, 20));
-    if (ok)
-      emitCBToast(
-        "ok",
-        String(text).startsWith("Shelf") ? "Shelf updated" : "Received",
-        `${tk ? tk + " · " : ""}${text || ""}`,
-      );
+    if (ok && tk) setRecent((r) => [{ tk, text, at: new Date() }, ...r].slice(0, 20));
+    if (ok) emitCBToast("ok", String(text).startsWith("Shelf") ? "Shelf updated" : "Received", `${tk ? tk + " · " : ""}${text || ""}`);
   }
 
   async function processScan(raw) {
@@ -15805,9 +15758,7 @@ function WHReceivedPage() {
       // Already received: only (re)assign the shelf.
       if (status === WHR_STATUS) {
         if (!code) {
-          scan.fail(
-            `TK "${pkg.tk}" is already received. Enter a shelf number to change its shelf.`,
-          );
+          scan.fail(`TK "${pkg.tk}" is already received. Enter a shelf number to change its shelf.`);
           noteResult(false, `${pkg.tk} already received`);
           return;
         }
@@ -15818,8 +15769,7 @@ function WHReceivedPage() {
           .eq("status", WHR_STATUS)
           .select("id");
         if (error) throw error;
-        if (!data?.length)
-          throw new Error("Could not save the shelf (no access).");
+        if (!data?.length) throw new Error("Could not save the shelf (no access).");
         await refetch?.();
         setTkInput("");
         scan.succeed(`TK ${pkg.tk} → shelf ${code}`);
@@ -15848,9 +15798,7 @@ function WHReceivedPage() {
         return;
       }
       if (branch !== currentDest && !canChangeBranch) {
-        scan.fail(
-          "Changing the receiving branch requires the Change Branch permission.",
-        );
+        scan.fail("Changing the receiving branch requires the Change Branch permission.");
         noteResult(false, "No permission");
         return;
       }
@@ -15897,14 +15845,11 @@ function WHReceivedPage() {
       const { error: histErr } = await supabase.from("status_history").insert({
         tk: pkg.tk,
         status: WHR_STATUS,
-        remark: code
-          ? `Received to ${branch} · shelf ${code}`
-          : `Sorted to ${branch}`,
+        remark: code ? `Received to ${branch} · shelf ${code}` : `Sorted to ${branch}`,
         created_by: operator,
         created_at: now,
       });
-      if (histErr)
-        console.error("[status_history] receive insert failed", histErr);
+      if (histErr) console.error("[status_history] receive insert failed", histErr);
       if (code) {
         const { error: shErr } = await supabase
           .from("packages")
@@ -15936,16 +15881,7 @@ function WHReceivedPage() {
   useEffect(() => () => clearTimeout(debounce.current), []);
 
   function exportCsv() {
-    const head = [
-      "Shelf",
-      "Order ID",
-      "Tracking",
-      "Customer ID",
-      "Customer",
-      "Shipping Fee",
-      "Status",
-      "Updated At",
-    ];
+    const head = ["Shelf", "Order ID", "Tracking", "Customer ID", "Customer", "Shipping Fee", "Status", "Updated At"];
     const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const lines = filtered.map((r) => {
       const c = tkCustomerParts(r);
@@ -15963,12 +15899,9 @@ function WHReceivedPage() {
         .map(esc)
         .join(",");
     });
-    const blob = new Blob(
-      ["﻿" + [head.map(esc).join(","), ...lines].join("\n")],
-      {
-        type: "text/csv;charset=utf-8",
-      },
-    );
+    const blob = new Blob(["﻿" + [head.map(esc).join(","), ...lines].join("\n")], {
+      type: "text/csv;charset=utf-8",
+    });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = `warehouse-received-${fmtIsoDay(new Date())}.csv`;
@@ -16134,11 +16067,7 @@ function WHReceivedPage() {
                 <Icons.X size={14} /> Clear
               </button>
             )}
-            <DateRangeFilter
-              label="Updated At"
-              value={range}
-              onChange={setRange}
-            />
+            <DateRangeFilter label="Updated At" value={range} onChange={setRange} />
             <CbSelect
               compact
               value={wh}
@@ -16173,10 +16102,7 @@ function WHReceivedPage() {
                 className="h-10 w-10 flex items-center justify-center rounded-md border border-mist-200 hover:bg-mist-50"
                 aria-label="Refresh"
               >
-                <Icons.RefreshCw
-                  size={16}
-                  className={spin ? "animate-spin" : ""}
-                />
+                <Icons.RefreshCw size={16} className={spin ? "animate-spin" : ""} />
               </button>
             </div>
           </div>
@@ -16195,23 +16121,17 @@ function WHReceivedPage() {
           <div className="cb-surface cb-card flex flex-wrap items-center gap-x-8 gap-y-3 px-5 py-4">
             <div>
               <div className="text-xs text-ink-600/60">Scanned</div>
-              <div className="text-2xl font-medium text-signal-teal">
-                {okCount}
-              </div>
+              <div className="text-2xl font-medium text-signal-teal">{okCount}</div>
             </div>
             <div>
               <div className="text-xs text-ink-600/60">Failed</div>
-              <div
-                className={`text-2xl font-medium ${failCount ? "text-signal-red" : "text-ink-900"}`}
-              >
+              <div className={`text-2xl font-medium ${failCount ? "text-signal-red" : "text-ink-900"}`}>
                 {failCount}
               </div>
             </div>
             <div className="min-w-0 border-l border-mist-200 pl-8">
               <div className="text-xs text-ink-600/60">Last scan</div>
-              <div
-                className={`truncate text-sm ${lastScan ? (lastScan.ok ? "text-signal-teal" : "text-signal-red") : "text-ink-600/50"}`}
-              >
+              <div className={`truncate text-sm ${lastScan ? (lastScan.ok ? "text-signal-teal" : "text-signal-red") : "text-ink-600/50"}`}>
                 {lastScan
                   ? `${lastScan.text} · ${lastScan.at.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })}`
                   : "Scan a QR code to start"}
@@ -16230,9 +16150,7 @@ function WHReceivedPage() {
                 scan={scan}
               />
               <div className="space-y-1.5">
-                <label className="block text-sm font-semibold text-ink-900">
-                  Warehouse
-                </label>
+                <label className="block text-sm font-semibold text-ink-900">Warehouse</label>
                 <CbSelect
                   value={branchSel}
                   onChange={(v) => setBranchSel(v || "")}
@@ -16246,9 +16164,7 @@ function WHReceivedPage() {
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="block text-sm font-semibold text-ink-900">
-                  Shelf Number
-                </label>
+                <label className="block text-sm font-semibold text-ink-900">Shelf Number</label>
                 <input
                   list="whr-shelves"
                   value={shelf}
@@ -16265,10 +16181,9 @@ function WHReceivedPage() {
               </div>
             </div>
             <p className="mt-3 text-xs text-ink-600/60">
-              Scan a TK that is at <b>Shipping To Branch</b> to receive it into
-              the warehouse (status → Inbound Warehouse) and put it on the shelf
-              above. Scan a TK that is already received together with a shelf
-              number to move it to another shelf.
+              Scan a TK that is at <b>Shipping To Branch</b> to receive it into the warehouse
+              (status → Inbound Warehouse) and put it on the shelf above. Scan a TK that is
+              already received together with a shelf number to move it to another shelf.
             </p>
           </div>
           {recent.length > 0 && (
@@ -16278,17 +16193,11 @@ function WHReceivedPage() {
               </div>
               <ul className="divide-y divide-mist-100">
                 {recent.map((r, idx) => (
-                  <li
-                    key={`${r.tk}-${idx}`}
-                    className="flex items-center justify-between gap-3 px-5 py-2.5 text-sm"
-                  >
+                  <li key={`${r.tk}-${idx}`} className="flex items-center justify-between gap-3 px-5 py-2.5 text-sm">
                     <span className="font-medium text-ink-900">{r.tk}</span>
                     <span className="text-ink-600/70">{r.text}</span>
                     <span className="text-xs text-ink-600/50">
-                      {r.at.toLocaleTimeString("en-US", {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
+                      {r.at.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })}
                     </span>
                   </li>
                 ))}
@@ -16313,10 +16222,7 @@ function WHReceivedPage() {
         >
           <div className="space-y-3">
             <div className="text-sm text-ink-600/70">
-              Tracking Number:{" "}
-              <span className="font-semibold text-ink-900">
-                {shelfEdit.r.tk}
-              </span>
+              Tracking Number: <span className="font-semibold text-ink-900">{shelfEdit.r.tk}</span>
             </div>
             <div>
               <label className={LABEL_CLS}>Shelf Number</label>
@@ -16326,10 +16232,7 @@ function WHReceivedPage() {
                 value={shelfEdit.value}
                 maxLength={12}
                 onChange={(e) =>
-                  setShelfEdit((m) => ({
-                    ...m,
-                    value: e.target.value.toUpperCase(),
-                  }))
+                  setShelfEdit((m) => ({ ...m, value: e.target.value.toUpperCase() }))
                 }
                 placeholder="e.g. A9 (empty = remove)"
                 className={INPUT_CLS}
@@ -17428,10 +17331,7 @@ function DataTable({
               </th>
             ))}
             {rowActions && (
-              <th
-                scope="col"
-                className={`cbx-th w-24 px-4 py-3 ${actionsClassName}`}
-              >
+              <th scope="col" className={`cbx-th w-24 px-4 py-3 ${actionsClassName}`}>
                 <span className="sr-only">Actions</span>
               </th>
             )}
@@ -17510,9 +17410,7 @@ function DataTable({
                   </td>
                 ))}
                 {rowActions && (
-                  <td
-                    className={`px-4 py-3 whitespace-nowrap text-right ${actionsClassName}`}
-                  >
+                  <td className={`px-4 py-3 whitespace-nowrap text-right ${actionsClassName}`}>
                     {rowActions(row)}
                   </td>
                 )}
@@ -17957,11 +17855,7 @@ function useStaffEmailOf() {
     if (!raw || raw.includes("@")) return raw;
     // A bare user id (e.g. a customer paying from their wallet) is not a
     // readable name — show who it is instead of the raw UUID.
-    if (
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-        raw,
-      )
-    )
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(raw))
       return "Customer";
     // Scanner rows look like "Name — TK 123": resolve only the name part.
     const [head, ...rest] = raw.split(" — ");
@@ -24093,62 +23987,31 @@ const TK_SEARCH_FIELDS = [
 
 // Filters offered by "More filters" (replaces the old Advanced filters panel).
 const EXTRA_FILTERS = [
+  { key: "fee", label: "Shipping Fee", icon: "DollarSign", active: (a) => !!(a.feeMin || a.feeMax) },
   {
-    key: "fee",
-    label: "Shipping Fee",
-    icon: "DollarSign",
-    active: (a) => !!(a.feeMin || a.feeMax),
-  },
-  {
-    key: "outbound",
-    label: "Outbound Status",
-    icon: "Truck",
-    field: "outbound",
+    key: "outbound", label: "Outbound Status", icon: "Truck", field: "outbound",
     active: (a) => !!a.outbound,
-    options: () =>
-      ["Not Shipped", ...PACKAGE_STAGES.slice(1)].map((v) => ({
-        value: v,
-        label: v,
-      })),
+    options: () => ["Not Shipped", ...PACKAGE_STAGES.slice(1)].map((v) => ({ value: v, label: v })),
   },
   {
-    key: "inbound",
-    label: "Inbound Status",
-    icon: "PackageCheck",
-    field: "inbound",
+    key: "inbound", label: "Inbound Status", icon: "PackageCheck", field: "inbound",
     active: (a) => !!a.inbound,
     options: () => INBOUND_STATUSES.map((v) => ({ value: v, label: v })),
   },
   {
-    key: "cargo",
-    label: "Cargo Type",
-    icon: "Package",
-    field: "cargo",
+    key: "cargo", label: "Cargo Type", icon: "Package", field: "cargo",
     active: (a) => !!a.cargo,
     options: () => CARGO_TYPES.map((v) => ({ value: v, label: v })),
   },
   {
-    key: "size",
-    label: "Size",
-    icon: "Ruler",
-    field: "size",
+    key: "size", label: "Size", icon: "Ruler", field: "size",
     active: (a) => !!a.size,
-    options: () =>
-      SIZE_CHOICES.map((v) => ({
-        value: v,
-        label: v === "OVER" ? "> L (CBM)" : v,
-      })),
+    options: () => SIZE_CHOICES.map((v) => ({ value: v, label: v === "OVER" ? "> L (CBM)" : v })),
   },
   {
-    key: "cwh",
-    label: "China Warehouse",
-    icon: "Building2",
-    field: "warehouse",
+    key: "cwh", label: "China Warehouse", icon: "Building2", field: "warehouse",
     active: (a) => !!a.warehouse,
-    options: (rows) =>
-      [...new Set(rows.map((r) => r.warehouse).filter(Boolean))]
-        .sort()
-        .map((v) => ({ value: v, label: v })),
+    options: (rows) => [...new Set(rows.map((r) => r.warehouse).filter(Boolean))].sort().map((v) => ({ value: v, label: v })),
   },
 ];
 
@@ -24159,27 +24022,14 @@ function useAlignRight(open, ref, width) {
   useLayoutEffect(() => {
     if (!open || !ref.current) return;
     const chip = ref.current.getBoundingClientRect();
-    const box = (
-      ref.current.parentElement || document.body
-    ).getBoundingClientRect();
-    setRight(
-      chip.left + width > box.right - 4 && chip.right - width >= box.left,
-    );
+    const box = (ref.current.parentElement || document.body).getBoundingClientRect();
+    setRight(chip.left + width > box.right - 4 && chip.right - width >= box.left);
   }, [open, ref, width]);
   return right;
 }
 
 // Toolbar filter chip + menu (same chip look as Filter / Date range).
-function ChipSelect({
-  icon,
-  label,
-  value,
-  onChange,
-  options,
-  clearLabel = "All",
-  width = 230,
-  defaultOpen = false,
-}) {
+function ChipSelect({ icon, label, value, onChange, options, clearLabel = "All", width = 230, defaultOpen = false }) {
   const [open, setOpen] = useState(defaultOpen);
   const [q, setQ] = useState("");
   const ref = useRef(null);
@@ -24200,9 +24050,7 @@ function ChipSelect({
   const Ic = icon ? Icons[icon] : null;
   const sel = options.find((o) => o.value === value);
   const shown = q.trim()
-    ? options.filter((o) =>
-        o.label.toLowerCase().includes(q.trim().toLowerCase()),
-      )
+    ? options.filter((o) => o.label.toLowerCase().includes(q.trim().toLowerCase()))
     : options;
   const pick = (v) => {
     onChange(v);
@@ -24255,9 +24103,7 @@ function ChipSelect({
               aria-selected={o.value === value}
               onClick={() => pick(o.value)}
               className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-mist-50 ${
-                o.value === value
-                  ? "bg-signal-blue/10 font-semibold text-signal-blue"
-                  : "text-ink-900"
+                o.value === value ? "bg-signal-blue/10 font-semibold text-signal-blue" : "text-ink-900"
               }`}
             >
               <span className="truncate">{o.label}</span>
@@ -24308,9 +24154,7 @@ function FeeRangeFilter({ min, max, onApply, defaultOpen = false }) {
         <Icons.ChevronDown size={15} />
       </button>
       {open && (
-        <div
-          className={`absolute ${alignRight ? "right-0" : "left-0"} top-full mt-1.5 z-30 w-[340px] max-w-[calc(100vw-32px)] rounded-xl border border-mist-200 bg-white p-3.5 shadow-lg`}
-        >
+        <div className={`absolute ${alignRight ? "right-0" : "left-0"} top-full mt-1.5 z-30 w-[340px] max-w-[calc(100vw-32px)] rounded-xl border border-mist-200 bg-white p-3.5 shadow-lg`}>
           <div className="mb-2 text-sm text-ink-600/60">Shipping Fee</div>
           <div className="flex items-center gap-2 rounded-xl border border-mist-200 px-3 py-1.5">
             <span className="text-ink-600/50">$</span>
@@ -25020,16 +24864,15 @@ function ListPage({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [liveSearchOn, path, search, searchField, dataVer]);
-  const listLoading =
-    liveSearchOn && searchLoading
-      ? true
-      : pkgServerMode
-        ? pkgLoading
-        : isLinkedTk
-          ? enterLoading || !packagesReady
-          : isExceptionsModule
-            ? !packagesReady
-            : !tableReady;
+  const listLoading = liveSearchOn && searchLoading
+    ? true
+    : pkgServerMode
+    ? pkgLoading
+    : isLinkedTk
+      ? enterLoading || !packagesReady
+      : isExceptionsModule
+        ? !packagesReady
+        : !tableReady;
   const visiblePackages = packages.filter(
     (p) =>
       user?.role !== "Customer" ||
@@ -25092,12 +24935,7 @@ function ListPage({
           ? [row.order_no]
           : searchField === "tk"
             ? [row.tk]
-            : [
-                String(tkCustomerParts(row).id).replace(/\D/g, "") ===
-                  search.replace(/\D/g, "") && search.replace(/\D/g, "")
-                  ? search
-                  : "",
-              ]
+            : [String(tkCustomerParts(row).id).replace(/\D/g, "") === search.replace(/\D/g, "") && search.replace(/\D/g, "") ? search : ""]
         : isUsersModule
           ? usersField === "email"
             ? [row.email, row.username]
@@ -25387,126 +25225,126 @@ function ListPage({
           <div className="flex items-center gap-3 px-4 lg:px-5 py-4 border-b border-mist-200 flex-wrap">
             {isLinkedTk ? (
               <>
-                <div className="flex h-11 min-w-[300px] items-center rounded-xl border border-slate-200 bg-white transition-colors hover:border-slate-300 focus-within:border-blue-500 focus-within:hover:border-blue-500 sm:w-[430px]">
-                  <CbSelect
-                    compact
-                    className="h-full w-[170px] shrink-0 border-r border-slate-200 [&_button]:!h-full [&_button]:!rounded-l-xl [&_button]:!rounded-r-none [&_button]:!border-0 [&_button]:font-medium"
-                    value={searchField}
-                    onChange={(v) => {
-                      setSearchField(v || "uid");
-                      setPage(0);
-                    }}
-                    options={TK_SEARCH_FIELDS}
-                  />
-                  <input
-                    value={searchDraft}
-                    onChange={(e) => {
-                      setSearchDraft(e.target.value);
-                      if (!e.target.value.trim() && search) {
-                        setSearch("");
-                        setPage(0);
-                      }
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        setSearch(searchDraft.trim());
-                        setPage(0);
-                      }
-                    }}
-                    placeholder={`Search ${TK_SEARCH_FIELDS.find((o) => o.value === searchField)?.label}`}
-                    aria-label="Search"
-                    style={{ outline: "none", boxShadow: "none", border: 0 }}
-                    className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm placeholder:text-slate-400"
-                  />
-                  <button
-                    type="button"
-                    title="Search"
-                    aria-label="Search"
-                    onClick={() => {
-                      setSearch(searchDraft.trim());
-                      setPage(0);
-                    }}
-                    className="flex h-full w-10 shrink-0 items-center justify-center border-l border-slate-200 text-slate-400 hover:text-signal-blue"
-                  >
-                    <Search size={15} />
-                  </button>
-                </div>
-                {(search || searchDraft) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSearch("");
-                      setSearchDraft("");
-                      setPage(0);
-                    }}
-                    className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-red-50 px-4 text-sm font-semibold text-red-600 hover:bg-red-100"
-                  >
-                    <Icons.X size={14} /> Clear
-                  </button>
-                )}
-              </>
-            ) : (
-              <div className="cbx-searchbox">
-                <Search
-                  size={15}
-                  className="text-ink-600/40"
-                  aria-hidden="true"
+              <div className="flex h-11 min-w-[300px] items-center rounded-xl border border-slate-200 bg-white transition-colors hover:border-slate-300 focus-within:border-blue-500 focus-within:hover:border-blue-500 sm:w-[430px]">
+                <CbSelect
+                  compact
+                  className="h-full w-[170px] shrink-0 border-r border-slate-200 [&_button]:!h-full [&_button]:!rounded-l-xl [&_button]:!rounded-r-none [&_button]:!border-0 [&_button]:font-medium"
+                  value={searchField}
+                  onChange={(v) => {
+                    setSearchField(v || "uid");
+                    setPage(0);
+                  }}
+                  options={TK_SEARCH_FIELDS}
                 />
                 <input
-                  type="search"
+                  value={searchDraft}
+                  onChange={(e) => {
+                    setSearchDraft(e.target.value);
+                    if (!e.target.value.trim() && search) {
+                      setSearch("");
+                      setPage(0);
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      setSearch(searchDraft.trim());
+                      setPage(0);
+                    }
+                  }}
+                  placeholder={`Search ${TK_SEARCH_FIELDS.find((o) => o.value === searchField)?.label}`}
                   aria-label="Search"
-                  placeholder="Search…"
-                  value={search}
-                  onChange={resetToFirstPage((e) => setSearch(e.target.value))}
-                  className="bg-transparent outline-none text-sm w-full placeholder:text-ink-600/40"
+                  style={{ outline: "none", boxShadow: "none", border: 0 }}
+                  className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm placeholder:text-slate-400"
                 />
+                <button
+                  type="button"
+                  title="Search"
+                  aria-label="Search"
+                  onClick={() => {
+                    setSearch(searchDraft.trim());
+                    setPage(0);
+                  }}
+                  className="flex h-full w-10 shrink-0 items-center justify-center border-l border-slate-200 text-slate-400 hover:text-signal-blue"
+                >
+                  <Search size={15} />
+                </button>
               </div>
+              {(search || searchDraft) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch("");
+                    setSearchDraft("");
+                    setPage(0);
+                  }}
+                  className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-red-50 px-4 text-sm font-semibold text-red-600 hover:bg-red-100"
+                >
+                  <Icons.X size={14} /> Clear
+                </button>
+              )}
+              </>
+            ) : (
+            <div className="cbx-searchbox">
+              <Search
+                size={15}
+                className="text-ink-600/40"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                aria-label="Search"
+                placeholder="Search…"
+                value={search}
+                onChange={resetToFirstPage((e) => setSearch(e.target.value))}
+                className="bg-transparent outline-none text-sm w-full placeholder:text-ink-600/40"
+              />
+            </div>
             )}
 
             {!isLinkedTk && (
-              <div className="relative" ref={filterRef}>
-                <button
-                  type="button"
-                  aria-haspopup="menu"
-                  aria-expanded={showFilterMenu}
-                  onClick={() => setShowFilterMenu((v) => !v)}
-                  disabled={!statusColumn}
-                  className={`cbx-chip${statusFilter ? " is-active" : ""}`}
+            <div className="relative" ref={filterRef}>
+              <button
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={showFilterMenu}
+                onClick={() => setShowFilterMenu((v) => !v)}
+                disabled={!statusColumn}
+                className={`cbx-chip${statusFilter ? " is-active" : ""}`}
+              >
+                <Filter size={16} />
+                {statusFilter || t("Filter")}
+                <Icons.ChevronDown size={15} />
+              </button>
+              {showFilterMenu && statusColumn && (
+                <div
+                  role="menu"
+                  className="absolute left-0 mt-1 w-44 bg-white border border-mist-200 rounded-md shadow-lg py-1 z-20"
                 >
-                  <Filter size={16} />
-                  {statusFilter || t("Filter")}
-                  <Icons.ChevronDown size={15} />
-                </button>
-                {showFilterMenu && statusColumn && (
-                  <div
-                    role="menu"
-                    className="absolute left-0 mt-1 w-44 bg-white border border-mist-200 rounded-md shadow-lg py-1 z-20"
+                  <button
+                    onClick={resetToFirstPage(() => {
+                      setStatusFilter("");
+                      setShowFilterMenu(false);
+                    })}
+                    className="w-full text-left px-3 py-1.5 text-sm hover:bg-mist-50 text-ink-600/60"
                   >
+                    All
+                  </button>
+                  {statusOptions.map((opt) => (
                     <button
+                      key={opt}
                       onClick={resetToFirstPage(() => {
-                        setStatusFilter("");
+                        setStatusFilter(opt);
                         setShowFilterMenu(false);
                       })}
-                      className="w-full text-left px-3 py-1.5 text-sm hover:bg-mist-50 text-ink-600/60"
+                      className="w-full text-left px-3 py-1.5 text-sm hover:bg-mist-50 text-ink-800"
                     >
-                      All
+                      {opt}
                     </button>
-                    {statusOptions.map((opt) => (
-                      <button
-                        key={opt}
-                        onClick={resetToFirstPage(() => {
-                          setStatusFilter(opt);
-                          setShowFilterMenu(false);
-                        })}
-                        className="w-full text-left px-3 py-1.5 text-sm hover:bg-mist-50 text-ink-800"
-                      >
-                        {opt}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
+                  ))}
+                </div>
+              )}
+            </div>
             )}
 
             {dateCol && (
@@ -25529,12 +25367,8 @@ function ListPage({
                   clearLabel="All Warehouses"
                   label="Warehouse"
                   options={(cbWhRows || [])
-                    .filter(
-                      (w) => w.type === "cambodia" && w.status !== "Inactive",
-                    )
-                    .sort((a, b) =>
-                      String(a.code).localeCompare(String(b.code)),
-                    )
+                    .filter((w) => w.type === "cambodia" && w.status !== "Inactive")
+                    .sort((a, b) => String(a.code).localeCompare(String(b.code)))
                     .map((w) => ({
                       value: w.code,
                       label: w.name ? `${w.name} (${w.code})` : w.code,
@@ -28252,14 +28086,8 @@ function FinancialDashboard({ showChina, onRefresh, refreshing }) {
   // created_by = "ABA PayWay"; they are not cash collected by staff.
   const isOnlineTopUp = (r) => String(r.created_by || "") === "ABA PayWay";
   const onlineTopUp = wallet
-    .filter(
-      (r) =>
-        String(r.type || "").toLowerCase() === "top_up" && isOnlineTopUp(r),
-    )
-    .reduce(
-      (s, r) => s + Math.abs(finNum(r.amount, r.amount_usd, r.value) ?? 0),
-      0,
-    );
+    .filter((r) => String(r.type || "").toLowerCase() === "top_up" && isOnlineTopUp(r))
+    .reduce((s, r) => s + Math.abs(finNum(r.amount, r.amount_usd, r.value) ?? 0), 0);
   const adminTopUp = walletSum(["top_up"]) - onlineTopUp;
   const topUpReversed = walletSum(["top_up_reversal"]);
   const topUpGrand = adminTopUp + onlineTopUp - topUpReversed;
@@ -29740,12 +29568,7 @@ function ShipmentLookup() {
           <div className="rounded-xl border border-mist-200 overflow-hidden">
             <div className="grid grid-cols-[1.1fr_1.1fr_1.5fr_.9fr_1fr_.5fr_.6fr_1fr] gap-4 bg-mist-50 px-5 py-4">
               {Array.from({ length: 8 }).map((_, c) => (
-                <Skeleton
-                  key={c}
-                  className="h-3"
-                  style={{ width: skWidth(c, 1) }}
-                  delay={c * 40}
-                />
+                <Skeleton key={c} className="h-3" style={{ width: skWidth(c, 1) }} delay={c * 40} />
               ))}
             </div>
             {Array.from({ length: 4 }).map((_, r) => (
@@ -29761,11 +29584,7 @@ function ShipmentLookup() {
                       delay={r * 70 + c * 25}
                     />
                     {(c === 0 || c === 1) && (
-                      <Skeleton
-                        className="h-3"
-                        style={{ width: "45%" }}
-                        delay={r * 70 + c * 25 + 60}
-                      />
+                      <Skeleton className="h-3" style={{ width: "45%" }} delay={r * 70 + c * 25 + 60} />
                     )}
                   </div>
                 ))}
@@ -29815,12 +29634,7 @@ function ShipmentLookup() {
                     type="button"
                     onClick={async () => {
                       const ok = await cnCopyText(String(headerCode));
-                      if (ok)
-                        emitCBToast(
-                          "success",
-                          "Copied",
-                          `Customer ID ${headerCode}`,
-                        );
+                      if (ok) emitCBToast("success", "Copied", `Customer ID ${headerCode}`);
                       else
                         emitCBToast(
                           "error",
@@ -43522,7 +43336,7 @@ const CustomerApp = (() => {
         ctx.clearRect(0, 0, W, H);
         for (const f of flakes) {
           f.y += f.v * dt;
-          const x = f.x + Math.sin((t / 1000) * f.sp + f.ph) * f.sw;
+          const x = f.x + Math.sin(t / 1000 * f.sp + f.ph) * f.sw;
           if (f.y > H + 12) Object.assign(f, mk(false));
           ctx.globalAlpha = f.a * 0.38;
           ctx.fillStyle = "#8fb0e8";
@@ -46124,10 +45938,8 @@ const CustomerApp = (() => {
   // with ABA (Check transaction) and credits the wallet exactly once.
   // Needs: supabase/functions/payment-gateway deployed + ABA_* secrets set.
   // Payment-method logos (112px, shown at 48px). Embedded so the page needs no extra files.
-  const PAY_LOGO_ABA =
-    "data:image/png;base64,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";
-  const PAY_LOGO_KHQR =
-    "data:image/png;base64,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";
+  const PAY_LOGO_ABA = "data:image/png;base64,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";
+  const PAY_LOGO_KHQR = "data:image/png;base64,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";
 
   function WalletOnlineTopUpPage() {
     const { wallet, walletReady, refreshMoney, tr } = useApp();
@@ -46397,13 +46209,8 @@ const CustomerApp = (() => {
         // ABA Pay on a phone: jump straight into ABA Mobile right after "Pay".
         // If the app does not take over the screen within ~2s (not installed /
         // blocked), show the KHQR so the customer can still pay with any bank app.
-        const ua =
-          typeof navigator !== "undefined" ? navigator.userAgent || "" : "";
-        if (
-          r.method === "aba_pay" &&
-          r.deeplink &&
-          /Android|iPhone|iPad|iPod/i.test(ua)
-        ) {
+        const ua = typeof navigator !== "undefined" ? navigator.userAgent || "" : "";
+        if (r.method === "aba_pay" && r.deeplink && /Android|iPhone|iPad|iPod/i.test(ua)) {
           let left = false;
           const mark = () => {
             left = true;
@@ -46429,10 +46236,7 @@ const CustomerApp = (() => {
     };
 
     const secsLeft = row?.expires_at
-      ? Math.max(
-          0,
-          Math.floor((new Date(row.expires_at).getTime() - now) / 1000),
-        )
+      ? Math.max(0, Math.floor((new Date(row.expires_at).getTime() - now) / 1000))
       : null;
     const mmss =
       secsLeft == null
@@ -46518,8 +46322,7 @@ const CustomerApp = (() => {
           back
           onBack={() => {
             // Leaving an unpaid QR: ask first, like the banking apps do.
-            if (step === "pay" && row?.overall_status === "pending")
-              setCancelAsk(true);
+            if (step === "pay" && row?.overall_status === "pending") setCancelAsk(true);
             else nav(-1);
           }}
         />
@@ -46536,9 +46339,7 @@ const CustomerApp = (() => {
                 <div className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-amber-50 text-amber-500">
                   <WarnIcon size={30} />
                 </div>
-                <h3 className="mt-3 text-[15px] font-bold">
-                  {tr("Payment", "ការបង់ប្រាក់")}
-                </h3>
+                <h3 className="mt-3 text-[15px] font-bold">{tr("Payment", "ការបង់ប្រាក់")}</h3>
                 <p className="mt-1 text-sm text-slate-600">
                   {tr(
                     "Are you sure you want to cancel this payment?",
@@ -46568,9 +46369,7 @@ const CustomerApp = (() => {
                     }}
                     className="rounded-xl bg-red-600 py-3 text-sm font-bold text-white disabled:opacity-60"
                   >
-                    {cancelBusy
-                      ? tr("Cancelling…", "កំពុងបោះបង់…")
-                      : tr("OK", "យល់ព្រម")}
+                    {cancelBusy ? tr("Cancelling…", "កំពុងបោះបង់…") : tr("OK", "យល់ព្រម")}
                   </button>
                 </div>
               </div>
@@ -46580,15 +46379,9 @@ const CustomerApp = (() => {
         <div className="px-4 pt-4 pb-10 space-y-4">
           {resuming && (
             <Card className="p-6 text-center">
-              <SpinIcon
-                size={26}
-                className="mx-auto animate-spin text-blue-600"
-              />
+              <SpinIcon size={26} className="mx-auto animate-spin text-blue-600" />
               <p className="mt-2 text-sm text-slate-500">
-                {tr(
-                  "Checking your payment…",
-                  "កំពុងពិនិត្យការបង់ប្រាក់របស់អ្នក…",
-                )}
+                {tr("Checking your payment…", "កំពុងពិនិត្យការបង់ប្រាក់របស់អ្នក…")}
               </p>
             </Card>
           )}
@@ -46718,12 +46511,8 @@ const CustomerApp = (() => {
                     className="h-12 w-12 shrink-0 rounded-xl object-cover"
                   />
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[15px] font-bold">
-                      {m.title}
-                    </span>
-                    <span className="block text-xs text-slate-500">
-                      {m.desc}
-                    </span>
+                    <span className="block text-[15px] font-bold">{m.title}</span>
+                    <span className="block text-xs text-slate-500">{m.desc}</span>
                   </span>
                   <span
                     className={`h-5 w-5 shrink-0 rounded-full border-2 ${
@@ -46789,28 +46578,17 @@ const CustomerApp = (() => {
                   <div className="mt-4 divide-y divide-slate-100 rounded-2xl bg-slate-50 text-left text-sm">
                     {[
                       [tr("Amount", "ចំនួន"), money(row.amount)],
-                      [
-                        tr("Method", "វិធីបង់"),
-                        row.method === "khqr" ? "KHQR" : "ABA Pay",
-                      ],
+                      [tr("Method", "វិធីបង់"), row.method === "khqr" ? "KHQR" : "ABA Pay"],
                       [tr("Reference", "លេខយោង"), row.merchant_ref],
                       [
                         tr("Date", "កាលបរិច្ឆេទ"),
                         fmtDate(row.wallet_credited_at || row.created_at),
                       ],
-                      [
-                        tr("New balance", "សមតុល្យថ្មី"),
-                        moneyS(wallet.balance),
-                      ],
+                      [tr("New balance", "សមតុល្យថ្មី"), moneyS(wallet.balance)],
                     ].map(([k, v]) => (
-                      <div
-                        key={k}
-                        className="flex justify-between gap-3 px-4 py-2.5"
-                      >
+                      <div key={k} className="flex justify-between gap-3 px-4 py-2.5">
                         <span className="text-slate-500">{k}</span>
-                        <span className="break-all text-right font-semibold">
-                          {v}
-                        </span>
+                        <span className="break-all text-right font-semibold">{v}</span>
                       </div>
                     ))}
                   </div>
@@ -46886,12 +46664,10 @@ const CustomerApp = (() => {
                   tone="warn"
                   Icon={WarnIcon}
                   title={tr("Payment needs review", "ការបង់ប្រាក់ត្រូវពិនិត្យ")}
-                  text={
-                    tr(
-                      "We received your payment but could not add it to your wallet automatically. Our team will review it. Please do not pay again. Reference: ",
-                      "យើងបានទទួលការបង់ប្រាក់របស់អ្នក ប៉ុន្តែមិនអាចបញ្ចូលទៅកាបូបដោយស្វ័យប្រវត្តិបានទេ។ ក្រុមការងាររបស់យើងនឹងពិនិត្យ។ សូមកុំបង់ម្តងទៀត។ លេខយោង៖ ",
-                    ) + row.merchant_ref
-                  }
+                  text={tr(
+                    "We received your payment but could not add it to your wallet automatically. Our team will review it. Please do not pay again. Reference: ",
+                    "យើងបានទទួលការបង់ប្រាក់របស់អ្នក ប៉ុន្តែមិនអាចបញ្ចូលទៅកាបូបដោយស្វ័យប្រវត្តិបានទេ។ ក្រុមការងាររបស់យើងនឹងពិនិត្យ។ សូមកុំបង់ម្តងទៀត។ លេខយោង៖ ",
+                  ) + row.merchant_ref}
                 >
                   <button
                     type="button"
@@ -46920,10 +46696,7 @@ const CustomerApp = (() => {
                   <Card className="p-5 text-center">
                     <p className="text-[13px] font-medium text-slate-500">
                       {row.method === "khqr"
-                        ? tr(
-                            "Scan to pay with KHQR",
-                            "ស្កេនដើម្បីបង់ជាមួយ KHQR",
-                          )
+                        ? tr("Scan to pay with KHQR", "ស្កេនដើម្បីបង់ជាមួយ KHQR")
                         : tr("Pay with ABA", "បង់ជាមួយ ABA")}
                     </p>
                     <p className="mt-1 text-[30px] font-extrabold leading-none">
@@ -46940,11 +46713,7 @@ const CustomerApp = (() => {
                           onClick={() => {
                             // If ABA Mobile did not take over the screen, fall back to the QR.
                             setTimeout(() => {
-                              if (
-                                typeof document !== "undefined" &&
-                                !document.hidden
-                              )
-                                setShowQr(true);
+                              if (typeof document !== "undefined" && !document.hidden) setShowQr(true);
                             }, 2500);
                           }}
                           className="mt-4 block w-full rounded-2xl bg-blue-600 py-3.5 text-[15px] font-bold text-white active:bg-blue-700"
@@ -46971,10 +46740,7 @@ const CustomerApp = (() => {
                           >
                             {showQr
                               ? tr("Hide QR", "លាក់ QR")
-                              : tr(
-                                  "Show QR (other bank app)",
-                                  "បង្ហាញ QR (កម្មវិធីធនាគារផ្សេង)",
-                                )}
+                              : tr("Show QR (other bank app)", "បង្ហាញ QR (កម្មវិធីធនាគារផ្សេង)")}
                           </button>
                         )}
                         {storeLink && (
@@ -46990,29 +46756,21 @@ const CustomerApp = (() => {
                       </>
                     )}
 
-                    {!(
-                      row.method === "aba_pay" &&
-                      row.deeplink &&
-                      isMobile &&
-                      !showQr
-                    ) && (
-                      <div className="mx-auto mt-4 grid w-full max-w-[260px] place-items-center rounded-2xl border border-slate-100 bg-white p-2">
-                        {qrImg ? (
-                          <img
-                            src={qrImg}
-                            alt="KHQR"
-                            className="h-auto w-full"
-                            draggable={false}
-                          />
-                        ) : (
-                          <div className="grid h-[240px] place-items-center">
-                            <SpinIcon
-                              size={26}
-                              className="animate-spin text-slate-300"
-                            />
-                          </div>
-                        )}
-                      </div>
+                    {!(row.method === "aba_pay" && row.deeplink && isMobile && !showQr) && (
+                    <div className="mx-auto mt-4 grid w-full max-w-[260px] place-items-center rounded-2xl border border-slate-100 bg-white p-2">
+                      {qrImg ? (
+                        <img
+                          src={qrImg}
+                          alt="KHQR"
+                          className="h-auto w-full"
+                          draggable={false}
+                        />
+                      ) : (
+                        <div className="grid h-[240px] place-items-center">
+                          <SpinIcon size={26} className="animate-spin text-slate-300" />
+                        </div>
+                      )}
+                    </div>
                     )}
 
                     {row.method === "khqr" && isMobile && (
@@ -47028,10 +46786,7 @@ const CustomerApp = (() => {
                       <ClockIcon size={16} className="text-slate-400" />
                       <span className="font-semibold tabular-nums">
                         {secsLeft === 0
-                          ? tr(
-                              "Checking final status…",
-                              "កំពុងពិនិត្យស្ថានភាពចុងក្រោយ…",
-                            )
+                          ? tr("Checking final status…", "កំពុងពិនិត្យស្ថានភាពចុងក្រោយ…")
                           : tr(`Expires in ${mmss}`, `ផុតកំណត់ក្នុង ${mmss}`)}
                       </span>
                     </div>
@@ -47047,6 +46802,7 @@ const CustomerApp = (() => {
                       "កំពុងរង់ចាំការបង់ប្រាក់។ អ្នកអាចចាកចេញពីទំព័រនេះ កាបូបនឹងធ្វើបច្ចុប្បន្នភាពដោយស្វ័យប្រវត្តិ នៅពេលបានបញ្ជាក់។",
                     )}
                   </p>
+
                 </>
               )}
             </>
@@ -48570,8 +48326,7 @@ const CustomerApp = (() => {
           continue;
         }
         kids[i].style.opacity = String(Math.max(0.18, 1 - a * 0.34));
-        kids[i].style.transform =
-          `perspective(260px) rotateX(${-d * 24}deg) scale(${1 - Math.min(a, 3) * 0.045})`;
+        kids[i].style.transform = `perspective(260px) rotateX(${-d * 24}deg) scale(${1 - Math.min(a, 3) * 0.045})`;
         kids[i].style.fontWeight = a < 0.5 ? "600" : "400";
       }
     };
@@ -48584,13 +48339,10 @@ const CustomerApp = (() => {
       paint();
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [index, items.length]);
-    useEffect(
-      () => () => {
-        cancelAnimationFrame(raf.current);
-        clearTimeout(timer.current);
-      },
-      [],
-    );
+    useEffect(() => () => {
+      cancelAnimationFrame(raf.current);
+      clearTimeout(timer.current);
+    }, []);
     const onScroll = () => {
       cancelAnimationFrame(raf.current);
       raf.current = requestAnimationFrame(paint);
@@ -48686,8 +48438,7 @@ const CustomerApp = (() => {
       const today = [maxY, now.getMonth() + 1, now.getDate()];
       if (
         yr > today[0] ||
-        (yr === today[0] &&
-          (mon > today[1] || (mon === today[1] && day > today[2])))
+        (yr === today[0] && (mon > today[1] || (mon === today[1] && day > today[2])))
       ) {
         [yr, mon, day] = today;
       }
@@ -49521,9 +49272,7 @@ const CustomerApp = (() => {
       ],
       [
         tr("Date of Birth", "ថ្ងៃខែឆ្នាំកំណើត"),
-        me.date_of_birth
-          ? me.date_of_birth.split("-").reverse().join("/")
-          : "—",
+        me.date_of_birth ? me.date_of_birth.split("-").reverse().join("/") : "—",
       ],
       [
         tr("Default Address", "អាសយដ្ឋានលំនាំដើម"),
@@ -49743,7 +49492,9 @@ const CustomerApp = (() => {
                   <span className="jz-pf-stat-ic is-green">
                     <Wallet size={18} strokeWidth={2.4} />
                   </span>
-                  <span className="jz-pf-stat-k">{tr("Wallet", "កាបូប")}</span>
+                  <span className="jz-pf-stat-k">
+                    {tr("Wallet", "កាបូប")}
+                  </span>
                   <b
                     className={`jz-pf-stat-v ${wallet?.balance < 0 ? "is-neg" : ""}`}
                   >
@@ -49761,7 +49512,9 @@ const CustomerApp = (() => {
                   <span className="jz-pf-stat-ic is-amber">
                     <Gift size={18} strokeWidth={2.4} />
                   </span>
-                  <span className="jz-pf-stat-k">{tr("Points", "ពិន្ទុ")}</span>
+                  <span className="jz-pf-stat-k">
+                    {tr("Points", "ពិន្ទុ")}
+                  </span>
                   <b className="jz-pf-stat-v">{fmtPts(loyalty.data.balance)}</b>
                 </button>
               )}
@@ -49769,9 +49522,7 @@ const CustomerApp = (() => {
           )}
           {editOpen && <EditProfileSheet onClose={() => setEditOpen(false)} />}
           {qrOpen && <MyQrSheet onClose={() => setQrOpen(false)} />}
-          <p className="jz-pf-sec">
-            {tr("Personal Info", "ព័ត៌មានផ្ទាល់ខ្លួន")}
-          </p>
+          <p className="jz-pf-sec">{tr("Personal Info", "ព័ត៌មានផ្ទាល់ខ្លួន")}</p>
           <Card className="jz-pf-info divide-y divide-slate-100">
             {info.map(([k, v], i) => {
               const II = [
@@ -51902,7 +51653,9 @@ const CustomerApp = (() => {
                     {Ic ? <Ic size={16} strokeWidth={2.4} /> : null}
                   </span>
                   <span className="flex-1 text-left">{text}</span>
-                  {id === value && <Icons.Check size={17} strokeWidth={3} />}
+                  {id === value && (
+                    <Icons.Check size={17} strokeWidth={3} />
+                  )}
                 </button>
               ))}
             </div>
@@ -52695,7 +52448,9 @@ const CustomerApp = (() => {
           title={tr("Shop", "ហាង")}
           right={<ShopCCartLink count={cartN} />}
         />
-        <div className={`px-4 pt-4 space-y-3 ${animIn ? "cb-shop-fade" : ""}`}>
+        <div
+          className={`px-4 pt-4 space-y-3 ${animIn ? "cb-shop-fade" : ""}`}
+        >
           <div className="flex gap-2">
             <div className="flex-1 relative">
               <Icons.Search
@@ -52842,9 +52597,7 @@ const CustomerApp = (() => {
                   shopCache.ui.y = window.scrollY || 0;
                 }}
                 className={`block ${animIn ? "cb-shop-up" : ""}`}
-                style={
-                  animIn ? { "--d": `${Math.min(i, 8) * 45}ms` } : undefined
-                }
+                style={animIn ? { "--d": `${Math.min(i, 8) * 45}ms` } : undefined}
               >
                 <Card className="jz-sp-card cb-shop-card overflow-hidden h-full flex flex-col">
                   <div className="relative">
@@ -65375,10 +65128,7 @@ function CnHistoryModal({ history, onClose, timeline = null, status = null }) {
             .filter((h) => {
               // Staff action + the automatic "Synced from TK" row for the same
               // stage (within 2 min) are one step: keep the staff one.
-              if (
-                h.event !== "status" ||
-                !/^Synced from TK/i.test(h.note || "")
-              )
+              if (h.event !== "status" || !/^Synced from TK/i.test(h.note || ""))
                 return true;
               const label = cnStageLabel(h.status);
               const t = new Date(h.created_at).getTime();
@@ -65392,25 +65142,25 @@ function CnHistoryModal({ history, onClose, timeline = null, status = null }) {
               );
             })
             .map((h) => (
-              <div key={h.id} className="py-3 text-sm">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-[15px] font-semibold text-slate-900">
-                    {h.event === "payment"
-                      ? "Payment"
-                      : h.event === "edit"
-                        ? "Edited"
-                        : (h.status && cnStageLabel(h.status)) || "Note"}
-                  </span>
-                  <span className="text-xs text-slate-500">
-                    {formatDbTimestamp(h.created_at)}
-                  </span>
-                </div>
-                {h.note && <p className="mt-0.5 text-slate-700">{h.note}</p>}
-                <p className="mt-0.5 text-xs text-slate-500">
-                  {emailOf(h.created_by)}
-                </p>
+            <div key={h.id} className="py-3 text-sm">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[15px] font-semibold text-slate-900">
+                  {h.event === "payment"
+                    ? "Payment"
+                    : h.event === "edit"
+                      ? "Edited"
+                      : (h.status && cnStageLabel(h.status)) || "Note"}
+                </span>
+                <span className="text-xs text-slate-500">
+                  {formatDbTimestamp(h.created_at)}
+                </span>
               </div>
-            ))}
+              {h.note && <p className="mt-0.5 text-slate-700">{h.note}</p>}
+              <p className="mt-0.5 text-xs text-slate-500">
+                {emailOf(h.created_by)}
+              </p>
+            </div>
+          ))}
         </div>
       )}
     </TrackingDrawerShell>
@@ -66419,7 +66169,8 @@ function CnOrdersPage() {
   const serverMode = !!supabase && activeTab === "orders" && !q && !status;
   // Search (Enter / icon) on the Orders tab reads the matching orders straight
   // from the database instead of loading every order first.
-  const liveOn = !!supabase && activeTab === "orders" && !!q.trim() && !status;
+  const liveOn =
+    !!supabase && activeTab === "orders" && !!q.trim() && !status;
   const [liveRows, setLiveRows] = useState(null);
   const [liveLoading, setLiveLoading] = useState(false);
   const [liveError, setLiveError] = useState("");
@@ -66687,9 +66438,7 @@ function CnOrdersPage() {
         if (qField === "uid") {
           if (!digits) none = true;
           else
-            qb = qb.or(
-              `customer.ilike."${digits} · %",customer.eq."${digits}"`,
-            );
+            qb = qb.or(`customer.ilike."${digits} · %",customer.eq."${digits}"`);
         } else if (qField === "order") {
           if (!safe) none = true;
           else qb = qb.ilike("order_id", `%${safe}%`);
@@ -66850,23 +66599,18 @@ function CnOrdersPage() {
         ].includes(cnNormalizeStatus(r.status)),
     },
   ];
-  const quickCounts =
-    serverMode || liveOn
-      ? Object.fromEntries(
-          quickDefs.map((d) => [
-            d.key,
-            serverCounts ? serverCounts[d.key] : "—",
-          ]),
-        )
-      : Object.fromEntries(
-          quickDefs.map((d) => [d.key, rows.filter(d.test).length]),
-        );
-  const totalOrdersCount =
-    serverMode || liveOn
-      ? serverCounts
-        ? serverCounts.total
-        : "—"
-      : rows.length;
+  const quickCounts = serverMode || liveOn
+    ? Object.fromEntries(
+        quickDefs.map((d) => [d.key, serverCounts ? serverCounts[d.key] : "—"]),
+      )
+    : Object.fromEntries(
+        quickDefs.map((d) => [d.key, rows.filter(d.test).length]),
+      );
+  const totalOrdersCount = serverMode || liveOn
+    ? serverCounts
+      ? serverCounts.total
+      : "—"
+    : rows.length;
   const quickTest = quickDefs.find((d) => d.key === quick)?.test;
   const orderStats = [
     ["Total Orders", totalOrdersCount, "text-ink-900", ""],
@@ -66915,17 +66659,12 @@ function CnOrdersPage() {
   const matchOrderQ = (r) => {
     const t = q.trim().toLowerCase();
     if (!t) return true;
-    if (qField === "order")
-      return String(r.order_id || "")
-        .toLowerCase()
-        .includes(t);
+    if (qField === "order") return String(r.order_id || "").toLowerCase().includes(t);
     if (qField === "tk")
       return (tkNumbersByOrder.get(r.id) || []).some((x) =>
         String(x).toLowerCase().includes(t),
       );
-    const id = String(r.customer || "")
-      .split(" · ")[0]
-      .trim();
+    const id = String(r.customer || "").split(" · ")[0].trim();
     return !!id && id.replace(/\D/g, "") === t.replace(/\D/g, "");
   };
   const filtered = rows.filter(
@@ -67085,14 +66824,10 @@ function CnOrdersPage() {
     const tkMatch =
       !qt ||
       (qField === "tk"
-        ? String(p.tk || "")
-            .toLowerCase()
-            .includes(qt)
+        ? String(p.tk || "").toLowerCase().includes(qt)
         : qField === "order"
           ? [p.order_no, p.order_id, order?.order_id].some((x) =>
-              String(x || "")
-                .toLowerCase()
-                .includes(qt),
+              String(x || "").toLowerCase().includes(qt),
             )
           : (() => {
               const id = String(order?.customer || p.customer || "")
@@ -67158,9 +66893,7 @@ function CnOrdersPage() {
         if (byId.size) {
           setRows((prev) => prev.map((r) => byId.get(r.id) || r));
           setPageRows((prev) => prev.map((r) => byId.get(r.id) || r));
-          setLiveRows((prev) =>
-            prev ? prev.map((r) => byId.get(r.id) || r) : prev,
-          );
+          setLiveRows((prev) => (prev ? prev.map((r) => byId.get(r.id) || r) : prev));
         }
       },
       () => {
@@ -68190,11 +67923,11 @@ function CnOrdersPage() {
                   : liveOn
                     ? null
                     : loadError && !filtered.length
-                      ? {
-                          title: "Couldn't load CN purchase orders.",
-                          hint: loadError,
-                        }
-                      : null
+                  ? {
+                      title: "Couldn't load CN purchase orders.",
+                      hint: loadError,
+                    }
+                  : null
             }
             onRetry={refreshAll}
             emptyTitle="No CN purchase orders found."
@@ -78827,7 +78560,9 @@ const CD_PAGE = 10;
 const cdDate = (v) => {
   if (!v) return "—";
   const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? "—" : fmtIsoDay(d);
+  return Number.isNaN(d.getTime())
+    ? "—"
+    : fmtIsoDay(d);
 };
 // Time of day (local), e.g. "05:53 PM"
 const cdTime = (v) => {
@@ -83968,15 +83703,7 @@ const PG_OVERALL_STATUS = {
   cancelled: ["Cancelled", "bg-slate-100 text-slate-600"],
 };
 
-function PgSelect({
-  icon,
-  value,
-  onChange,
-  options,
-  placeholder,
-  clearLabel,
-  width = "w-[170px]",
-}) {
+function PgSelect({ icon, value, onChange, options, placeholder, clearLabel, width = "w-[170px]" }) {
   return (
     <CbSelect
       compact
@@ -83993,10 +83720,7 @@ function PgSelect({
 }
 
 function PgBadge({ map, value }) {
-  const [label, tone] = map[value] || [
-    value || "—",
-    "bg-slate-100 text-slate-600",
-  ];
+  const [label, tone] = map[value] || [value || "—", "bg-slate-100 text-slate-600"];
   return (
     <span
       className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${tone}`}
@@ -84006,8 +83730,7 @@ function PgBadge({ map, value }) {
   );
 }
 
-const pgMethodLabel = (m) =>
-  m === "khqr" ? "KHQR" : m === "aba_pay" ? "ABA Pay" : m || "—";
+const pgMethodLabel = (m) => (m === "khqr" ? "KHQR" : m === "aba_pay" ? "ABA Pay" : m || "—");
 
 // Calls the payment-gateway Edge Function with the staff JWT.
 async function pgCall(route, body = {}) {
@@ -84041,17 +83764,14 @@ const pgErrText = (e) => {
   if (c === "environment_mismatch")
     return "This payment belongs to a different environment than the gateway is set to.";
   if (c === "not_found") return "Payment not found.";
-  if (/Permission denied/i.test(c))
-    return "You do not have permission to view this.";
+  if (/Permission denied/i.test(c)) return "You do not have permission to view this.";
   return c || "Something went wrong.";
 };
 
 // DateRangeFilter value -> ISO timestamps (local midnight start, end exclusive)
 function pgIsoRange(range) {
   const { from, to } = resolveDateRange(range);
-  const f = from
-    ? new Date(`${from}T00:00:00`)
-    : new Date("2020-01-01T00:00:00");
+  const f = from ? new Date(`${from}T00:00:00`) : new Date("2020-01-01T00:00:00");
   const t = to ? new Date(`${to}T00:00:00`) : new Date();
   t.setDate(t.getDate() + 1);
   return { from: f.toISOString(), to: t.toISOString() };
@@ -84074,11 +83794,7 @@ function PaymentGatewayPage() {
         : "overview",
   );
   const [env, setEnv] = useState("sandbox");
-  const [dateRange, setDateRange] = useState({
-    preset: "today",
-    from: "",
-    to: "",
-  });
+  const [dateRange, setDateRange] = useState({ preset: "today", from: "", to: "" });
   const [reload, setReload] = useState(0);
 
   // overview
@@ -84205,20 +83921,7 @@ function PaymentGatewayPage() {
     return () => {
       alive = false;
     };
-  }, [
-    tab,
-    range,
-    env,
-    statusF,
-    methodF,
-    bankF,
-    search,
-    searchField,
-    page,
-    pageSize,
-    reload,
-    canTx,
-  ]);
+  }, [tab, range, env, statusF, methodF, bankF, search, searchField, page, pageSize, reload, canTx]);
 
   useEffect(() => {
     if (tab !== "transactions" || !canTx) return;
@@ -84271,53 +83974,21 @@ function PaymentGatewayPage() {
       }
       const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
       const head = [
-        "Transaction ID",
-        "Customer ID",
-        "Customer Name",
-        "Gateway",
-        "Method",
-        "Payer Bank",
-        "Payment Type",
-        "Bank Reference",
-        "Amount",
-        "Paid Amount",
-        "Currency",
-        "Payment Status",
-        "Wallet Status",
-        "Overall Status",
-        "Environment",
-        "Created",
-        "Paid",
+        "Transaction ID", "Customer ID", "Customer Name", "Gateway", "Method",
+        "Payer Bank", "Payment Type", "Bank Reference", "Amount", "Paid Amount", "Currency", "Payment Status",
+        "Wallet Status", "Overall Status", "Environment", "Created", "Paid",
       ];
       const lines = all.map((r) =>
         [
-          r.merchant_ref,
-          r.customer_code,
-          r.customer_name,
-          "ABA PayWay",
-          pgMethodLabel(r.method),
-          r.bank_name,
-          r.payment_type,
-          r.bank_ref,
-          r.amount,
-          r.paid_amount,
-          r.currency,
-          r.payment_status,
-          r.wallet_status,
-          r.overall_status,
-          r.environment,
-          r.created_at,
-          r.paid_at,
-        ]
-          .map(esc)
-          .join(","),
+          r.merchant_ref, r.customer_code, r.customer_name, "ABA PayWay",
+          pgMethodLabel(r.method), r.bank_name, r.payment_type, r.bank_ref, r.amount, r.paid_amount, r.currency,
+          r.payment_status, r.wallet_status, r.overall_status, r.environment,
+          r.created_at, r.paid_at,
+        ].map(esc).join(","),
       );
-      const blob = new Blob(
-        ["﻿" + [head.map(esc).join(","), ...lines].join("\n")],
-        {
-          type: "text/csv;charset=utf-8",
-        },
-      );
+      const blob = new Blob(["﻿" + [head.map(esc).join(","), ...lines].join("\n")], {
+        type: "text/csv;charset=utf-8",
+      });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
       a.download = `payment-gateway-${env}-${localDayKey(new Date())}.csv`;
@@ -84335,9 +84006,7 @@ function PaymentGatewayPage() {
     const Ic = Icons[icon] || Icons.Circle;
     return (
       <div className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div
-          className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-white ${tone}`}
-        >
+        <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-white ${tone}`}>
           <Ic size={20} />
         </div>
         <div className="min-w-0">
@@ -84384,14 +84053,9 @@ function PaymentGatewayPage() {
       label: "Created At",
       render: (r) => (
         <>
-          <div className="font-semibold text-slate-900">
-            {cdDate(r.created_at)}
-          </div>
+          <div className="font-semibold text-slate-900">{cdDate(r.created_at)}</div>
           <div className="text-[12px] text-slate-500">
-            {cdTime(r.created_at)}{" "}
-            <span className="font-semibold text-blue-600">
-              · {timeAgoLabel(r.created_at)}
-            </span>
+            {cdTime(r.created_at)} <span className="font-semibold text-blue-600">· {timeAgoLabel(r.created_at)}</span>
           </div>
         </>
       ),
@@ -84401,9 +84065,7 @@ function PaymentGatewayPage() {
       label: "Transaction ID",
       render: (r) => (
         <HoverCopy value={r.merchant_ref} label="Copy transaction ID">
-          <span className="font-mono text-[12.5px] font-semibold text-slate-800">
-            {r.merchant_ref}
-          </span>
+          <span className="font-mono text-[12.5px] font-semibold text-slate-800">{r.merchant_ref}</span>
         </HoverCopy>
       ),
     },
@@ -84412,11 +84074,7 @@ function PaymentGatewayPage() {
       label: "Bank Name",
       render: (r) =>
         r.bank_name ? (
-          <span
-            className={`rounded-md px-2 py-1 text-[11px] font-extrabold uppercase ${bankTone(r.bank_name)}`}
-          >
-            {r.bank_name}
-          </span>
+          <span className={`rounded-md px-2 py-1 text-[11px] font-extrabold uppercase ${bankTone(r.bank_name)}`}>{r.bank_name}</span>
         ) : (
           <span className="text-slate-400">—</span>
         ),
@@ -84427,38 +84085,18 @@ function PaymentGatewayPage() {
       render: (r) => (
         <>
           {r.customer_code ? (
-            <HoverCopy
-              value={fmtCustomerId(r.customer_code)}
-              label="Copy customer ID"
-            >
-              <span className="font-semibold text-blue-700">
-                {fmtCustomerId(r.customer_code)}
-              </span>
+            <HoverCopy value={fmtCustomerId(r.customer_code)} label="Copy customer ID">
+              <span className="font-semibold text-blue-700">{fmtCustomerId(r.customer_code)}</span>
             </HoverCopy>
           ) : (
             <div className="font-semibold text-blue-700">—</div>
           )}
-          <div className="max-w-[180px] truncate text-[12px] text-slate-500">
-            {r.customer_name || ""}
-          </div>
+          <div className="max-w-[180px] truncate text-[12px] text-slate-500">{r.customer_name || ""}</div>
         </>
       ),
     },
-    {
-      key: "method",
-      label: "Payment Option",
-      render: (r) => (
-        <span className="text-slate-800">{pgMethodLabel(r.method)}</span>
-      ),
-    },
-    {
-      key: "amount",
-      label: "Amount",
-      numeric: true,
-      render: (r) => (
-        <span className="font-bold text-slate-900">{money(r.amount)}</span>
-      ),
-    },
+    { key: "method", label: "Payment Option", render: (r) => <span className="text-slate-800">{pgMethodLabel(r.method)}</span> },
+    { key: "amount", label: "Amount", numeric: true, render: (r) => <span className="font-bold text-slate-900">{money(r.amount)}</span> },
     {
       key: "os",
       label: "Status",
@@ -84469,9 +84107,7 @@ function PaymentGatewayPage() {
             <PgBadge map={PG_OVERALL_STATUS} value={r.overall_status} />
             {rev > 0 && (
               <span className="rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-bold text-red-600">
-                {rev >= Number(r.amount)
-                  ? "Reversed"
-                  : `Reversed ${money(rev)}`}
+                {rev >= Number(r.amount) ? "Reversed" : `Reversed ${money(rev)}`}
               </span>
             )}
           </div>
@@ -84482,9 +84118,7 @@ function PaymentGatewayPage() {
       key: "act",
       label: "",
       render: (r) =>
-        canRecon &&
-        (r.overall_status === "pending" ||
-          r.overall_status === "needs_review") ? (
+        canRecon && (r.overall_status === "pending" || r.overall_status === "needs_review") ? (
           <button
             type="button"
             disabled={verifyingId === r.id}
@@ -84494,8 +84128,7 @@ function PaymentGatewayPage() {
             }}
             className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-emerald-500 bg-white px-3 text-xs font-bold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
           >
-            <Icons.Check size={14} />{" "}
-            {verifyingId === r.id ? "Checking…" : "Verify"}
+            <Icons.Check size={14} /> {verifyingId === r.id ? "Checking…" : "Verify"}
           </button>
         ) : null,
     },
@@ -84506,29 +84139,11 @@ function PaymentGatewayPage() {
   const maxBar = Math.max(1, ...daily.map((d) => Number(d.received) || 0));
   const chart = (
     <div className="relative">
-      <svg
-        viewBox="0 0 600 190"
-        className="h-48 w-full"
-        role="img"
-        aria-label="Payments received per day"
-      >
+      <svg viewBox="0 0 600 190" className="h-48 w-full" role="img" aria-label="Payments received per day">
         {[0, 0.5, 1].map((g) => (
           <g key={g}>
-            <line
-              x1="44"
-              x2="596"
-              y1={160 - g * 140}
-              y2={160 - g * 140}
-              stroke="#e2e8f0"
-              strokeWidth="1"
-            />
-            <text
-              x="40"
-              y={164 - g * 140}
-              textAnchor="end"
-              fontSize="10"
-              fill="#94a3b8"
-            >
+            <line x1="44" x2="596" y1={160 - g * 140} y2={160 - g * 140} stroke="#e2e8f0" strokeWidth="1" />
+            <text x="40" y={164 - g * 140} textAnchor="end" fontSize="10" fill="#94a3b8">
               {money(maxBar * g).replace(".00", "")}
             </text>
           </g>
@@ -84540,35 +84155,11 @@ function PaymentGatewayPage() {
           const h = ((Number(d.received) || 0) / maxBar) * 140;
           const x = 48 + i * slot + (slot - w) / 2;
           return (
-            <g
-              key={d.day}
-              onMouseEnter={() => setHoverBar(d)}
-              onMouseLeave={() => setHoverBar(null)}
-            >
-              <rect
-                x={48 + i * slot}
-                y="20"
-                width={slot}
-                height="140"
-                fill="transparent"
-              />
-              <rect
-                x={x}
-                y={160 - h}
-                width={w}
-                height={Math.max(h, 1)}
-                rx="4"
-                fill="#2563eb"
-                opacity={hoverBar && hoverBar.day !== d.day ? 0.45 : 1}
-              />
+            <g key={d.day} onMouseEnter={() => setHoverBar(d)} onMouseLeave={() => setHoverBar(null)}>
+              <rect x={48 + i * slot} y="20" width={slot} height="140" fill="transparent" />
+              <rect x={x} y={160 - h} width={w} height={Math.max(h, 1)} rx="4" fill="#2563eb" opacity={hoverBar && hoverBar.day !== d.day ? 0.45 : 1} />
               {(n <= 14 || i % Math.ceil(n / 12) === 0) && (
-                <text
-                  x={x + w / 2}
-                  y="178"
-                  textAnchor="middle"
-                  fontSize="10"
-                  fill="#94a3b8"
-                >
+                <text x={x + w / 2} y="178" textAnchor="middle" fontSize="10" fill="#94a3b8">
                   {String(d.day).slice(5)}
                 </text>
               )}
@@ -84579,18 +84170,12 @@ function PaymentGatewayPage() {
       {hoverBar && (
         <div className="pointer-events-none absolute right-2 top-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs shadow-lg">
           <div className="font-bold text-slate-800">{hoverBar.day}</div>
-          <div className="text-slate-600">
-            Received: <b>{money(hoverBar.received)}</b>
-          </div>
-          <div className="text-slate-600">
-            Requests: <b>{hoverBar.n}</b>
-          </div>
+          <div className="text-slate-600">Received: <b>{money(hoverBar.received)}</b></div>
+          <div className="text-slate-600">Requests: <b>{hoverBar.n}</b></div>
         </div>
       )}
       {!statsLoading && daily.length === 0 && (
-        <div className="absolute inset-0 grid place-items-center text-sm text-slate-400">
-          No payments in this period
-        </div>
+        <div className="absolute inset-0 grid place-items-center text-sm text-slate-400">No payments in this period</div>
       )}
     </div>
   );
@@ -84606,9 +84191,7 @@ function PaymentGatewayPage() {
     >
       {label}
       {count != null && (
-        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-600">
-          {count}
-        </span>
+        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-600">{count}</span>
       )}
       <span
         className={`absolute inset-x-2 -bottom-px h-0.5 rounded transition-colors ${
@@ -84628,10 +84211,7 @@ function PaymentGatewayPage() {
             icon="ListFilter"
             className="h-full w-[215px] shrink-0 border-r border-slate-200 [&_button]:!h-full [&_button]:!rounded-l-xl [&_button]:!rounded-r-none [&_button]:!border-0 [&_button]:font-semibold"
             value={searchField}
-            onChange={(v) => {
-              setSearchField(v || "transaction");
-              setPage(0);
-            }}
+            onChange={(v) => { setSearchField(v || "transaction"); setPage(0); }}
             options={[
               { value: "transaction", label: "Transaction ID" },
               { value: "customer_id", label: "Customer ID" },
@@ -84665,14 +84245,8 @@ function PaymentGatewayPage() {
             placeholder="Status"
             clearLabel="All statuses"
             value={statusF}
-            onChange={(v) => {
-              setStatusF(v);
-              setPage(0);
-            }}
-            options={Object.entries(PG_OVERALL_STATUS).map(([k, [l]]) => ({
-              value: k,
-              label: l,
-            }))}
+            onChange={(v) => { setStatusF(v); setPage(0); }}
+            options={Object.entries(PG_OVERALL_STATUS).map(([k, [l]]) => ({ value: k, label: l }))}
           />
           <PgSelect
             icon="QrCode"
@@ -84680,36 +84254,21 @@ function PaymentGatewayPage() {
             clearLabel="All options"
             width="w-[190px]"
             value={methodF}
-            onChange={(v) => {
-              setMethodF(v);
-              setPage(0);
-            }}
-            options={[
-              { value: "aba_pay", label: "ABA Pay" },
-              { value: "khqr", label: "KHQR" },
-            ]}
+            onChange={(v) => { setMethodF(v); setPage(0); }}
+            options={[{ value: "aba_pay", label: "ABA Pay" }, { value: "khqr", label: "KHQR" }]}
           />
           <PgSelect
             icon="Landmark"
             placeholder="Bank Name"
             clearLabel="All banks"
             value={bankF}
-            onChange={(v) => {
-              setBankF(v);
-              setPage(0);
-            }}
+            onChange={(v) => { setBankF(v); setPage(0); }}
             options={banks.map((b) => ({ value: b, label: b }))}
           />
           {(statusF || methodF || bankF || searchInput) && (
             <button
               type="button"
-              onClick={() => {
-                setStatusF("");
-                setMethodF("");
-                setBankF("");
-                setSearchInput("");
-                setPage(0);
-              }}
+              onClick={() => { setStatusF(""); setMethodF(""); setBankF(""); setSearchInput(""); setPage(0); }}
               className="flex h-10 items-center gap-1.5 rounded-xl bg-red-50 px-3 text-sm font-semibold text-red-600 hover:bg-red-100"
             >
               <Icons.X size={14} /> Clear
@@ -84722,37 +84281,17 @@ function PaymentGatewayPage() {
         icon="Database"
         className="w-[170px] shrink-0"
         value={env}
-        onChange={(v) => {
-          setEnv(v || "sandbox");
-          setPage(0);
-        }}
-        options={[
-          { value: "sandbox", label: "Sandbox data" },
-          { value: "production", label: "Production data" },
-        ]}
+        onChange={(v) => { setEnv(v || "sandbox"); setPage(0); }}
+        options={[{ value: "sandbox", label: "Sandbox data" }, { value: "production", label: "Production data" }]}
       />
       <div className="ml-auto flex items-center gap-2">
         {tab === "transactions" && canTx && (
-          <button
-            type="button"
-            onClick={exportCsv}
-            disabled={exporting || total === 0}
-            className="flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
-          >
-            <Icons.Download size={15} />{" "}
-            {exporting ? "Exporting…" : "Export CSV"}
+          <button type="button" onClick={exportCsv} disabled={exporting || total === 0} className="flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40">
+            <Icons.Download size={15} /> {exporting ? "Exporting…" : "Export CSV"}
           </button>
         )}
-        <button
-          type="button"
-          onClick={() => setReload((n) => n + 1)}
-          title="Refresh"
-          className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-        >
-          <Icons.RefreshCw
-            size={15}
-            className={loading || statsLoading ? "animate-spin" : ""}
-          />
+        <button type="button" onClick={() => setReload((n) => n + 1)} title="Refresh" className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50">
+          <Icons.RefreshCw size={15} className={loading || statsLoading ? "animate-spin" : ""} />
         </button>
       </div>
     </div>
@@ -84761,31 +84300,20 @@ function PaymentGatewayPage() {
   return (
     <div className="w-full min-w-0">
       <div className="mb-6 flex flex-wrap items-center gap-3">
-        <h1 className="cb-page-title text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
-          Payment Gateway
-        </h1>
+        <h1 className="cb-page-title text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">Payment Gateway</h1>
         {cfg && (
-          <span
-            className={`rounded-full px-3 py-1 text-[11px] font-extrabold uppercase tracking-wide ${cfg.environment === "production" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-700"}`}
-          >
+          <span className={`rounded-full px-3 py-1 text-[11px] font-extrabold uppercase tracking-wide ${cfg.environment === "production" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-700"}`}>
             {cfg.environment}
           </span>
         )}
         {cfg && !cfg.configured && (
-          <span className="rounded-full bg-slate-100 px-3 py-1 text-[11px] font-bold text-slate-600">
-            Not configured
-          </span>
+          <span className="rounded-full bg-slate-100 px-3 py-1 text-[11px] font-bold text-slate-600">Not configured</span>
         )}
       </div>
 
       <div className="mb-6 flex flex-wrap gap-1 border-b border-slate-200">
         {tabBtn("overview", "Overview")}
-        {canTx &&
-          tabBtn(
-            "transactions",
-            "All Transactions",
-            tab === "transactions" && !loading ? total : null,
-          )}
+        {canTx && tabBtn("transactions", "All Transactions", tab === "transactions" && !loading ? total : null)}
         {tabBtn("settings", "Gateway Settings")}
       </div>
 
@@ -84795,28 +84323,17 @@ function PaymentGatewayPage() {
       {tab === "overview" && (
         <>
           {statsError && (
-            <div className="mb-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700">
-              {statsError}
-            </div>
+            <div className="mb-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700">{statsError}</div>
           )}
           {!statsLoading && S && Number(S.n_review) > 0 && (
             <div className="mb-5 rounded-2xl border border-red-200 bg-red-50/70 p-4">
               <div className="flex flex-wrap items-center gap-3">
                 <Icons.TriangleAlert size={18} className="text-red-600" />
                 <div className="min-w-0 flex-1 text-sm font-bold text-red-700">
-                  {S.n_review} transaction{Number(S.n_review) > 1 ? "s" : ""}{" "}
-                  need review · {money(S.uncredited)} paid but not in a customer
-                  wallet
+                  {S.n_review} transaction{Number(S.n_review) > 1 ? "s" : ""} need review · {money(S.uncredited)} paid but not in a customer wallet
                 </div>
                 {canTx && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setStatusF("needs_review");
-                      setTab("transactions");
-                    }}
-                    className="h-8 rounded-lg bg-red-600 px-3 text-xs font-bold text-white hover:bg-red-700"
-                  >
+                  <button type="button" onClick={() => { setStatusF("needs_review"); setTab("transactions"); }} className="h-8 rounded-lg bg-red-600 px-3 text-xs font-bold text-white hover:bg-red-700">
                     Review now
                   </button>
                 )}
@@ -84824,18 +84341,9 @@ function PaymentGatewayPage() {
               {attention.length > 0 && (
                 <div className="mt-3 divide-y divide-red-100">
                   {attention.map((r) => (
-                    <button
-                      key={r.id}
-                      type="button"
-                      onClick={() => navigate(`/payment-gateway/${r.id}`)}
-                      className="flex w-full items-center gap-3 py-2 text-left text-sm hover:bg-red-100/50"
-                    >
-                      <span className="font-mono text-[12px] font-semibold">
-                        {r.merchant_ref}
-                      </span>
-                      <span className="min-w-0 flex-1 truncate text-slate-700">
-                        {r.customer_name} · {r.error_code || "needs review"}
-                      </span>
+                    <button key={r.id} type="button" onClick={() => navigate(`/payment-gateway/${r.id}`)} className="flex w-full items-center gap-3 py-2 text-left text-sm hover:bg-red-100/50">
+                      <span className="font-mono text-[12px] font-semibold">{r.merchant_ref}</span>
+                      <span className="min-w-0 flex-1 truncate text-slate-700">{r.customer_name} · {r.error_code || "needs review"}</span>
                       <b>{money(r.paid_amount ?? r.amount)}</b>
                     </button>
                   ))}
@@ -84845,96 +84353,42 @@ function PaymentGatewayPage() {
           )}
 
           <div className="mb-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {stat(
-              "ArrowDownToLine",
-              "bg-blue-500",
-              "Total Payment Received",
-              sv(S?.received, money),
-              "Verified with ABA",
-            )}
-            {stat(
-              "Wallet",
-              "bg-emerald-500",
-              "Total Wallet Credited",
-              sv(S?.credited, money),
-              S && Number(S.reversed) > 0
-                ? `Reversed by staff: ${money(S.reversed)}`
-                : undefined,
-            )}
-            {stat(
-              "TriangleAlert",
-              S && Number(S.uncredited) > 0 ? "bg-red-500" : "bg-slate-400",
-              "Uncredited Amount",
-              sv(S?.uncredited, money),
-              "Paid but not in wallet",
-            )}
-            {stat(
-              "CircleCheck",
-              "bg-emerald-500",
-              "Successful",
-              sv(S?.n_completed),
-            )}
+            {stat("ArrowDownToLine", "bg-blue-500", "Total Payment Received", sv(S?.received, money), "Verified with ABA")}
+            {stat("Wallet", "bg-emerald-500", "Total Wallet Credited", sv(S?.credited, money), S && Number(S.reversed) > 0 ? `Reversed by staff: ${money(S.reversed)}` : undefined)}
+            {stat("TriangleAlert", S && Number(S.uncredited) > 0 ? "bg-red-500" : "bg-slate-400", "Uncredited Amount", sv(S?.uncredited, money), "Paid but not in wallet")}
+            {stat("CircleCheck", "bg-emerald-500", "Successful", sv(S?.n_completed))}
             {stat("Clock", "bg-amber-500", "Pending", sv(S?.n_pending))}
             {stat("CircleX", "bg-red-500", "Failed", sv(S?.n_failed))}
             {stat("Timer", "bg-slate-500", "Expired", sv(S?.n_expired))}
-            {stat(
-              "ShieldAlert",
-              S && Number(S.n_review) > 0 ? "bg-red-600" : "bg-slate-400",
-              "Needs Review",
-              sv(S?.n_review),
-            )}
+            {stat("ShieldAlert", S && Number(S.n_review) > 0 ? "bg-red-600" : "bg-slate-400", "Needs Review", sv(S?.n_review))}
           </div>
 
           <div className="grid gap-4 lg:grid-cols-3">
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-2">
-              <h2 className="mb-3 text-sm font-extrabold text-slate-800">
-                Payments received per day
-              </h2>
-              {statsLoading ? (
-                <Skeleton className="h-48 w-full rounded-xl" />
-              ) : (
-                chart
-              )}
+              <h2 className="mb-3 text-sm font-extrabold text-slate-800">Payments received per day</h2>
+              {statsLoading ? <Skeleton className="h-48 w-full rounded-xl" /> : chart}
             </div>
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <h2 className="mb-3 text-sm font-extrabold text-slate-800">
-                By payment method
-              </h2>
+              <h2 className="mb-3 text-sm font-extrabold text-slate-800">By payment method</h2>
               {[
                 ["ABA Pay", S?.aba_pay_amount, S?.aba_pay_count, "bg-blue-600"],
                 ["KHQR", S?.khqr_amount, S?.khqr_count, "bg-emerald-500"],
               ].map(([label, amt, cnt, color]) => {
-                const tot =
-                  (Number(S?.aba_pay_amount) || 0) +
-                  (Number(S?.khqr_amount) || 0);
-                const pct =
-                  tot > 0 ? Math.round(((Number(amt) || 0) / tot) * 100) : 0;
+                const tot = (Number(S?.aba_pay_amount) || 0) + (Number(S?.khqr_amount) || 0);
+                const pct = tot > 0 ? Math.round(((Number(amt) || 0) / tot) * 100) : 0;
                 return (
                   <div key={label} className="mb-4">
                     <div className="mb-1 flex items-baseline justify-between text-sm">
-                      <span className="font-semibold text-slate-700">
-                        {label}
-                      </span>
-                      <span className="font-bold text-slate-900">
-                        {statsLoading ? "…" : money(amt)}{" "}
-                        <span className="text-xs font-normal text-slate-400">
-                          · {cnt ?? 0} paid
-                        </span>
-                      </span>
+                      <span className="font-semibold text-slate-700">{label}</span>
+                      <span className="font-bold text-slate-900">{statsLoading ? "…" : money(amt)} <span className="text-xs font-normal text-slate-400">· {cnt ?? 0} paid</span></span>
                     </div>
                     <div className="h-2.5 overflow-hidden rounded-full bg-slate-100">
-                      <div
-                        className={`h-full rounded-full ${color}`}
-                        style={{ width: `${pct}%` }}
-                      />
+                      <div className={`h-full rounded-full ${color}`} style={{ width: `${pct}%` }} />
                     </div>
                   </div>
                 );
               })}
-              <p className="mt-2 text-[11px] text-slate-400">
-                Counts include only payments ABA confirmed. Refunds are not part
-                of this module yet.
-              </p>
+              <p className="mt-2 text-[11px] text-slate-400">Counts include only payments ABA confirmed. Refunds are not part of this module yet.</p>
             </div>
           </div>
         </>
@@ -84943,96 +84397,62 @@ function PaymentGatewayPage() {
       {/* ---------------- Transactions ---------------- */}
       {tab === "transactions" && canTx && (
         <>
-          <div className="mb-4 flex flex-wrap items-start justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div>
-              <div className="text-sm font-medium text-slate-500">
-                Total Received
-              </div>
-              <div className="mt-1 text-3xl font-medium tracking-tight text-slate-900">
-                {loading ? (
-                  <Skeleton className="h-9 w-32 rounded-lg" />
-                ) : (
-                  money(paidTotal)
-                )}
-              </div>
-            </div>
-            <div className="text-right">
-              <div className="text-sm font-medium text-slate-500">
-                Transactions
-              </div>
-              <div className="mt-1 flex justify-end text-2xl font-medium text-slate-900">
-                {loading ? <Skeleton className="h-8 w-12 rounded-lg" /> : total}
-              </div>
-              <div className="text-sm text-slate-400">
-                matching the table filters
-              </div>
-            </div>
-            <div className="flex basis-full items-center gap-1.5 text-xs text-slate-400">
-              <Icons.Info size={14} />
-              Paid ·{" "}
-              {(() => {
-                const r = resolveDateRange(dateRange);
-                return !r.from && !r.to
-                  ? "All time"
-                  : r.from === r.to
-                    ? r.from
-                    : `${r.from || "…"} – ${r.to || "…"}`;
-              })()}{" "}
-              · {bankF || "All banks"}
-            </div>
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div>
+            <div className="text-sm font-medium text-slate-500">Total Received</div>
+            <div className="mt-1 text-3xl font-medium tracking-tight text-slate-900">{loading ? <Skeleton className="h-9 w-32 rounded-lg" /> : money(paidTotal)}</div>
           </div>
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-            {filterBar}
-            <div className="overflow-hidden rounded-xl border border-slate-200">
-              <DataTable
-                caption="Payment gateway transactions"
-                columns={cols}
-                rows={rows}
-                rowKey={(r) => r.id}
-                rowClassName={(r) =>
-                  r.overall_status === "needs_review" ? "bg-red-50/60" : ""
-                }
-                loading={loading}
-                skeletonRows={Math.min(pageSize, 8)}
-                minWidth={980}
-                onRowClick={(r) => navigate(`/payment-gateway/${r.id}`)}
-                error={error ? { title: error } : null}
-                onRetry={() => setReload((n) => n + 1)}
-                emptyTitle="No transactions found."
-                emptyHint="Try another date range, status or search."
-              />
-              <PaginationBar
-                page={page}
-                pageCount={pageCount}
-                total={total}
-                shown={rows.length}
-                onPage={setPage}
-                pageSize={pageSize}
-                onPageSize={(n) => {
-                  setPageSize(n);
-                  setPage(0);
-                }}
-              />
-            </div>
+          <div className="text-right">
+            <div className="text-sm font-medium text-slate-500">Transactions</div>
+            <div className="mt-1 flex justify-end text-2xl font-medium text-slate-900">{loading ? <Skeleton className="h-8 w-12 rounded-lg" /> : total}</div>
+            <div className="text-sm text-slate-400">matching the table filters</div>
           </div>
+          <div className="flex basis-full items-center gap-1.5 text-xs text-slate-400">
+            <Icons.Info size={14} />
+            Paid · {(() => { const r = resolveDateRange(dateRange); return !r.from && !r.to ? "All time" : r.from === r.to ? r.from : `${r.from || "…"} – ${r.to || "…"}`; })()} · {bankF || "All banks"}
+          </div>
+        </div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          {filterBar}
+          <div className="overflow-hidden rounded-xl border border-slate-200">
+
+            <DataTable
+              caption="Payment gateway transactions"
+              columns={cols}
+              rows={rows}
+              rowKey={(r) => r.id}
+              rowClassName={(r) => (r.overall_status === "needs_review" ? "bg-red-50/60" : "")}
+              loading={loading}
+              skeletonRows={Math.min(pageSize, 8)}
+              minWidth={980}
+              onRowClick={(r) => navigate(`/payment-gateway/${r.id}`)}
+              error={error ? { title: error } : null}
+              onRetry={() => setReload((n) => n + 1)}
+              emptyTitle="No transactions found."
+              emptyHint="Try another date range, status or search."
+            />
+            <PaginationBar
+              page={page}
+              pageCount={pageCount}
+              total={total}
+              shown={rows.length}
+              onPage={setPage}
+              pageSize={pageSize}
+              onPageSize={(n) => { setPageSize(n); setPage(0); }}
+            />
+          </div>
+        </div>
         </>
       )}
 
       {/* ---------------- Settings ---------------- */}
       {tab === "settings" && (
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          {cfgError && (
-            <p className="mb-4 rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">
-              {cfgError}
-            </p>
-          )}
+          {cfgError && <p className="mb-4 rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">{cfgError}</p>}
           {cfgLoading && !cfg ? (
             <div className="divide-y divide-slate-100" aria-busy="true">
               {Array.from({ length: 10 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="flex items-center justify-between gap-6 py-3.5"
-                >
+                <div key={i} className="flex items-center justify-between gap-6 py-3.5">
                   <Skeleton className="h-4 w-44 rounded-md" delay={i * 40} />
                   <Skeleton className="h-4 w-36 rounded-md" delay={i * 40} />
                 </div>
@@ -85044,94 +84464,34 @@ function PaymentGatewayPage() {
                 {[
                   ["Payment provider", cfg.provider],
                   ["Current environment", cfg.environment],
-                  [
-                    "Gateway credentials",
-                    cfg.configured
-                      ? "Configured"
-                      : `Not configured (${cfg.not_ready_reason || "missing secrets"})`,
-                  ],
+                  ["Gateway credentials", cfg.configured ? "Configured" : `Not configured (${cfg.not_ready_reason || "missing secrets"})`],
                   ["Merchant ID", cfg.merchant_id_masked || "—"],
-                  [
-                    "Supported payment methods",
-                    cfg.methods.map(pgMethodLabel).join(", "),
-                  ],
-                  [
-                    "ABA Mobile deep link",
-                    cfg.deeplink_available
-                      ? "Available (returned by ABA with each QR)"
-                      : "Not available until configured",
-                  ],
-                  [
-                    "KHQR",
-                    cfg.khqr_available
-                      ? "Available"
-                      : "Not available until configured",
-                  ],
-                  [
-                    "Amount limits",
-                    cfg.min_amount != null
-                      ? cfg.max_amount == null
-                        ? `From ${money(cfg.min_amount)} · no maximum`
-                        : `${money(cfg.min_amount)} – ${money(cfg.max_amount)}`
-                      : "—",
-                  ],
-                  [
-                    "QR lifetime",
-                    cfg.qr_lifetime_min != null
-                      ? `${cfg.qr_lifetime_min} minutes`
-                      : "—",
-                  ],
-                  [
-                    "Last successful verification",
-                    cfg.last_verified_at
-                      ? pgDateTime(cfg.last_verified_at)
-                      : "None yet",
-                  ],
-                  [
-                    "Last callback received",
-                    cfg.last_callback_at
-                      ? pgDateTime(cfg.last_callback_at)
-                      : "None yet",
-                  ],
-                  [
-                    "Open pending / needs review",
-                    `${cfg.pending_count} / ${cfg.needs_review_count}`,
-                  ],
+                  ["Supported payment methods", cfg.methods.map(pgMethodLabel).join(", ")],
+                  ["ABA Mobile deep link", cfg.deeplink_available ? "Available (returned by ABA with each QR)" : "Not available until configured"],
+                  ["KHQR", cfg.khqr_available ? "Available" : "Not available until configured"],
+                  ["Amount limits", cfg.min_amount != null ? (cfg.max_amount == null ? `From ${money(cfg.min_amount)} · no maximum` : `${money(cfg.min_amount)} – ${money(cfg.max_amount)}`) : "—"],
+                  ["QR lifetime", cfg.qr_lifetime_min != null ? `${cfg.qr_lifetime_min} minutes` : "—"],
+                  ["Last successful verification", cfg.last_verified_at ? pgDateTime(cfg.last_verified_at) : "None yet"],
+                  ["Last callback received", cfg.last_callback_at ? pgDateTime(cfg.last_callback_at) : "None yet"],
+                  ["Open pending / needs review", `${cfg.pending_count} / ${cfg.needs_review_count}`],
                 ].map(([k, v]) => (
-                  <div
-                    key={k}
-                    className="flex flex-wrap justify-between gap-3 py-3"
-                  >
+                  <div key={k} className="flex flex-wrap justify-between gap-3 py-3">
                     <span className="text-slate-500">{k}</span>
                     <span className="font-semibold text-slate-900">{v}</span>
                   </div>
                 ))}
               </div>
               <div className="mt-4 rounded-xl bg-slate-50 p-4 text-sm">
-                <div className="mb-1 font-bold text-slate-700">
-                  Callback URL to give ABA
-                </div>
+                <div className="mb-1 font-bold text-slate-700">Callback URL to give ABA</div>
                 <div className="flex items-center gap-2">
-                  <code className="min-w-0 flex-1 break-all text-[12px] text-slate-700">
-                    {cfg.callback_url}
-                  </code>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(cfg.callback_url);
-                      emitCBToast("ok", "Copied", "Callback URL copied.");
-                    }}
-                    className="h-8 rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-100"
-                  >
+                  <code className="min-w-0 flex-1 break-all text-[12px] text-slate-700">{cfg.callback_url}</code>
+                  <button type="button" onClick={() => { navigator.clipboard?.writeText(cfg.callback_url); emitCBToast("ok", "Copied", "Callback URL copied."); }} className="h-8 rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-100">
                     Copy
                   </button>
                 </div>
               </div>
               <p className="mt-4 text-xs text-slate-400">
-                API keys are stored only as server secrets and are never shown
-                here. Switching to Production is not possible from this screen:
-                it needs business approval, ABA approval, separate credentials
-                and a security review.
+                API keys are stored only as server secrets and are never shown here. Switching to Production is not possible from this screen: it needs business approval, ABA approval, separate credentials and a security review.
               </p>
             </>
           ) : null}
@@ -85160,9 +84520,7 @@ function PaymentGatewayDetailPage() {
     let alive = true;
     setLoading(true);
     (async () => {
-      const { data, error: e } = await supabase.rpc("payment_gateway_detail", {
-        p_id: id,
-      });
+      const { data, error: e } = await supabase.rpc("payment_gateway_detail", { p_id: id });
       if (!alive) return;
       if (e) setError(pgErrText(e));
       else if (!data) setError("Payment not found.");
@@ -85182,31 +84540,11 @@ function PaymentGatewayDetailPage() {
     try {
       const r = await pgCall("admin-recheck", { payment_id: id });
       const msg = {
-        credited: [
-          "success",
-          "Payment confirmed",
-          "ABA confirmed the payment and the wallet is credited.",
-        ],
-        pending: [
-          "ok",
-          "Still pending",
-          "ABA does not show this payment as approved yet.",
-        ],
-        expired: [
-          "ok",
-          "Expired",
-          "The request expired and ABA shows no approved payment.",
-        ],
-        needs_review: [
-          "ok",
-          "Needs review",
-          "ABA confirmed the payment but it could not be credited automatically.",
-        ],
-        throttled: [
-          "ok",
-          "Too soon",
-          "This payment was just checked. Try again in a moment.",
-        ],
+        credited: ["success", "Payment confirmed", "ABA confirmed the payment and the wallet is credited."],
+        pending: ["ok", "Still pending", "ABA does not show this payment as approved yet."],
+        expired: ["ok", "Expired", "The request expired and ABA shows no approved payment."],
+        needs_review: ["ok", "Needs review", "ABA confirmed the payment but it could not be credited automatically."],
+        throttled: ["ok", "Too soon", "This payment was just checked. Try again in a moment."],
       }[r.result] || ["success", "Checked", `Result: ${r.result}`];
       emitCBToast(msg[0], msg[1], msg[2]);
       setReload((n) => n + 1);
@@ -85227,10 +84565,7 @@ function PaymentGatewayDetailPage() {
         </div>
         <div className="grid gap-4 lg:grid-cols-2">
           {[0, 1].map((c) => (
-            <div
-              key={c}
-              className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-            >
+            <div key={c} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <Skeleton className="h-5 w-48 rounded-md" />
               {Array.from({ length: 7 }).map((_, i) => (
                 <div key={i} className="flex justify-between gap-6">
@@ -85247,85 +84582,41 @@ function PaymentGatewayDetailPage() {
   if (error && !d) {
     return (
       <div className="w-full">
-        <Link
-          to="/payment-gateway?tab=transactions"
-          className="text-sm font-bold text-blue-700"
-        >
-          ← Payment Gateway
-        </Link>
-        <p className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700">
-          {error}
-        </p>
+        <Link to="/payment-gateway?tab=transactions" className="text-sm font-bold text-blue-700">← Payment Gateway</Link>
+        <p className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700">{error}</p>
       </div>
     );
   }
   const p = d.payment;
   const c = d.customer;
   const w = d.wallet_tx;
-  const mismatch =
-    p.paid_amount != null && Number(p.paid_amount) !== Number(p.amount);
+  const mismatch = p.paid_amount != null && Number(p.paid_amount) !== Number(p.amount);
 
   // Timeline built only from facts we actually recorded.
-  const events = [
-    {
-      at: p.created_at,
-      tone: "bg-slate-400",
-      title: "Payment request created",
-      text: `${pgMethodLabel(p.method)} · ${money(p.amount)} · ${p.environment}`,
-    },
-  ];
+  const events = [{ at: p.created_at, tone: "bg-slate-400", title: "Payment request created", text: `${pgMethodLabel(p.method)} · ${money(p.amount)} · ${p.environment}` }];
   (d.webhooks || []).forEach((l) =>
-    events.push({
-      at: l.received_at,
-      tone: "bg-blue-500",
-      title: "Callback received from ABA",
-      text: l.result ? `Result: ${l.result}` : "Logged",
-    }),
+    events.push({ at: l.received_at, tone: "bg-blue-500", title: "Callback received from ABA", text: l.result ? `Result: ${l.result}` : "Logged" }),
   );
   if (p.verified_at)
     events.push({
       at: p.verified_at,
       tone: "bg-emerald-500",
       title: "Payment verified with ABA",
-      text: p.bank_ref
-        ? `Bank ref ${p.bank_ref}`
-        : mismatch
-          ? `ABA reported ${money(p.paid_amount)} ${p.paid_currency || ""}`
-          : "Approved",
+      text: p.bank_ref ? `Bank ref ${p.bank_ref}` : mismatch ? `ABA reported ${money(p.paid_amount)} ${p.paid_currency || ""}` : "Approved",
     });
   if (p.wallet_credited_at)
-    events.push({
-      at: p.wallet_credited_at,
-      tone: "bg-emerald-600",
-      title: "Wallet credited",
-      text: `${money(p.amount)} added to the customer's wallet`,
-    });
+    events.push({ at: p.wallet_credited_at, tone: "bg-emerald-600", title: "Wallet credited", text: `${money(p.amount)} added to the customer's wallet` });
   if (p.wallet_status === "failed" || p.error_code)
-    events.push({
-      at: p.updated_at,
-      tone: "bg-red-500",
-      title: "Problem recorded",
-      text: `${p.error_code || "error"}${p.error_message ? `: ${p.error_message}` : ""}`,
-    });
+    events.push({ at: p.updated_at, tone: "bg-red-500", title: "Problem recorded", text: `${p.error_code || "error"}${p.error_message ? `: ${p.error_message}` : ""}` });
   (d.audit || []).forEach((a) =>
-    events.push({
-      at: a.created_at,
-      tone: "bg-violet-500",
-      title: `Admin action: ${a.action}`,
-      text: `${a.actor_name || "Admin"}${a.detail?.result ? ` · result ${a.detail.result}` : ""}`,
-    }),
+    events.push({ at: a.created_at, tone: "bg-violet-500", title: `Admin action: ${a.action}`, text: `${a.actor_name || "Admin"}${a.detail?.result ? ` · result ${a.detail.result}` : ""}` }),
   );
   events.sort((a, b) => new Date(a.at) - new Date(b.at));
 
   const row = (k, v) => (
-    <div
-      key={k}
-      className="flex flex-wrap justify-between gap-3 py-2.5 text-sm"
-    >
+    <div key={k} className="flex flex-wrap justify-between gap-3 py-2.5 text-sm">
       <span className="text-slate-500">{k}</span>
-      <span className="break-all text-right font-semibold text-slate-900">
-        {v}
-      </span>
+      <span className="break-all text-right font-semibold text-slate-900">{v}</span>
     </div>
   );
   const card = (title, children) => (
@@ -85338,43 +84629,20 @@ function PaymentGatewayDetailPage() {
   return (
     <div className="w-full min-w-0">
       <div className="mb-5 flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          onClick={() => navigate(-1)}
-          className="grid h-9 w-9 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-          aria-label="Back"
-        >
+        <button type="button" onClick={() => navigate(-1)} className="grid h-9 w-9 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50" aria-label="Back">
           <Icons.ArrowLeft size={16} />
         </button>
-        <h1 className="cb-page-title font-mono text-xl font-extrabold text-slate-900">
-          {p.merchant_ref}
-        </h1>
+        <h1 className="cb-page-title font-mono text-xl font-extrabold text-slate-900">{p.merchant_ref}</h1>
         <PgBadge map={PG_OVERALL_STATUS} value={p.overall_status} />
-        <span
-          className={`rounded-full px-3 py-1 text-[11px] font-extrabold uppercase ${p.environment === "production" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-700"}`}
-        >
-          {p.environment}
-        </span>
+        <span className={`rounded-full px-3 py-1 text-[11px] font-extrabold uppercase ${p.environment === "production" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-700"}`}>{p.environment}</span>
         <div className="ml-auto flex flex-wrap gap-2">
           {canRecheck && (
-            <button
-              type="button"
-              onClick={recheck}
-              disabled={busy}
-              className="flex h-10 items-center gap-1.5 rounded-xl bg-blue-600 px-4 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-60"
-            >
-              <Icons.RefreshCw
-                size={15}
-                className={busy ? "animate-spin" : ""}
-              />{" "}
-              {busy ? "Checking…" : "Recheck Payment Status"}
+            <button type="button" onClick={recheck} disabled={busy} className="flex h-10 items-center gap-1.5 rounded-xl bg-blue-600 px-4 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-60">
+              <Icons.RefreshCw size={15} className={busy ? "animate-spin" : ""} /> {busy ? "Checking…" : "Recheck Payment Status"}
             </button>
           )}
           {w?.id && (
-            <Link
-              to={`/wallet-top-up/${encodeURIComponent(w.id)}`}
-              className="flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 text-sm font-bold text-slate-700 hover:bg-slate-50"
-            >
+            <Link to={`/wallet-top-up/${encodeURIComponent(w.id)}`} className="flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 text-sm font-bold text-slate-700 hover:bg-slate-50">
               <Icons.Wallet size={15} /> Wallet transaction
             </Link>
           )}
@@ -85391,10 +84659,7 @@ function PaymentGatewayDetailPage() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         {card("Payment Information", [
-          row(
-            "Transaction ID",
-            <span className="font-mono">{p.merchant_ref}</span>,
-          ),
+          row("Transaction ID", <span className="font-mono">{p.merchant_ref}</span>),
           row("Payment provider", "ABA PayWay"),
           row("Payment method", pgMethodLabel(p.method)),
           row("Payer bank", p.bank_name || "—"),
@@ -85403,33 +84668,11 @@ function PaymentGatewayDetailPage() {
           row("Bank reference", p.bank_ref || "—"),
           row("Approval code (APV)", p.apv || "—"),
           row("Amount requested", `${money(p.amount)} ${p.currency}`),
-          row(
-            "Amount ABA reported",
-            p.paid_amount != null ? (
-              <span className={mismatch ? "text-red-600" : ""}>
-                {money(p.paid_amount)} {p.paid_currency || ""}
-              </span>
-            ) : (
-              "—"
-            ),
-          ),
-          row(
-            "Payment status",
-            <PgBadge map={PG_PAY_STATUS} value={p.payment_status} />,
-          ),
-          row(
-            "Wallet status",
-            <PgBadge map={PG_WALLET_STATUS} value={p.wallet_status} />,
-          ),
+          row("Amount ABA reported", p.paid_amount != null ? <span className={mismatch ? "text-red-600" : ""}>{money(p.paid_amount)} {p.paid_currency || ""}</span> : "—"),
+          row("Payment status", <PgBadge map={PG_PAY_STATUS} value={p.payment_status} />),
+          row("Wallet status", <PgBadge map={PG_WALLET_STATUS} value={p.wallet_status} />),
           ...(Number(d.reversed_amount) > 0
-            ? [
-                row(
-                  "Reversed by staff",
-                  <span className="font-bold text-red-600">
-                    −{money(d.reversed_amount)}
-                  </span>,
-                ),
-              ]
+            ? [row("Reversed by staff", <span className="font-bold text-red-600">−{money(d.reversed_amount)}</span>)]
             : []),
           row("Created", pgDateTime(p.created_at)),
           row("Expires", pgDateTime(p.expires_at)),
@@ -85437,36 +84680,17 @@ function PaymentGatewayDetailPage() {
         ])}
         <div className="space-y-4">
           {card("Customer Information", [
-            row(
-              "Customer ID",
-              c?.customer_code ? (
-                <Link
-                  to={`/customers/${encodeURIComponent(c.customer_code)}`}
-                  className="text-blue-700 hover:underline"
-                >
-                  {fmtCustomerId(c.customer_code)}
-                </Link>
-              ) : (
-                "—"
-              ),
-            ),
+            row("Customer ID", c?.customer_code ? (
+              <Link to={`/customers/${encodeURIComponent(c.customer_code)}`} className="text-blue-700 hover:underline">{fmtCustomerId(c.customer_code)}</Link>
+            ) : "—"),
             row("Name", c?.name || "—"),
             row("Phone", c?.phone || "—"),
             row("Current wallet balance", c ? moneyS(c.balance) : "—"),
           ])}
           {card("Wallet Information", [
-            row(
-              "Balance before credit",
-              p.balance_before != null ? moneyS(p.balance_before) : "—",
-            ),
-            row(
-              "Credited amount",
-              p.wallet_tx_id ? money(p.amount) : "Not credited",
-            ),
-            row(
-              "Balance after credit",
-              p.balance_after != null ? moneyS(p.balance_after) : "—",
-            ),
+            row("Balance before credit", p.balance_before != null ? moneyS(p.balance_before) : "—"),
+            row("Credited amount", p.wallet_tx_id ? money(p.amount) : "Not credited"),
+            row("Balance after credit", p.balance_after != null ? moneyS(p.balance_after) : "—"),
             row("Wallet transaction", w?.ref_no || "—"),
             row("Credit time", pgDateTime(p.wallet_credited_at)),
           ])}
@@ -85475,75 +84699,52 @@ function PaymentGatewayDetailPage() {
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h2 className="mb-3 text-sm font-extrabold text-slate-800">
-            Transaction Timeline
-          </h2>
+          <h2 className="mb-3 text-sm font-extrabold text-slate-800">Transaction Timeline</h2>
           <ol className="space-y-4">
             {events.map((ev, i) => (
               <li key={i} className="flex gap-3">
-                <span
-                  className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${ev.tone}`}
-                />
+                <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${ev.tone}`} />
                 <div className="min-w-0">
-                  <div className="text-sm font-bold text-slate-800">
-                    {ev.title}
-                  </div>
-                  <div className="break-words text-xs text-slate-500">
-                    {ev.text}
-                  </div>
-                  <div className="text-[11px] text-slate-400">
-                    {pgDateTime(ev.at)}
-                  </div>
+                  <div className="text-sm font-bold text-slate-800">{ev.title}</div>
+                  <div className="break-words text-xs text-slate-500">{ev.text}</div>
+                  <div className="text-[11px] text-slate-400">{pgDateTime(ev.at)}</div>
                 </div>
               </li>
             ))}
             {p.overall_status === "pending" && (
               <li className="flex gap-3">
                 <span className="mt-1.5 h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-amber-400" />
-                <div className="text-sm font-bold text-amber-700">
-                  Awaiting payment confirmation
-                </div>
+                <div className="text-sm font-bold text-amber-700">Awaiting payment confirmation</div>
               </li>
             )}
           </ol>
         </div>
         {canLogs && (
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h2 className="mb-3 text-sm font-extrabold text-slate-800">
-              Callback History
-            </h2>
+            <h2 className="mb-3 text-sm font-extrabold text-slate-800">Callback History</h2>
             {(d.webhooks || []).length === 0 ? (
-              <p className="text-sm text-slate-400">
-                No callbacks received for this payment.
-              </p>
+              <p className="text-sm text-slate-400">No callbacks received for this payment.</p>
             ) : (
               <div className="space-y-2">
                 {d.webhooks.map((l) => (
-                  <div
-                    key={l.id}
-                    className="rounded-xl bg-slate-50 p-3 text-xs"
-                  >
+                  <div key={l.id} className="rounded-xl bg-slate-50 p-3 text-xs">
                     <div className="mb-1 flex justify-between gap-2">
                       <b>{pgDateTime(l.received_at)}</b>
                       <span className="text-slate-500">{l.result || "—"}</span>
                     </div>
-                    <code className="block break-all text-[11px] text-slate-600">
-                      {JSON.stringify(l.payload)}
-                    </code>
+                    <code className="block break-all text-[11px] text-slate-600">{JSON.stringify(l.payload)}</code>
                   </div>
                 ))}
               </div>
             )}
-            <p className="mt-3 text-[11px] text-slate-400">
-              ABA callbacks carry no signature, so every callback is re-checked
-              with ABA before anything is credited.
-            </p>
+            <p className="mt-3 text-[11px] text-slate-400">ABA callbacks carry no signature, so every callback is re-checked with ABA before anything is credited.</p>
           </div>
         )}
       </div>
     </div>
   );
 }
+
 
 // ---- Delete wallet transactions (Super Admin only) -----------------------
 // Calls the admin_delete_wallet_transactions RPC (delete_wallet_transactions.sql):
@@ -85564,8 +84765,8 @@ async function deleteWalletTransactions(ids, adjustBalance) {
         : /online_top_up_cannot_be_deleted/.test(m)
           ? "Online (ABA) top ups cannot be deleted. Reverse the top up instead."
           : /permission_denied/.test(m)
-            ? "Only Super Admin can delete transactions."
-            : m || "Unable to delete transactions",
+          ? "Only Super Admin can delete transactions."
+          : m || "Unable to delete transactions",
     );
   }
   return data || {};
@@ -87449,9 +86650,7 @@ function WalletTopUpPage() {
         <span className="inline-flex items-center gap-1.5 text-slate-500">
           {r.created_by || "—"}
           {r.created_by === "ABA PayWay" && (
-            <span className="rounded-md bg-blue-50 px-1.5 py-0.5 text-[10px] font-extrabold uppercase text-blue-700">
-              Online
-            </span>
+            <span className="rounded-md bg-blue-50 px-1.5 py-0.5 text-[10px] font-extrabold uppercase text-blue-700">Online</span>
           )}
         </span>
       ),
@@ -87780,13 +86979,7 @@ function WalletTopUpDetailPage() {
   // Online (ABA) top up: link back to its Payment Gateway record (needs gateway permission).
   const [gwPayId, setGwPayId] = useState(null);
   useEffect(() => {
-    if (
-      !supabase ||
-      !tx ||
-      tx.created_by !== "ABA PayWay" ||
-      tx.type !== "top_up"
-    )
-      return undefined;
+    if (!supabase || !tx || tx.created_by !== "ABA PayWay" || tx.type !== "top_up") return undefined;
     let alive = true;
     supabase
       .rpc("payment_gateway_find_by_wallet_tx", { p_wallet_tx: String(tx.id) })
@@ -88215,10 +87408,7 @@ function WalletTopUpDetailPage() {
                   {gwPayId &&
                     row(
                       "Payment record",
-                      <Link
-                        to={`/payment-gateway/${gwPayId}`}
-                        className="font-semibold text-blue-700 hover:underline"
-                      >
+                      <Link to={`/payment-gateway/${gwPayId}`} className="font-semibold text-blue-700 hover:underline">
                         View in Payment Gateway
                       </Link>,
                     )}
@@ -92972,31 +92162,27 @@ function ShopActionModal({
       submitTone={danger ? "danger" : "primary"}
     >
       <div className="cbx-shop-form flex flex-col gap-5">
-        {intro && <p className="text-[15px] text-slate-600">{intro}</p>}
-        <div className="flex flex-col gap-5">
-          {fields.map((f) => (
-            <ShopField key={f.key} label={f.label + (f.required ? " *" : "")}>
-              {f.multiline ? (
-                <textarea
-                  rows={3}
-                  className={SHOP_TXT}
-                  value={vals[f.key] || ""}
-                  onChange={(e) =>
-                    setVals({ ...vals, [f.key]: e.target.value })
-                  }
-                />
-              ) : (
-                <input
-                  className={SHOP_INP}
-                  value={vals[f.key] || ""}
-                  onChange={(e) =>
-                    setVals({ ...vals, [f.key]: e.target.value })
-                  }
-                />
-              )}
-            </ShopField>
-          ))}
-        </div>
+      {intro && <p className="text-[15px] text-slate-600">{intro}</p>}
+      <div className="flex flex-col gap-5">
+        {fields.map((f) => (
+          <ShopField key={f.key} label={f.label + (f.required ? " *" : "")}>
+            {f.multiline ? (
+              <textarea
+                rows={3}
+                className={SHOP_TXT}
+                value={vals[f.key] || ""}
+                onChange={(e) => setVals({ ...vals, [f.key]: e.target.value })}
+              />
+            ) : (
+              <input
+                className={SHOP_INP}
+                value={vals[f.key] || ""}
+                onChange={(e) => setVals({ ...vals, [f.key]: e.target.value })}
+              />
+            )}
+          </ShopField>
+        ))}
+      </div>
       </div>
     </AppModal>
   );
@@ -93953,7 +93139,9 @@ async function oaFetchAll() {
     const out = p.status === "Outbound Origin";
     const since =
       phist[`${p.tk}|${p.status}`] ||
-      (out ? p.outboundAt || p.updated_at : p.inbound_at || p.created_at);
+      (out
+        ? p.outboundAt || p.updated_at
+        : p.inbound_at || p.created_at);
     items.push({
       key: `pk-${p.id}`,
       tab: out ? "arrive" : "outbound",
@@ -93962,9 +93150,7 @@ async function oaFetchAll() {
       sub:
         cnNoOf(p) ||
         p.order_no ||
-        (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(p.order_id || "")
-          ? ""
-          : p.order_id) ||
+        (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(p.order_id || "") ? "" : p.order_id) ||
         "",
       customer: p.customer,
       tracking: p.tk,
@@ -94068,7 +93254,10 @@ function OaMoreModal({ row, onClose, onUpdate }) {
     return () => document.removeEventListener("keydown", k);
   }, [onClose]);
   return createPortal(
-    <div className="cbx-modal-backdrop cb-modal-backdrop" onClick={onClose}>
+    <div
+      className="cbx-modal-backdrop cb-modal-backdrop"
+      onClick={onClose}
+    >
       <div
         className="relative w-full max-w-md overflow-visible rounded-2xl bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
@@ -94084,18 +93273,18 @@ function OaMoreModal({ row, onClose, onUpdate }) {
           <Icons.X size={18} />
         </button>
         {onUpdate && (
-          <div className="p-4">
-            <button
-              type="button"
-              onClick={() => onUpdate(row)}
-              className="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 text-left hover:bg-slate-50"
-            >
-              <span className="grid h-11 w-11 place-items-center rounded-lg bg-slate-100 text-slate-600">
-                <Icons.Send size={18} />
-              </span>
-              <b className="text-sm text-slate-900">{OA_NEXT[row.tab]}</b>
-            </button>
-          </div>
+        <div className="p-4">
+          <button
+            type="button"
+            onClick={() => onUpdate(row)}
+            className="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 text-left hover:bg-slate-50"
+          >
+            <span className="grid h-11 w-11 place-items-center rounded-lg bg-slate-100 text-slate-600">
+              <Icons.Send size={18} />
+            </span>
+            <b className="text-sm text-slate-900">{OA_NEXT[row.tab]}</b>
+          </button>
+        </div>
         )}
         <div className="flex items-center justify-between rounded-b-2xl bg-slate-50 px-6 py-4 text-sm">
           <span className="text-slate-600">
@@ -94132,10 +93321,7 @@ function OaTkUpdateModal({ row, onClose, onSaved }) {
       const by = user?.name || user?.email || "Admin";
       await syncTimelineToStatus(row.ref, next, by, note.trim() || undefined);
       if (next === "Outbound Origin")
-        await upsertPackage({
-          tk: row.ref,
-          outboundAt: new Date().toISOString(),
-        });
+        await upsertPackage({ tk: row.ref, outboundAt: new Date().toISOString() });
       emitCBToast("ok", "TK updated", `${row.ref} → ${next}`);
       onSaved();
     } catch (e) {
@@ -94202,8 +93388,7 @@ function OrderAuditingPage() {
         supabase.from("cn_orders").select("*").eq("id", r.cnId).single(),
         supabase.from("cn_order_parcels").select("*").eq("cn_order_id", r.cnId),
       ]);
-      if (o.error)
-        return emitCBToast("error", "Order Auditing", o.error.message);
+      if (o.error) return emitCBToast("error", "Order Auditing", o.error.message);
       setCnUpd({ row: o.data, parcels: p.data || [] });
     } else if (r.tab === "outbound") setTkUpd(r);
     else navigate(r.tab === "inbound" ? "/inbound-origin" : "/wh-arrived");
@@ -94225,8 +93410,7 @@ function OrderAuditingPage() {
       })
       .catch((e) => {
         if (!alive) return;
-        if (!OA_CACHE)
-          setError({ title: "Couldn't load Order Auditing", hint: e.message });
+        if (!OA_CACHE) setError({ title: "Couldn't load Order Auditing", hint: e.message });
         setLoading(false);
       });
     return () => {
@@ -94265,10 +93449,7 @@ function OrderAuditingPage() {
   }, [late, tab, q, method]);
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const curPage = Math.min(page, pageCount - 1);
-  const rows = filtered.slice(
-    curPage * pageSize,
-    curPage * pageSize + pageSize,
-  );
+  const rows = filtered.slice(curPage * pageSize, curPage * pageSize + pageSize);
   const anyFilter = !!(q || qDraft || method);
   const thr = settings[cur.setKey];
 
@@ -94772,133 +93953,125 @@ function ShopProductsPage() {
             </div>
           </div>
           <div className="p-4">
-            <ShopTable
-              heads={[
-                "Product",
-                "Category",
-                "Price",
-                "Cost",
-                "Variants",
-                "Status",
-                "",
-              ]}
-              loading={loading && rows.length === 0}
-              error={error}
-              empty={!loading && rows.length === 0 ? "No products found." : ""}
-              minW={900}
-            >
-              {rows.map((r) => (
-                <tr key={r.id}>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center gap-3">
-                      {r.image_urls?.[0] ? (
-                        <div className="relative shrink-0">
-                          <AirImg
-                            src={r.image_urls[0]}
-                            onClick={() =>
-                              setViewer({
-                                images: r.image_urls
-                                  .filter(Boolean)
-                                  .map((u) => ({ url: u, caption: r.name })),
-                                start: 0,
-                              })
-                            }
-                            className="h-14 w-14 rounded-xl border border-slate-200 bg-white"
-                            FallbackIcon={Icons.Package}
-                          />
-                          {r.image_urls.filter(Boolean).length > 1 && (
-                            <span className="absolute -bottom-1.5 -right-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-blue-600 px-1.5 text-[10px] font-bold text-white ring-2 ring-white">
-                              +{r.image_urls.filter(Boolean).length - 1}
-                            </span>
-                          )}
-                        </div>
-                      ) : (
-                        <div className="grid h-14 w-14 shrink-0 place-items-center rounded-xl border border-dashed border-slate-200 bg-slate-50 text-slate-300">
-                          <Icons.Package size={20} />
-                        </div>
-                      )}
-                      <div>
-                        <div className="font-semibold text-slate-800">
-                          {r.name}
-                          {r.is_featured && (
-                            <Icons.Star
-                              size={13}
-                              className="ml-1 inline text-amber-500"
-                            />
-                          )}
-                        </div>
-                        <div className="text-xs text-slate-400">
-                          {r.product_code}
-                          {r.brand ? ` · ${r.brand}` : ""}
-                        </div>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="px-4 py-3">
-                    {r.shop_categories?.name || "—"}
-                  </td>
-                  <td className="px-4 py-3">
-                    {r.discount_price != null ? (
-                      <>
-                        <b>{money(r.discount_price)}</b>{" "}
-                        <s className="text-xs text-slate-400">
-                          {money(r.selling_price)}
-                        </s>
-                        {shopPctFromPrices(
-                          r.selling_price,
-                          r.discount_price,
-                        ) && (
-                          <span className="ml-1.5 rounded-full bg-red-50 px-1.5 py-0.5 text-[11px] font-bold text-red-600">
-                            −
-                            {shopPctFromPrices(
-                              r.selling_price,
-                              r.discount_price,
-                            )}
-                            %
+          <ShopTable
+            heads={[
+              "Product",
+              "Category",
+              "Price",
+              "Cost",
+              "Variants",
+              "Status",
+              "",
+            ]}
+            loading={loading && rows.length === 0}
+            error={error}
+            empty={!loading && rows.length === 0 ? "No products found." : ""}
+            minW={900}
+          >
+            {rows.map((r) => (
+              <tr key={r.id}>
+                <td className="px-4 py-3">
+                  <div className="flex items-center gap-3">
+                    {r.image_urls?.[0] ? (
+                      <div className="relative shrink-0">
+                        <AirImg
+                          src={r.image_urls[0]}
+                          onClick={() =>
+                            setViewer({
+                              images: r.image_urls
+                                .filter(Boolean)
+                                .map((u) => ({ url: u, caption: r.name })),
+                              start: 0,
+                            })
+                          }
+                          className="h-14 w-14 rounded-xl border border-slate-200 bg-white"
+                          FallbackIcon={Icons.Package}
+                        />
+                        {r.image_urls.filter(Boolean).length > 1 && (
+                          <span className="absolute -bottom-1.5 -right-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-blue-600 px-1.5 text-[10px] font-bold text-white ring-2 ring-white">
+                            +{r.image_urls.filter(Boolean).length - 1}
                           </span>
                         )}
-                      </>
+                      </div>
                     ) : (
-                      money(r.selling_price)
+                      <div className="grid h-14 w-14 shrink-0 place-items-center rounded-xl border border-dashed border-slate-200 bg-slate-50 text-slate-300">
+                        <Icons.Package size={20} />
+                      </div>
                     )}
-                  </td>
-                  <td className="px-4 py-3 text-slate-500">
-                    {r.cost_price != null ? money(r.cost_price) : "—"}
-                  </td>
-                  <td className="px-4 py-3">
-                    {
-                      (r.shop_product_variants || []).filter((x) => x.is_active)
-                        .length
-                    }
-                  </td>
-                  <td className="px-4 py-3">
-                    <ShopBadge text={r.status} />
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <div className="flex justify-end gap-1.5">
+                    <div>
+                      <div className="font-semibold text-slate-800">
+                        {r.name}
+                        {r.is_featured && (
+                          <Icons.Star
+                            size={13}
+                            className="ml-1 inline text-amber-500"
+                          />
+                        )}
+                      </div>
+                      <div className="text-xs text-slate-400">
+                        {r.product_code}
+                        {r.brand ? ` · ${r.brand}` : ""}
+                      </div>
+                    </div>
+                  </div>
+                </td>
+                <td className="px-4 py-3">{r.shop_categories?.name || "—"}</td>
+                <td className="px-4 py-3">
+                  {r.discount_price != null ? (
+                    <>
+                      <b>{money(r.discount_price)}</b>{" "}
+                      <s className="text-xs text-slate-400">
+                        {money(r.selling_price)}
+                      </s>
+                      {shopPctFromPrices(r.selling_price, r.discount_price) && (
+                        <span className="ml-1.5 rounded-full bg-red-50 px-1.5 py-0.5 text-[11px] font-bold text-red-600">
+                          −
+                          {shopPctFromPrices(r.selling_price, r.discount_price)}
+                          %
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    money(r.selling_price)
+                  )}
+                </td>
+                <td className="px-4 py-3 text-slate-500">
+                  {r.cost_price != null ? money(r.cost_price) : "—"}
+                </td>
+                <td className="px-4 py-3">
+                  {
+                    (r.shop_product_variants || []).filter((x) => x.is_active)
+                      .length
+                  }
+                </td>
+                <td className="px-4 py-3">
+                  <ShopBadge text={r.status} />
+                </td>
+                <td className="px-4 py-3 text-right">
+                  <div className="flex justify-end gap-1.5">
+                    <button
+                      type="button"
+                      className={SHOP_BTN_GHOST}
+                      onClick={() => setEdit(r)}
+                    >
+                      {canEdit ? "Edit" : "View"}
+                    </button>
+                    {canDelete && (
                       <button
                         type="button"
-                        className={SHOP_BTN_GHOST}
-                        onClick={() => setEdit(r)}
+                        className={`${SHOP_BTN_GHOST} text-red-600`}
+                        aria-label={`Delete ${r.name}`}
+                        title="Delete product"
+                        onClick={() => setDel(r)}
                       >
-                        {canEdit ? "Edit" : "View"}
+                        <Icons.Trash2 size={15} />
                       </button>
-                      {canDelete && (
-                        <button
-                          type="button"
-                          className={`${SHOP_BTN_GHOST} text-red-600`}
-                          aria-label={`Delete ${r.name}`}
-                          title="Delete product"
-                          onClick={() => setDel(r)}
-                        >
-                          <Icons.Trash2 size={15} />
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </ShopTable>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </ShopTable>
           </div>
           {total > 0 && (
             <PaginationBar
@@ -96008,8 +95181,7 @@ function ShopInventoryPage() {
       let qb = supabase
         .from("shop_inventory")
         .select(INV_JOIN, { count: "exact" });
-      if (cat)
-        qb = qb.eq("shop_product_variants.shop_products.category_id", cat);
+      if (cat) qb = qb.eq("shop_product_variants.shop_products.category_id", cat);
       if (activeOnly) {
         qb = qb
           .eq("shop_product_variants.is_active", true)
@@ -96061,12 +95233,10 @@ function ShopInventoryPage() {
           out.push(...(r.data || []));
           if ((r.data || []).length < 500) break;
         }
-        const mapped = out
-          .map(invMapRow)
-          .sort(
-            (a, b) =>
-              a.product.localeCompare(b.product) || a.sku.localeCompare(b.sku),
-          );
+        const mapped = out.map(invMapRow).sort(
+          (a, b) =>
+            a.product.localeCompare(b.product) || a.sku.localeCompare(b.sku),
+        );
         INV_FULL_CACHE = mapped;
         if (!alive) return;
         setFullRows(mapped);
@@ -96084,7 +95254,7 @@ function ShopInventoryPage() {
   const stateOf = (r) => {
     const avail = r.available ?? r.on_hand - r.reserved;
     if (avail <= 0) return "out";
-    const t = r.threshold ?? r.low_stock_threshold ?? defaultThr;
+    const t = (r.threshold ?? r.low_stock_threshold) ?? defaultThr;
     if (t != null && avail <= t) return "low";
     return "ok";
   };
@@ -96100,16 +95270,7 @@ function ShopInventoryPage() {
         String(x).toLowerCase().includes(s),
       );
     });
-  }, [
-    fullMode,
-    pageData,
-    fullRows,
-    search,
-    cat,
-    stockF,
-    defaultThr,
-    activeOnly,
-  ]);
+  }, [fullMode, pageData, fullRows, search, cat, stockF, defaultThr, activeOnly]);
   useEffect(() => setPage(0), [search, cat, stockF, activeOnly, pageSize]);
   const total = fullMode ? shown.length : pageTotal;
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
@@ -96257,102 +95418,98 @@ function ShopInventoryPage() {
             </div>
           </div>
           <div className="p-4">
-            <ShopTable
-              heads={[
-                "Product",
-                "SKU",
-                "On hand",
-                "Reserved",
-                "Available",
-                "Alert at",
-                "Level",
-                "",
-              ]}
-              loading={loading && pageRows.length === 0}
-              error={error}
-              empty={!loading && total === 0 ? "No inventory found." : ""}
-              minW={980}
-            >
-              {pageRows.map((r) => {
-                const st = stateOf(r);
-                return (
-                  <tr key={r.variant_id}>
-                    <td className="px-4 py-3">
-                      <div className="font-semibold text-slate-800">
-                        {r.product}
-                      </div>
-                      <div className="text-xs text-slate-400">
-                        {r.label}
-                        {!r.vActive || r.pStatus !== "Active"
-                          ? " · not on sale"
-                          : ""}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-slate-600">{r.sku}</td>
-                    <td className="px-4 py-3">{r.on_hand}</td>
-                    <td className="px-4 py-3">{r.reserved}</td>
-                    <td className="px-4 py-3 font-bold">{r.available}</td>
-                    <td className="px-4 py-3 text-slate-500">
-                      {r.threshold ??
-                        (defaultThr != null ? `${defaultThr} (default)` : "—")}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${st === "out" ? "bg-red-50 text-red-700" : st === "low" ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-700"}`}
+          <ShopTable
+            heads={[
+              "Product",
+              "SKU",
+              "On hand",
+              "Reserved",
+              "Available",
+              "Alert at",
+              "Level",
+              "",
+            ]}
+            loading={loading && pageRows.length === 0}
+            error={error}
+            empty={!loading && total === 0 ? "No inventory found." : ""}
+            minW={980}
+          >
+            {pageRows.map((r) => {
+              const st = stateOf(r);
+              return (
+                <tr key={r.variant_id}>
+                  <td className="px-4 py-3">
+                    <div className="font-semibold text-slate-800">
+                      {r.product}
+                    </div>
+                    <div className="text-xs text-slate-400">
+                      {r.label}
+                      {!r.vActive || r.pStatus !== "Active"
+                        ? " · not on sale"
+                        : ""}
+                    </div>
+                  </td>
+                  <td className="px-4 py-3 text-slate-600">{r.sku}</td>
+                  <td className="px-4 py-3">{r.on_hand}</td>
+                  <td className="px-4 py-3">{r.reserved}</td>
+                  <td className="px-4 py-3 font-bold">{r.available}</td>
+                  <td className="px-4 py-3 text-slate-500">
+                    {r.threshold ??
+                      (defaultThr != null ? `${defaultThr} (default)` : "—")}
+                  </td>
+                  <td className="px-4 py-3">
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${st === "out" ? "bg-red-50 text-red-700" : st === "low" ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-700"}`}
+                    >
+                      {st === "out"
+                        ? "Out of stock"
+                        : st === "low"
+                          ? "Low stock"
+                          : "In stock"}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="flex flex-wrap justify-end gap-1.5">
+                      {canStock && (
+                        <>
+                          <button
+                            type="button"
+                            className={SHOP_BTN_PRIMARY}
+                            onClick={() => setMove({ row: r, type: "receive" })}
+                          >
+                            Receive
+                          </button>
+                          <button
+                            type="button"
+                            className={SHOP_BTN_GHOST}
+                            onClick={() => setMove({ row: r, type: "adjust" })}
+                          >
+                            Adjust
+                          </button>
+                          <button
+                            type="button"
+                            className={SHOP_BTN_GHOST}
+                            onClick={() => setThr(r)}
+                            title="Low-stock alert level"
+                          >
+                            <Icons.Bell size={14} />
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        className={SHOP_BTN_GHOST}
+                        onClick={() => setHist(r)}
+                        title="Movement history"
                       >
-                        {st === "out"
-                          ? "Out of stock"
-                          : st === "low"
-                            ? "Low stock"
-                            : "In stock"}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex flex-wrap justify-end gap-1.5">
-                        {canStock && (
-                          <>
-                            <button
-                              type="button"
-                              className={SHOP_BTN_PRIMARY}
-                              onClick={() =>
-                                setMove({ row: r, type: "receive" })
-                              }
-                            >
-                              Receive
-                            </button>
-                            <button
-                              type="button"
-                              className={SHOP_BTN_GHOST}
-                              onClick={() =>
-                                setMove({ row: r, type: "adjust" })
-                              }
-                            >
-                              Adjust
-                            </button>
-                            <button
-                              type="button"
-                              className={SHOP_BTN_GHOST}
-                              onClick={() => setThr(r)}
-                              title="Low-stock alert level"
-                            >
-                              <Icons.Bell size={14} />
-                            </button>
-                          </>
-                        )}
-                        <button
-                          type="button"
-                          className={SHOP_BTN_GHOST}
-                          onClick={() => setHist(r)}
-                          title="Movement history"
-                        >
-                          <Icons.History size={14} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </ShopTable>
+                        <Icons.History size={14} />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </ShopTable>
           </div>
           {total > 0 && (
             <PaginationBar
@@ -96460,90 +95617,88 @@ function ShopStockModal({ row, startType, onClose, onDone }) {
       busy={busy}
     >
       <div className="cbx-shop-form flex flex-col gap-5">
-        <p className="text-[15px] text-slate-500">
-          On hand <b>{row.on_hand}</b> · Reserved <b>{row.reserved}</b> ·
-          Available <b>{row.available}</b>
-        </p>
-        <div className="flex flex-col gap-5">
-          <ShopField label="Type">
-            <select
-              className={SHOP_INP}
-              value={type}
-              onChange={(e) => setType(e.target.value)}
-            >
-              {SHOP_MOVE_TYPES.map(([k, l]) => (
-                <option key={k} value={k}>
-                  {l}
-                </option>
-              ))}
-            </select>
-          </ShopField>
-          <ShopField
-            label="Quantity *"
-            hint={
-              type === "adjust"
-                ? "Use a negative number to remove stock."
-                : undefined
-            }
+      <p className="text-[15px] text-slate-500">
+        On hand <b>{row.on_hand}</b> · Reserved <b>{row.reserved}</b> ·
+        Available <b>{row.available}</b>
+      </p>
+      <div className="flex flex-col gap-5">
+        <ShopField label="Type">
+          <select
+            className={SHOP_INP}
+            value={type}
+            onChange={(e) => setType(e.target.value)}
           >
-            <input
-              type="number"
-              step="1"
-              className={SHOP_INP}
-              value={qty}
-              onChange={(e) => setQty(e.target.value)}
-            />
-          </ShopField>
-          {row.available > 0 && (
-            <button
-              type="button"
-              className="text-xs font-bold text-red-600 underline"
-              onClick={() => {
-                setType("adjust");
-                setQty(String(-row.available));
-              }}
-            >
-              Remove all available stock ({row.available})
-            </button>
-          )}
-          <ShopField
-            label={type === "receive" ? "Note (optional)" : "Reason *"}
+            {SHOP_MOVE_TYPES.map(([k, l]) => (
+              <option key={k} value={k}>
+                {l}
+              </option>
+            ))}
+          </select>
+        </ShopField>
+        <ShopField
+          label="Quantity *"
+          hint={
+            type === "adjust"
+              ? "Use a negative number to remove stock."
+              : undefined
+          }
+        >
+          <input
+            type="number"
+            step="1"
+            className={SHOP_INP}
+            value={qty}
+            onChange={(e) => setQty(e.target.value)}
+          />
+        </ShopField>
+        {row.available > 0 && (
+          <button
+            type="button"
+            className="text-xs font-bold text-red-600 underline"
+            onClick={() => {
+              setType("adjust");
+              setQty(String(-row.available));
+            }}
           >
-            <input
-              className={SHOP_INP}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-            />
-          </ShopField>
-          {type === "receive" && (
-            <div className="grid grid-cols-3 gap-3">
-              <ShopField label="Supplier">
-                <input
-                  className={SHOP_INP}
-                  value={supplier}
-                  onChange={(e) => setSupplier(e.target.value)}
-                />
-              </ShopField>
-              <ShopField label="Unit cost">
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  className={SHOP_INP}
-                  value={cost}
-                  onChange={(e) => setCost(e.target.value)}
-                />
-              </ShopField>
-              <ShopField label="Reference / PO">
-                <input
-                  className={SHOP_INP}
-                  value={ref}
-                  onChange={(e) => setRef(e.target.value)}
-                />
-              </ShopField>
-            </div>
-          )}
-        </div>
+            Remove all available stock ({row.available})
+          </button>
+        )}
+        <ShopField label={type === "receive" ? "Note (optional)" : "Reason *"}>
+          <input
+            className={SHOP_INP}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+        </ShopField>
+        {type === "receive" && (
+          <div className="grid grid-cols-3 gap-3">
+            <ShopField label="Supplier">
+              <input
+                className={SHOP_INP}
+                value={supplier}
+                onChange={(e) => setSupplier(e.target.value)}
+              />
+            </ShopField>
+            <ShopField label="Unit cost">
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                className={SHOP_INP}
+                value={cost}
+                onChange={(e) => setCost(e.target.value)}
+              />
+            </ShopField>
+            <ShopField label="Reference / PO">
+              <input
+                className={SHOP_INP}
+                value={ref}
+                onChange={(e) => setRef(e.target.value)}
+              />
+            </ShopField>
+          </div>
+        )}
+      </div>
       </div>
     </AppModal>
   );
@@ -99506,7 +98661,8 @@ function ShopDashboardExtras({ dates, reload, k }) {
             <div>
               <strong>{r.order_no}</strong>
               <small>
-                {r.customers?.name || "Customer"} · {fmtIsoDay(r.created_at)}
+                {r.customers?.name || "Customer"} ·{" "}
+                {fmtIsoDay(r.created_at)}
               </small>
               <span className="sd-status">
                 {r.status} · {r.payment_status}
@@ -101437,8 +100593,9 @@ html.cb-admin-dark .cb-app main table td :is(.rounded-full,.rounded-md){border:1
 .jz-customer .jz-menu-row,.jz-customer .jz-menu-row:active,.jz-customer .jz-prof-btn,.jz-customer .jz-prof-btn:active,.jz-customer .jz-lang-pill,.jz-customer .jz-lang-pill:active{scale:1!important;transform:none!important;transition-property:background-color,color!important;}
 .jz-customer .jz-menu-row{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;}
 /* ===== Customer Profile — premium layout ===== */
-.jz-customer .jz-pf-hero{position:relative;margin:calc(-1 * (max(.75rem,env(safe-area-inset-top)) + 44px + .5rem + 4px)) -1rem 0;padding:calc(max(.75rem,env(safe-area-inset-top)) + 44px + .5rem + 4px + 6px) 1rem 18px;background:linear-gradient(180deg,#f3f6fb 0,rgba(243,246,251,.85) 28px,rgba(243,246,251,0) 150px),radial-gradient(110% 80% at 50% 38%,rgba(59,130,246,.30) 0%,rgba(99,102,241,.15) 48%,rgba(255,255,255,0) 78%),linear-gradient(180deg,rgba(219,234,254,.8) 0%,rgba(243,246,251,0) 100%);border-radius:0 0 32px 32px;}
-.jz-customer.cb-cust-dark .jz-pf-hero{background:radial-gradient(120% 90% at 50% 0%,rgba(59,130,246,.30) 0%,rgba(99,102,241,.14) 45%,rgba(0,0,0,0) 75%);}
+.jz-customer .jz-pf-hero{position:relative;margin:calc(-1 * (max(.75rem,env(safe-area-inset-top)) + 44px + .5rem + 4px)) -1rem 0;padding:calc(max(.75rem,env(safe-area-inset-top)) + 44px + .5rem + 4px + 6px) 1rem 18px;--jz-bar:#fff;--jz-bar0:rgba(255,255,255,0);background:linear-gradient(180deg,var(--jz-bar) 0,var(--jz-bar) 14px,var(--jz-bar0) 130px),radial-gradient(110% 80% at 50% 38%,rgba(59,130,246,.30) 0%,rgba(99,102,241,.15) 48%,rgba(255,255,255,0) 78%),linear-gradient(180deg,rgba(219,234,254,.8) 0%,rgba(243,246,251,0) 100%);border-radius:0 0 32px 32px;}
+@media (prefers-color-scheme:dark){.jz-customer .jz-pf-hero{--jz-bar:#1b1b1b;--jz-bar0:rgba(27,27,27,0);}}
+.jz-customer.cb-cust-dark .jz-pf-hero{background:linear-gradient(180deg,var(--jz-bar) 0,var(--jz-bar) 14px,var(--jz-bar0) 130px),radial-gradient(120% 90% at 50% 0%,rgba(59,130,246,.30) 0%,rgba(99,102,241,.14) 45%,rgba(0,0,0,0) 75%);}
 html:has(.jz-customer),body:has(.jz-customer){background:#f3f6fb;}
 html:has(.jz-customer.cb-cust-dark),body:has(.jz-customer.cb-cust-dark){background:#0b1323;}
 /* ===== Customer Shop — premium ===== */
