@@ -3112,26 +3112,23 @@ const NAV_SECTIONS = [
   {
     label: "Operations",
     items: [
-      { label: "Packages / TK", icon: "Package", path: "/packages" },
-      { label: "Scan Center", icon: "ScanBarcode", path: "/scan-center" },
-      { label: "Process Tracking", icon: "Route", path: "/process-tracking" },
-      { label: "Exception Center", icon: "TriangleAlert", path: "/exceptions" },
+      {
+        label: "Packages / Tracking Number",
+        icon: "Package",
+        path: "/packages",
+      },
       { label: "Inbound Origin", icon: "Building2", path: "/inbound-origin" },
       { label: "Outbound Origin", icon: "Truck", path: "/outbound-origin" },
-      {
-        label: "Shipment Lookup",
-        icon: "PackageSearch",
-        path: "/shipment-lookup",
-      },
+      { label: "Order Auditing", icon: "BadgeCheck", path: "/order-auditing" },
       {
         label: "CN Purchase Orders",
         icon: "ShoppingCart",
         path: "/cn-orders",
       },
       {
-        label: "Order Auditing",
-        icon: "ClipboardCheck",
-        path: "/order-auditing",
+        label: "Shipment Lookup",
+        icon: "PackageSearch",
+        path: "/shipment-lookup",
       },
     ],
   },
@@ -3142,6 +3139,11 @@ const NAV_SECTIONS = [
         label: "W.H Arrived (Destination)",
         icon: "ClipboardCheck",
         path: "/wh-arrived",
+      },
+      {
+        label: "Shipping To Branch",
+        icon: "Bus",
+        path: "/shipping-to-branch",
       },
       { label: "Cambodia Warehouse", icon: "Warehouse", path: "/kh-warehouse" },
       { label: "Sorting", icon: "ListOrdered", path: "/sorting" },
@@ -3344,13 +3346,13 @@ const PERMISSION_GROUPS = [
   },
   {
     key: "tk",
-    label: "TK / Packages",
+    label: "Tracking Number / Packages",
     perms: [
-      ...crudPerms("tk", "TK"),
-      ["tk.scan", "Scan TK (Inbound / Outbound Origin)"],
-      ["tk.manage_inbound", "Measure TK & Inbound Status"],
-      ["tk.process", "Advance TK Status"],
-      ["tk.remeasure", "Re-measure TK (Cambodia)"],
+      ...crudPerms("tk", "Tracking Number"),
+      ["tk.scan", "Scan Tracking Number (Inbound / Outbound Origin)"],
+      ["tk.manage_inbound", "Measure Tracking Number & Inbound Status"],
+      ["tk.process", "Advance Tracking Number Status"],
+      ["tk.remeasure", "Re-measure Tracking Number (Cambodia)"],
       ["tk.freight_override", "Override Freight Fee"],
     ],
   },
@@ -3370,9 +3372,14 @@ const PERMISSION_GROUPS = [
     perms: [
       ...crudPerms("arrival", "Arrival"),
       ["wh_arrived.view", "View W.H Arrived"],
+      ["ship_branch.view", "Shipping To Branch: view listing (read only)"],
+      [
+        "ship_branch.scan",
+        "Shipping To Branch: scan Tracking Number (updates status automatically)",
+      ],
       ["kh_warehouse.view", "View Cambodia Warehouse"],
       ["sorting.view", "View Sorting"],
-      ["sorting.scan", "Scan TK for Sorting"],
+      ["sorting.scan", "Scan Tracking Number for Sorting"],
       ["sorting.process", "Confirm Sorting"],
       ...crudPerms("delivery", "Delivery"),
     ],
@@ -3427,7 +3434,7 @@ const PERMISSION_GROUPS = [
     key: "complete",
     label: "Complete Order",
     perms: [
-      ["complete.shipment", "Complete Order — Shipment (TK)"],
+      ["complete.shipment", "Complete Order — Shipment (Tracking Number)"],
       ["complete.parse_link", "Complete Order — Parse Link (CN Order)"],
     ],
   },
@@ -3466,7 +3473,10 @@ const PERMISSION_GROUPS = [
     label: "Order Auditing",
     perms: [
       ["order_audit.view", "Order Auditing: view late orders (read only)"],
-      ["order_audit.update", "Order Auditing: update orders / TK from MORE"],
+      [
+        "order_audit.update",
+        "Order Auditing: update orders / Tracking Number from MORE",
+      ],
       ["order_audit.settings", "Order Auditing: manage Late rules (days)"],
     ],
   },
@@ -3554,6 +3564,7 @@ const PATH_VIEW = {
   "/shipment-lookup": "lookup.view",
   "/arrival": "arrival.view",
   "/wh-arrived": "wh_arrived.view",
+  "/shipping-to-branch": "ship_branch.view",
   "/kh-warehouse": "kh_warehouse.view",
   "/sorting": "sorting.view",
   "/wh-received": "sorting.view",
@@ -3652,6 +3663,7 @@ const DASHBOARD_CHINA_HINTS = [
   "lookup.view",
   "arrival.view",
   "wh_arrived.view",
+  "ship_branch.view",
   "kh_warehouse.view",
   "sorting.view",
   "delivery.view",
@@ -3782,10 +3794,12 @@ function seedRoles() {
         "container.receive",
         "arrival.view",
         "wh_arrived.view",
+        "ship_branch.view",
         "kh_warehouse.view",
         "sorting.view",
         "sorting.scan",
         "sorting.process",
+        "ship_branch.scan",
         "delivery.view",
         "customer.view",
         "exception.view",
@@ -3807,9 +3821,11 @@ function seedRoles() {
         "lookup.view",
         "arrival.view",
         "wh_arrived.view",
+        "ship_branch.view",
         "sorting.view",
         "sorting.scan",
         "sorting.process",
+        "ship_branch.scan",
         "delivery.view",
       ],
       { description: "Front-line warehouse operator." },
@@ -3846,10 +3862,12 @@ function seedRoles() {
         "arrival.view",
         "arrival.create",
         "wh_arrived.view",
+        "ship_branch.view",
         "kh_warehouse.view",
         "sorting.view",
         "sorting.scan",
         "sorting.process",
+        "ship_branch.scan",
         "delivery.view",
         "delivery.create",
       ],
@@ -4055,9 +4073,13 @@ function assignableRoles(user) {
 }
 
 function assertCanAssignRole(user, roleName) {
-  requirePermission(user, "user.assign_role", "អ្នកគ្មានសិទ្ធិកំណត់ Role ទេ");
+  requirePermission(
+    user,
+    "user.assign_role",
+    "You do not have permission to assign roles.",
+  );
   if (!assignableRoles(user).some((r) => r.name === roleName))
-    throw new Error(`អ្នកមិនអាចកំណត់ Role "${roleName}" បានទេ`);
+    throw new Error(`You cannot assign the role "${roleName}" `);
 }
 
 // ---- Department / warehouse data scope -------------------------------------
@@ -4389,9 +4411,9 @@ const openPkgRow = (navigate) => (row, e) => {
 
 const MODULES = {
   "/packages": {
-    title: "Packages / TK",
+    title: "Packages / Tracking Number",
     subtitle: "Every package from China Warehouse to final delivery",
-    primaryAction: "New TK",
+    primaryAction: "New Tracking Number",
     stats: [
       {
         icon: "Package",
@@ -4585,8 +4607,8 @@ const MODULES = {
   "/inbound-origin": {
     title: "Inbound Origin",
     subtitle:
-      "Receive goods at China Warehouse — scan TK, weight, dimensions and QC",
-    primaryAction: "Scan TK",
+      "Receive goods at China Warehouse — scan Tracking Number, weight, dimensions and QC",
+    primaryAction: "Scan Tracking Number",
     stats: [
       {
         icon: "LogIn",
@@ -4639,12 +4661,12 @@ const MODULES = {
   "/outbound-origin": {
     title: "Outbound Origin",
     subtitle:
-      "Outbound processing from China Warehouse — scan TK to confirm loading",
+      "Outbound processing from China Warehouse — scan Tracking Number to confirm loading",
     // Same TK registry as Packages / TK and Inbound Origin (see
     // PackageTrackingContext) — a TK only appears here once it's been
     // scanned out, and its Status is the same shared Status shown
     // everywhere else that TK appears.
-    primaryAction: "Scan TK",
+    primaryAction: "Scan Tracking Number",
     stats: [
       {
         icon: "LogOut",
@@ -4699,7 +4721,7 @@ const MODULES = {
 
   "/shipments": {
     title: "Shipments",
-    subtitle: "Shipments that group multiple TKs",
+    subtitle: "Shipments that group multiple Tracking Numbers",
     stats: [
       {
         icon: "Truck",
@@ -4748,7 +4770,7 @@ const MODULES = {
 
   "/kh-warehouse": {
     title: "Cambodia Warehouse",
-    subtitle: "Receive containers and TKs at Cambodia Warehouse",
+    subtitle: "Receive containers and Tracking Numbers at Cambodia Warehouse",
     stats: [
       {
         icon: "Warehouse",
@@ -4775,11 +4797,11 @@ const MODULES = {
 
   "/sorting": {
     title: "Warehouse Sorting",
-    subtitle: "Sort TKs by customer and location",
+    subtitle: "Sort Tracking Numbers by customer and location",
     // Same shared TK registry as Packages / TK, Inbound Origin and
     // Outbound Origin (see PackageTrackingContext / STAGE_LIST_PAGES) — a
     // TK only appears here once it's reached "Inbound Warehouse".
-    primaryAction: "Scan TK",
+    primaryAction: "Scan Tracking Number",
     columns: [
       col("tk", "Tracking Number", {
         strong: true,
@@ -4919,7 +4941,8 @@ const MODULES = {
 
   "/customer-transfer": {
     title: "Customer ID Transfer",
-    subtitle: "Transfer TKs between Customer IDs without deleting history",
+    subtitle:
+      "Transfer Tracking Numbers between Customer IDs without deleting history",
     primaryAction: "New Transfer",
     columns: [
       col("tk", "Tracking Number", {
@@ -5026,7 +5049,7 @@ const MODULES = {
   "/exceptions": {
     title: "Exception Center",
     subtitle:
-      "All TKs currently in exception (weight difference, missing, etc.)",
+      "All Tracking Numbers currently in exception (weight difference, missing, etc.)",
     columns: [
       col("tk", "Tracking Number", {
         strong: true,
@@ -5582,24 +5605,31 @@ function cnShipReqState(parcels, canPayShip) {
 
 function shippingFeeText(p) {
   const f = shippingFeeOf(p);
-  if (f.state === "none") return "—";
-  return f.state === "due" ? `Due ${money(f.due)}` : `Paid ${money(f.total)}`;
+  if (f.state === "none") return "Needs check";
+  return f.state === "due"
+    ? `Unpaid ${money(f.due)}`
+    : `Paid ${money(f.total)}`;
 }
 
 function ShippingFeeCell({ row }) {
   const f = shippingFeeOf(row);
-  if (f.state === "none") return <span className="text-ink-600/40">—</span>;
+  if (f.state === "none")
+    return (
+      <span className="inline-flex items-center whitespace-nowrap rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-[#DC2626]">
+        Needs check
+      </span>
+    );
   if (f.state === "paid")
     return (
       <div className="leading-tight">
-        <div className="font-semibold text-signal-teal">{money(f.total)}</div>
-        <div className="text-[11px] text-signal-teal/80">Paid</div>
+        <div className="font-bold text-[#16A34A]">{money(f.total)}</div>
+        <div className="text-[11px] font-semibold text-[#16A34A]">Paid</div>
       </div>
     );
   return (
     <div className="leading-tight">
-      <div className="font-semibold text-[#B87415]">{money(f.due)}</div>
-      <div className="text-[11px] text-ink-600/55">Shipping fee</div>
+      <div className="font-bold text-[#DC2626]">{money(f.due)}</div>
+      <div className="text-[11px] font-semibold text-[#DC2626]">Unpaid</div>
     </div>
   );
 }
@@ -6391,7 +6421,7 @@ function PaginationBar({
   return (
     <div className="flex items-center justify-between gap-2 flex-wrap px-4 lg:px-5 py-3 border-t border-mist-200 text-xs text-ink-600/50">
       <span>
-        បង្ហាញ {shown} នៃ {total.toLocaleString("en-US")} លទ្ធផល
+        Showing {shown} of {total.toLocaleString("en-US")} results
       </span>
       <div className="flex items-center gap-1">
         <button
@@ -6798,13 +6828,13 @@ async function createOrderRemote(customer, platform, route = {}) {
   if (error) {
     if (/china_wh_code|kh_branch_code/.test(error.message || ""))
       throw new Error(
-        "orders.china_wh_code / kh_branch_code មិនទាន់មាន — សូមរត់ SQL migration Warehouse (មើលកំណត់ចំណាំ lib/warehouses.js) សិន",
+        "orders.china_wh_code / kh_branch_code does not exist yet — please run the Warehouse SQL migration first (see notes in lib/warehouses.js)",
       );
     throw error;
   }
   if (!data.order_no)
     throw new Error(
-      "orders.order_no មិនទាន់មាន — សូមរត់ SQL migration (មើលកំណត់ចំណាំ lib/cargo.js) សិន",
+      "orders.order_no does not exist yet — please run the SQL migration first (see notes in lib/cargo.js)",
     );
   return data;
 }
@@ -6921,7 +6951,7 @@ const CUSTOMER_WH_KEY = "cargo_bridge_customer_wh";
 // Kept false so old TKs created before this feature can still arrive.
 const REQUIRE_BRANCH_ON_ARRIVAL = false;
 const WH_TABLE_HINT =
-  "តារាង warehouses មិនទាន់មាន — សូមរត់ SQL migration Warehouse (មើលកំណត់ចំណាំ lib/warehouses.js) សិន";
+  "Table warehouses does not exist yet — please run the Warehouse SQL migration first (see notes in lib/warehouses.js)";
 
 function lsRead(key, fallback) {
   try {
@@ -7042,18 +7072,18 @@ function validateOrderRoute(china, kh, list, tr) {
   if (!kh)
     return T(
       "Please select a Cambodia Receiving Branch",
-      "សូមជ្រើសរើស Cambodia Receiving Branch",
+      "Please select a Cambodia Receiving Branch",
     );
   if (list.length) {
     if (!whIsActive(list, china, "china"))
       return T(
         `China Warehouse "${china}" is not Active`,
-        `China Warehouse "${china}" មិន Active`,
+        `China Warehouse "${china}" is not Active`,
       );
     if (!whIsActive(list, kh, "cambodia"))
       return T(
         `Cambodia Branch "${kh}" is not Active`,
-        `Cambodia Branch "${kh}" មិន Active`,
+        `Cambodia Branch "${kh}" is not Active`,
       );
   }
   return "";
@@ -7098,17 +7128,17 @@ function useWarehouses() {
       .trim()
       .toUpperCase();
     const name = String(values.name || "").trim();
-    if (!code) throw new Error("Code ត្រូវការ");
-    if (!name) throw new Error("Name ត្រូវការ");
+    if (!code) throw new Error("Code is required");
+    if (!name) throw new Error("Name is required");
     if (type === "cambodia" && !String(values.province || "").trim())
-      throw new Error("Province ត្រូវការសម្រាប់ Cambodia Branch");
+      throw new Error("Province is required for a Cambodia Branch");
     if (
       rows.some(
         (w) =>
           w.code.toLowerCase() === code.toLowerCase() && w.id !== existing?.id,
       )
     )
-      throw new Error(`Code "${code}" មានរួចហើយ`);
+      throw new Error(`Code "${code}" already exists`);
     const t = (v) => String(v || "").trim();
     const clean = {
       type,
@@ -7144,7 +7174,9 @@ function useWarehouses() {
     const { data, error } = await req.select("*").single();
     if (error)
       throw new Error(
-        error.code === "23505" ? `Code "${code}" មានរួចហើយ` : error.message,
+        error.code === "23505"
+          ? `Code "${code}" already exists`
+          : error.message,
       );
     setRows((prev) =>
       existing
@@ -7221,7 +7253,7 @@ async function ensureCustomerInboundAddress(
   whList = [],
   userName = "System",
 ) {
-  if (!customer?.id) throw new Error("Customer ID មិនត្រឹមត្រូវ");
+  if (!customer?.id) throw new Error("Invalid Customer ID");
 
   const activeBranches = (whList || []).filter(
     (w) => w.type === "cambodia" && w.status === "Active",
@@ -7249,7 +7281,7 @@ async function ensureCustomerInboundAddress(
   }
   if (!branchCode) {
     throw new Error(
-      "មិនទាន់មាន Cambodia Receiving Branch Active សម្រាប់បង្កើត Location",
+      "No active Cambodia Receiving Branch available to create a Location",
     );
   }
 
@@ -7368,7 +7400,7 @@ async function saveCustomerDefaults(customerCode, patch) {
       .eq("customer_code", customerCode);
     if (error)
       throw new Error(
-        `${error.message} — សូមរត់ SQL migration Warehouse (customers.default_*) សិន`,
+        `${error.message} — please run the Warehouse SQL migration (customers.default_*) first`,
       );
     return;
   }
@@ -7470,7 +7502,7 @@ async function updateOrderRoute(order, patch) {
   if (error)
     throw new Error(
       /china_wh_code|kh_branch_code/.test(error.message || "")
-        ? "orders.china_wh_code / kh_branch_code មិនទាន់មាន — សូមរត់ SQL migration Warehouse សិន"
+        ? "orders.china_wh_code / kh_branch_code does not exist yet — please run the Warehouse SQL migration first"
         : error.message,
     );
   return data;
@@ -7504,7 +7536,7 @@ function WarehouseSelect({
         value={value || ""}
         disabled={disabled}
         onChange={onChange}
-        placeholder={tr("— Select —", "— ជ្រើសរើស —")}
+        placeholder={tr("— Select —", "— Select —")}
         searchLabel={label}
         options={options.map((w) => ({
           value: w.code,
@@ -7555,7 +7587,7 @@ function OrderRouteCard({ order, onUpdated }) {
     const changedKh = kh !== (order.kh_branch_code || "");
     if (!changedChina && !changedKh) return setEditing(false);
     if (!missing && !reason.trim())
-      return setError("សូមបញ្ចូលមូលហេតុនៃការប្តូរ (Reason)");
+      return setError("Please enter the reason for the change (Reason)");
     setSaving(true);
     try {
       const by = user?.name || "Admin";
@@ -7596,7 +7628,7 @@ function OrderRouteCard({ order, onUpdated }) {
       onUpdated?.({ ...order, ...updated });
       setEditing(false);
     } catch (err) {
-      setError(err.message || "មិនអាចSaveបានទេ");
+      setError(err.message || "Could not save");
     } finally {
       setSaving(false);
     }
@@ -7614,7 +7646,7 @@ function OrderRouteCard({ order, onUpdated }) {
             onClick={() => setEditing(true)}
             className="text-xs text-signal-blue hover:underline"
           >
-            {missing ? "កំណត់ Warehouse" : "ប្តូរ Warehouse / Branch"}
+            {missing ? "Set Warehouse" : "Change Warehouse / Branch"}
           </button>
         )}
       </div>
@@ -7624,7 +7656,7 @@ function OrderRouteCard({ order, onUpdated }) {
             <span>{whName(list, order.china_wh_code)}</span>
           ) : (
             <span className="text-signal-red">
-              China Warehouse: មិនទាន់កំណត់
+              China Warehouse: Not set yet
             </span>
           )}
           <ArrowRight size={13} className="text-ink-600/40" />
@@ -7632,7 +7664,7 @@ function OrderRouteCard({ order, onUpdated }) {
             <span>{whName(list, order.kh_branch_code)}</span>
           ) : (
             <span className="text-signal-red">
-              Cambodia Branch: មិនទាន់កំណត់
+              Cambodia Branch: Not set yet
             </span>
           )}
         </div>
@@ -7650,8 +7682,8 @@ function OrderRouteCard({ order, onUpdated }) {
           />
           {chinaLocked && (
             <p className="text-[11px] text-ink-600/50">
-              មិនអាចប្តូរ China Warehouse បានទេ ព្រោះ Order នេះមាន TK
-              ចូលឃ្លាំងរួចហើយ
+              The China Warehouse cannot be changed because this Order has a
+              Tracking Number that has already entered the warehouse
             </p>
           )}
           <WarehouseSelect
@@ -7664,7 +7696,7 @@ function OrderRouteCard({ order, onUpdated }) {
           />
           {!missing && (
             <div>
-              <label className={LABEL_CLS}>មូលហេតុ (Reason) *</label>
+              <label className={LABEL_CLS}>Reason *</label>
               <input
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
@@ -7679,7 +7711,7 @@ function OrderRouteCard({ order, onUpdated }) {
               onClick={save}
               className="text-sm font-medium bg-signal-blue text-white px-3 py-1.5 rounded-md disabled:opacity-60"
             >
-              {saving ? "កំពុងSave..." : "Save"}
+              {saving ? "Saving..." : "Save"}
             </button>
             {!(missing && canEdit) && (
               <button
@@ -7786,7 +7818,7 @@ function compressImage(file, maxSide = 1280, quality = 0.72) {
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
-      reject(new Error("មិនអាចអានរូបភាពនេះបានទេ"));
+      reject(new Error("Could not read this image"));
     };
     img.src = url;
   });
@@ -7795,7 +7827,7 @@ function compressImage(file, maxSide = 1280, quality = 0.72) {
 function openPhotoDb() {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === "undefined")
-      return reject(new Error("IndexedDB មិនអាចប្រើបាន"));
+      return reject(new Error("IndexedDB is not available"));
     const req = indexedDB.open("cargo_bridge_photos", 1);
     req.onupgradeneeded = () =>
       req.result.createObjectStore("photos", { keyPath: "tk" });
@@ -7894,14 +7926,14 @@ async function savePhotos(meta, photos) {
   try {
     await savePhotosLocal(meta, photos);
   } catch (err) {
-    warning = `មិនអាចSaveរូបភាពក្នុង browser បានទេ: ${err.message}`;
+    warning = `Could not save the image in the browser: ${err.message}`;
   }
   if (supabase) {
     try {
       await uploadPhotosRemote(meta, photos);
       warning = "";
     } catch (err) {
-      warning = `Upload រូបភាពទៅ Supabase មិនបានជោគជ័យ: ${err.message}`;
+      warning = `Image upload to Supabase failed: ${err.message}`;
     }
   }
   return warning;
@@ -8003,14 +8035,14 @@ async function syncPackagePhotos(meta, original, current) {
         if (error) throw error;
         if (!data?.length && _isUuid(p.id))
           throw new Error(
-            "មិនមានសិទ្ធិលុប (ពិនិត្យ RLS delete policy លើ cargo_photos)",
+            "No permission to delete (check the RLS delete policy on cargo_photos)",
           );
         await supabase.storage
           .from("cargo-photos")
           .remove([_photoPath(tk, p)])
           .catch(() => {});
       } catch (err) {
-        problems.push(`លុបរូបមិនបាន: ${err.message}`);
+        problems.push(`Could not delete photo: ${err.message}`);
       }
     }
     for (const p of recat) {
@@ -8021,14 +8053,14 @@ async function syncPackagePhotos(meta, original, current) {
         );
         if (error) throw error;
       } catch (err) {
-        problems.push(`ប្តូរប្រភេទរូបមិនបាន: ${err.message}`);
+        problems.push(`Could not change photo type: ${err.message}`);
       }
     }
     if (added.length) {
       try {
         await uploadPhotosRemote(meta, added);
       } catch (err) {
-        problems.push(`Upload រូបមិនបាន: ${err.message}`);
+        problems.push(`Could not upload photo: ${err.message}`);
       }
     }
   }
@@ -8456,7 +8488,7 @@ function PackageTrackingProvider({ children }) {
   // Supabase is configured; falls back to local-only state in UI-only mode.
   async function upsertPackage(values) {
     const tk = String(values.tk || "").trim();
-    if (!tk) throw new Error("TK Number ត្រូវការ");
+    if (!tk) throw new Error("Tracking Number is required");
 
     if (supabase) {
       const existing = findPackage(tk);
@@ -8504,7 +8536,8 @@ function PackageTrackingProvider({ children }) {
           }
           if (!existingDb?.id) {
             throw new Error(
-              inserted.error.message || `TK "${tk}" មានរួចហើយក្នុងប្រព័ន្ធ`,
+              inserted.error.message ||
+                `Tracking Number "${tk}" already exists in the system`,
             );
           }
           const retry = await supabase
@@ -8566,7 +8599,9 @@ function PackageTrackingProvider({ children }) {
       if (error) throw error;
       // RLS blocks a delete silently (0 rows, no error) — treat as failure.
       if (!data?.length)
-        throw new Error("Server មិនអនុញ្ញាតឱ្យលុបទេ (គ្មានសិទ្ធិ Super Admin)");
+        throw new Error(
+          "The server did not allow deletion (Super Admin permission required)",
+        );
     }
     setPackages((prev) =>
       prev.filter((p) => String(p.tk).trim().toLowerCase() !== key),
@@ -8718,7 +8753,7 @@ function PackageTrackingProvider({ children }) {
   // → Ready for Shipment, or Exception) and records it in the history.
   async function updateInboundStatus(tk, status, userName, remark) {
     if (status === "Exception" && !String(remark || "").trim())
-      throw new Error("សូមបញ្ចូល Remark សម្រាប់ Exception");
+      throw new Error("Please enter a Remark for the Exception");
     const existing = findPackage(tk);
     await upsertPackage({
       tk,
@@ -9078,7 +9113,7 @@ function CustomerPicker({
                     ? tr("Customer Not Found", "រកមិនឃើញអតិថិជន")
                     : tr(
                         "Customer not found — please create it on the Customers page first",
-                        "រកមិនឃើញអតិថិជន — សូមបង្កើតនៅទំព័រអតិថិជនសិន",
+                        "Customer not found — please create the customer on the Customers page first",
                       )}
                 </p>
               )}
@@ -9163,7 +9198,7 @@ function OrderPicker({ customer, value, onChange }) {
   if (!customer) {
     return (
       <div className="text-xs text-ink-600/45 border border-dashed border-mist-200 rounded-md px-3 py-2">
-        សូមផ្ទៀងផ្ទាត់ Customer ID សិន ដើម្បីមើល/Create Order
+        Please verify the Customer ID first to view / Create Order
       </div>
     );
   }
@@ -9210,7 +9245,7 @@ function OrderPicker({ customer, value, onChange }) {
       setChina("");
       setKh("");
     } catch (err) {
-      setError(err.message || "មិនអាចCreate Order បានទេ");
+      setError(err.message || "Could not create the Order");
     } finally {
       setSaving(false);
     }
@@ -9242,7 +9277,7 @@ function OrderPicker({ customer, value, onChange }) {
         <div className="border border-mist-200 rounded-md p-3 space-y-2">
           {error && <p className="text-xs text-signal-red">{error}</p>}
           <p className="text-xs text-ink-600/50">
-            Order ID (JZEYYMMDD###) នឹងត្រូវបានបង្កើតស្វ័យប្រវត្តិ
+            Order ID (JZEYYMMDD###) will be generated automatically
           </p>
           <input
             value={platform}
@@ -9272,7 +9307,7 @@ function OrderPicker({ customer, value, onChange }) {
                 checked={saveDefault}
                 onChange={(e) => setSaveDefault(e.target.checked)}
               />
-              ដាក់ជា Default របស់ Customer នេះ (មិនប៉ះពាល់ Order ចាស់)
+              Set as this Customer's Default (existing Orders are not affected)
             </label>
           )}
           <div className="flex gap-2">
@@ -9282,7 +9317,7 @@ function OrderPicker({ customer, value, onChange }) {
               onClick={handleCreateOrder}
               className="text-sm font-medium bg-signal-blue text-white px-3 py-1.5 rounded-md disabled:opacity-60"
             >
-              {saving ? "កំពុងបង្កើត..." : "Create Order"}
+              {saving ? "Creating..." : "Create Order"}
             </button>
             <button
               type="button"
@@ -9352,7 +9387,7 @@ function CustomerNotFound({ query }) {
   const who = user?.name || "China Warehouse";
   const message = tr(
     `Please create a new Customer — Customer ID "${query.trim()}" was not found in the system (requested by ${who})`,
-    `សូមបង្កើតអតិថិជនថ្មី — Customer ID "${query.trim()}" រកមិនឃើញក្នុងប្រព័ន្ធ (ស្នើដោយ ${who})`,
+    `Please create a new customer — Customer ID "${query.trim()}" was not found in the system (requested by ${who})`,
   );
 
   async function copyRequest() {
@@ -9364,7 +9399,7 @@ function CustomerNotFound({ query }) {
       window.prompt(
         tr(
           "Copy this message and send it to Admin / Customer Service:",
-          "Copy សារនេះផ្ញើទៅ Admin / Customer Service:",
+          "Copy this message and send it to Admin / Customer Service:",
         ),
         message,
       );
@@ -9381,8 +9416,8 @@ function CustomerNotFound({ query }) {
           </div>
           <div className="text-signal-red/80 mt-0.5">
             {tr(
-              "Cannot create the TK — a TK must be linked to an existing Customer ID. Please contact Admin or Customer Service to create the Customer first.",
-              "មិនអាចបង្កើត TK បានទេ — TK ត្រូវភ្ជាប់ជាមួយ Customer ID ដែលមានស្រាប់។ សូមទាក់ទង Admin ឬ Customer Service ឱ្យបង្កើតអតិថិជនសិន។",
+              "Cannot create the Tracking Number — a Tracking Number must be linked to an existing Customer ID. Please contact Admin or Customer Service to create the Customer first.",
+              "Could not create the Tracking Number — a Tracking Number must be linked to an existing Customer ID. Please contact Admin or Customer Service to create the customer first.",
             )}
           </div>
         </div>
@@ -9426,7 +9461,7 @@ function PhotoUploader({
     emptyHint ??
     tr(
       "No images yet — at least 1 photo required",
-      "មិនទាន់មានរូបភាព — ត្រូវការយ៉ាងតិច ១ សន្លឹក",
+      "No photos yet — at least 1 is required",
     );
   const [category, setCategory] = useState(categories[0]);
   const [busy, setBusy] = useState(false);
@@ -9586,6 +9621,174 @@ function PhotoUploader({
 // Cargo type + size (S/M/L or > L by CBM) + dimensions → the read-only
 // calculation card. Everything recomputes on each change; only roles in
 // FREIGHT_OVERRIDE_ROLES can override the final fee.
+// Cargo-type picker (Normal / Sensitive) as selectable cards with CBM rate.
+function CargoPicker({ value, onChange, labelOf }) {
+  const shipping =
+    getSystemSettings().shipping || DEFAULT_SYSTEM_SETTINGS.shipping;
+  const cur = shipping.currency || "USD";
+  const fmtR = (n) => {
+    const v = Number(n || 0);
+    const t = Number.isInteger(v) ? String(v) : String(Number(v.toFixed(2)));
+    return cur === "USD" ? `$${t}` : `${cur} ${t}`;
+  };
+  return (
+    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+      {CARGO_TYPES.map((t) => {
+        const on = value === t;
+        const Ico = t === "Sensitive" ? Icons.ShieldAlert || Package : Package;
+        return (
+          <button
+            key={t}
+            type="button"
+            onClick={() => onChange(t)}
+            aria-pressed={on}
+            className={`relative flex items-center gap-3 rounded-xl border-2 px-3 py-3 text-left transition-colors ${
+              on
+                ? "border-[#2563EB] bg-[#EFF6FF]"
+                : "border-mist-200 bg-white hover:border-[#93C5FD]"
+            }`}
+          >
+            <span
+              className={`grid h-12 w-12 shrink-0 place-items-center rounded-lg ${on ? "bg-white text-[#2563EB]" : "bg-slate-100 text-slate-500"}`}
+            >
+              <Ico size={24} />
+            </span>
+            <span className="min-w-0 pr-6">
+              <span className="block text-sm font-bold text-ink-900">
+                {labelOf ? labelOf(t) : `${t} Cargo`}
+              </span>
+              <span className="block text-lg font-bold text-[#2563EB]">
+                {fmtR(cargoPolicyFor(t, shipping).cbmRate)}
+                <span className="ml-1 text-xs font-medium text-ink-600/60">
+                  / CBM
+                </span>
+              </span>
+            </span>
+            {on && (
+              <Icons.CheckCircle2
+                size={20}
+                className="absolute right-3 top-3 text-[#2563EB]"
+              />
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// Package-type picker (Small Package / Dimension Based) as selectable cards.
+function TypePicker({ value, onChange, small, dim }) {
+  const items = [
+    [
+      "small_package",
+      small?.title || "Small Package",
+      small?.desc || "Select Size S / M / L — fixed price",
+      Icons.Boxes || Package,
+    ],
+    [
+      "dimension_based",
+      dim?.title || "Dimension Based",
+      dim?.desc || "Measure actual size and calculate by CBM",
+      Icons.Ruler || Package,
+    ],
+  ];
+  return (
+    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+      {items.map(([v, title, desc, Ico]) => {
+        const on = value === v;
+        return (
+          <button
+            key={v}
+            type="button"
+            onClick={() => onChange(v)}
+            aria-pressed={on}
+            className={`relative flex items-center gap-3 rounded-xl border-2 px-3 py-3 text-left transition-colors ${
+              on
+                ? "border-[#2563EB] bg-[#EFF6FF]"
+                : "border-mist-200 bg-white hover:border-[#93C5FD]"
+            }`}
+          >
+            <span
+              className={`grid h-12 w-12 shrink-0 place-items-center rounded-lg ${on ? "bg-white text-[#2563EB]" : "bg-slate-100 text-slate-500"}`}
+            >
+              <Ico size={24} />
+            </span>
+            <span className="min-w-0 pr-6">
+              <span className="block text-sm font-bold text-ink-900">
+                {title}
+              </span>
+              <span className="block text-xs text-ink-600/65">{desc}</span>
+            </span>
+            {on && (
+              <Icons.CheckCircle2
+                size={20}
+                className="absolute right-3 top-3 text-[#2563EB]"
+              />
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// Package-size picker (Small / Medium / Large) shown as selectable cards with
+// the configured fixed price, used by every Small Package form.
+const SIZE_PICK_NAMES = { S: "Small", M: "Medium", L: "Large" };
+function SizePicker({ value, onChange, rates, currency }) {
+  const shipping =
+    getSystemSettings().shipping || DEFAULT_SYSTEM_SETTINGS.shipping;
+  const r = rates || shipping.sizeRates || {};
+  const cur = currency || shipping.currency || "USD";
+  const fmtP = (n) => {
+    const v = Number(n);
+    if (!Number.isFinite(v)) return "—";
+    const t = Number.isInteger(v) ? String(v) : String(Number(v.toFixed(2)));
+    return cur === "USD" ? `$${t}` : `${cur} ${t}`;
+  };
+  return (
+    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+      {["S", "M", "L"].map((z) => {
+        const on = value === z;
+        return (
+          <button
+            key={z}
+            type="button"
+            onClick={() => onChange(z)}
+            aria-pressed={on}
+            className={`relative flex items-center gap-3 rounded-xl border-2 px-3 py-3 text-left transition-colors ${
+              on
+                ? "border-[#2563EB] bg-[#EFF6FF]"
+                : "border-mist-200 bg-white hover:border-[#93C5FD]"
+            }`}
+          >
+            <span
+              className={`grid h-12 w-12 shrink-0 place-items-center rounded-lg ${on ? "bg-white text-[#2563EB]" : "bg-slate-100 text-slate-500"}`}
+            >
+              <Package size={24} />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-sm font-bold text-ink-900">
+                {SIZE_PICK_NAMES[z]}
+              </span>
+              <span className="block text-xl font-bold text-[#2563EB]">
+                {fmtP(r[z])}
+              </span>
+            </span>
+            {on && (
+              <Icons.CheckCircle2
+                size={20}
+                className="absolute right-3 top-3 text-[#2563EB]"
+              />
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function segBtn(selected) {
   return `flex-1 min-h-[44px] px-3 py-2 rounded-md border text-sm font-medium transition-colors ${
     selected
@@ -9659,7 +9862,7 @@ function CargoCalculator({
         <p className="text-xs text-ink-600/50 mt-1.5">
           {tr(
             "Land / Sea: freight by Size S/M/L or CBM. Air: freight by KG.",
-            "ផ្លូវគោក / ផ្លូវទឹក៖ ថ្លៃដឹកតាមទំហំ S/M/L ឬ CBM។ ផ្លូវអាកាស៖ ថ្លៃដឹកតាម KG។",
+            "Land / Sea: freight is charged by S/M/L size or CBM. Air: freight is charged by KG.",
           )}
         </p>
       </div>
@@ -9670,38 +9873,24 @@ function CargoCalculator({
             <label className={LABEL_CLS}>
               {tr("Package Type", "ប្រភេទកញ្ចប់")}
             </label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => selectPackageType("small_package")}
-                className={`${segBtn(form.packageType === "small_package")} text-left px-4`}
-              >
-                <span className="block font-semibold">
-                  📦 {tr("Small Package", "កញ្ចប់តូច")}
-                </span>
-                <span className="block text-[11px] font-normal opacity-75 mt-0.5">
-                  {tr(
-                    "Select Size S / M / L — fixed price",
-                    "ជ្រើសរើសទំហំ S / M / L — តម្លៃថេរ",
-                  )}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => selectPackageType("dimension_based")}
-                className={`${segBtn(form.packageType === "dimension_based")} text-left px-4`}
-              >
-                <span className="block font-semibold">
-                  📐 {tr("Dimension Based", "គិតតាមវិមាត្រ")}
-                </span>
-                <span className="block text-[11px] font-normal opacity-75 mt-0.5">
-                  {tr(
-                    "Measure actual size and calculate by CBM",
-                    "វាស់ទំហំពិត ហើយគណនាតាម CBM",
-                  )}
-                </span>
-              </button>
-            </div>
+            <TypePicker
+              value={form.packageType}
+              onChange={selectPackageType}
+              small={{
+                title: tr("Small Package", "កញ្ចប់តូច"),
+                desc: tr(
+                  "Select Size S / M / L — fixed price",
+                  "Choose size S / M / L — fixed price",
+                ),
+              }}
+              dim={{
+                title: tr("Dimension Based", "គិតតាមវិមាត្រ"),
+                desc: tr(
+                  "Measure actual size and calculate by CBM",
+                  "Measure the actual size and calculate by CBM",
+                ),
+              }}
+            />
           </div>
 
           {dimensionMode && (
@@ -9709,23 +9898,11 @@ function CargoCalculator({
               <label className={LABEL_CLS}>
                 {tr("Cargo Type", "ប្រភេទទំនិញ")}
               </label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {CARGO_TYPES.map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    onClick={() => selectCargoType(t)}
-                    className={`${segBtn(form.cargoType === t)} text-left px-4`}
-                  >
-                    <span className="block font-semibold">
-                      {tr(`${t} Cargo`, `ទំនិញ${tr.v(t)}`)}
-                    </span>
-                    <span className="block text-[11px] font-normal opacity-75 mt-0.5">
-                      {displayMoney(cargoPolicyFor(t, policy).cbmRate)} / CBM
-                    </span>
-                  </button>
-                ))}
-              </div>
+              <CargoPicker
+                value={form.cargoType}
+                onChange={selectCargoType}
+                labelOf={(t) => tr(`${t} Cargo`, `ទំនិញ${tr.v(t)}`)}
+              />
             </div>
           )}
 
@@ -9734,23 +9911,11 @@ function CargoCalculator({
               <label className={LABEL_CLS}>
                 {tr("Package Size", "ទំហំកញ្ចប់")}
               </label>
-              <div className="grid grid-cols-3 gap-2.5">
-                {["S", "M", "L"].map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => setForm((f) => ({ ...f, sizeClass: s }))}
-                    className={`${segBtn(form.sizeClass === s)} min-h-[62px]`}
-                  >
-                    <span className="block text-base font-bold">
-                      {tr(`Size ${s}`, `ទំហំ ${s}`)}
-                    </span>
-                    <span className="block text-[11px] font-normal opacity-75 mt-0.5">
-                      {displayMoney(cargoPolicy.sizeRates?.[s])}
-                    </span>
-                  </button>
-                ))}
-              </div>
+              <SizePicker
+                value={form.sizeClass}
+                onChange={(z) => setForm((f) => ({ ...f, sizeClass: z }))}
+                rates={cargoPolicy.sizeRates}
+              />
             </div>
           ) : (
             <div className="rounded-xl border border-blue-100 bg-blue-50/60 p-4">
@@ -9765,7 +9930,7 @@ function CargoCalculator({
                   <div className="text-xs text-slate-500 mt-0.5">
                     {tr(
                       `CBM is calculated from the real package size and uses the ${type} CBM rate.`,
-                      `CBM គណនាពីទំហំកញ្ចប់ពិត ហើយប្រើតម្លៃ CBM សម្រាប់ទំនិញ${tr.v(type)}។`,
+                      `CBM is calculated from the actual package size and uses the CBM rate for ${tr.v(type)}.`,
                     )}
                   </div>
                 </div>
@@ -9862,11 +10027,11 @@ function CargoCalculator({
                             calc.basis === "weight"
                               ? tr(
                                   `${calc.chargeCbm.toFixed(3)} m³ (by weight: ${calc.weightKg} KG ÷ ${calc.kgPerCbm})`,
-                                  `${calc.chargeCbm.toFixed(3)} m³ (តាមទម្ងន់៖ ${calc.weightKg} KG ÷ ${calc.kgPerCbm})`,
+                                  `${calc.chargeCbm.toFixed(3)} m³ (by weight: ${calc.weightKg} KG ÷ ${calc.kgPerCbm})`,
                                 )
                               : tr(
                                   `${calc.chargeCbm.toFixed(3)} m³ (by volume)`,
-                                  `${calc.chargeCbm.toFixed(3)} m³ (តាមមាឌ)`,
+                                  `${calc.chargeCbm.toFixed(3)} m³ (by volume)`,
                                 ),
                         },
                       ]
@@ -10162,27 +10327,30 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
     setError("");
     if (!tkTrim)
       return setError(
-        tr("Please scan or enter the TK Number", "សូមស្កែន ឬបញ្ចូលលេខ TK"),
+        tr(
+          "Please scan or enter the Tracking Number",
+          "សូមស្កែន ឬបញ្ចូលលេខ Tracking Number",
+        ),
       );
     if (duplicateTk)
       return setError(
         tr(
-          `TK "${tkTrim}" already exists in the system`,
-          `TK "${tkTrim}" មានរួចហើយក្នុងប្រព័ន្ធ`,
+          `Tracking Number "${tkTrim}" already exists in the system`,
+          `Tracking Number "${tkTrim}" already exists in the system`,
         ),
       );
     if (!f.customer)
       return setError(
         tr(
           "Customer Not Found — please verify a Customer ID that exists in the system",
-          "រកមិនឃើញអតិថិជន — សូមផ្ទៀងផ្ទាត់ Customer ID ដែលមានក្នុងប្រព័ន្ធ",
+          "Customer not found — please verify a Customer ID that exists in the system",
         ),
       );
     if (cnCustomer && f.customer.id !== cnCustomer.id)
       return setError(
         tr(
-          `This TK belongs to ${fmtCustomerId(cnCustomer.customer_code)} (Assisted Purchase) — it cannot be changed to another Customer`,
-          `TK នេះជារបស់ ${fmtCustomerId(cnCustomer.customer_code)} (Assisted Purchase) — មិនអាចប្តូរទៅអតិថិជនផ្សេងបានទេ`,
+          `This Tracking Number belongs to ${fmtCustomerId(cnCustomer.customer_code)} (Assisted Purchase) — it cannot be changed to another Customer`,
+          `Tracking Number belongs to ${fmtCustomerId(cnCustomer.customer_code)} (Assisted Purchase) — cannot be changed to another customer`,
         ),
       );
     // Photos and Size/Freight are OPTIONAL at Inbound — staff can enter them
@@ -10218,7 +10386,7 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
           return setError(
             tr(
               "Length, Width and Height must be positive numbers",
-              "ប្រវែង ទទឹង និងកម្ពស់ ត្រូវតែជាលេខវិជ្ជមាន",
+              "Length, width and height must be positive numbers",
             ),
           );
       }
@@ -10236,7 +10404,7 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
         return setError(
           tr(
             "Package Qty must be a whole number from 1 upward",
-            "ចំនួនកញ្ចប់ត្រូវតែជាចំនួនគត់ ចាប់ពី 1 ឡើង",
+            "Package quantity must be a whole number of 1 or more",
           ),
         );
       if (!cargoBlank && !calc.ok)
@@ -10247,7 +10415,7 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
         !(override.value !== "" && overrideNum >= 0)
       )
         return setError(
-          tr("Invalid override amount", "តម្លៃ Override មិនត្រឹមត្រូវ"),
+          tr("Invalid override amount", "តម្លៃ Override is invalid"),
         );
     }
 
@@ -10266,7 +10434,7 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
         err?.message ||
           tr(
             "Unable to set the Customer Location",
-            "មិនអាចកំណត់ទីតាំងអតិថិជនបានទេ",
+            "Could not determine the customer's location",
           ),
       );
     }
@@ -10375,10 +10543,13 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
       onCreated?.(saved);
       emitCBToast(
         "ok",
-        tr("TK created successfully", "បានបង្កើត TK ដោយជោគជ័យ"),
         tr(
-          `${tkTrim} has been created and added to Packages / TK.`,
-          `${tkTrim} ត្រូវបានបង្កើត ហើយបន្ថែមទៅ Packages / TK។`,
+          "Tracking Number created successfully",
+          "បានបង្កើត Tracking Number ដោយជោគជ័យ",
+        ),
+        tr(
+          `${tkTrim} has been created and added to Packages / Tracking Number.`,
+          `${tkTrim} was created and added to Packages / Tracking Number.`,
         ),
       );
       setDone({ saved, photoWarning, order: newOrder });
@@ -10431,7 +10602,10 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
           )}
           <InfoGrid
             items={[
-              { label: tr("TK Number", "លេខ TK"), value: done.saved.tk },
+              {
+                label: tr("Tracking Number", "លេខ Tracking Number"),
+                value: done.saved.tk,
+              },
               {
                 label: tr("Order ID", "លេខ Order"),
                 value: done.order?.order_no || "—",
@@ -10455,14 +10629,14 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
             onClick={onClose}
             className="text-sm font-medium text-ink-700 px-3.5 py-2.5 rounded-md hover:bg-mist-50"
           >
-            {tr("Close", "បិទ")}
+            {tr("Close", "Close")}
           </button>
           <button
             type="button"
             onClick={resetForNext}
             className="text-sm font-medium bg-white border border-mist-200 text-ink-700 px-3.5 py-2.5 rounded-md hover:bg-mist-50"
           >
-            {tr("Scan TK Next", "ស្កែន TK បន្ទាប់")}
+            {tr("Scan Tracking Number Next", "ស្កែន Tracking Number បន្ទាប់")}
           </button>
           <button
             type="button"
@@ -10472,7 +10646,7 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
             }}
             className="text-sm font-medium bg-signal-blue text-white px-3.5 py-2.5 rounded-md hover:bg-signal-blue/90"
           >
-            {tr("View TK Detail", "មើលព័ត៌មាន TK")}
+            {tr("View Tracking Number Detail", "មើលព័ត៌មាន Tracking Number")}
           </button>
         </div>
       </div>,
@@ -10482,10 +10656,10 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
   // Same modal shell as New CN Purchase Order (AppModal).
   return (
     <AppModal
-      title={tr("Create New TK", "បង្កើត TK ថ្មី")}
+      title={tr("Create New Tracking Number", "Create Tracking Number ថ្មី")}
       subtitle={tr(
-        "Scan TK, pick the customer, then set cargo & freight (optional).",
-        "ស្កែន TK ជ្រើសរើសអតិថិជន រួចកំណត់ទំនិញ និងថ្លៃដឹក (មិនចាំបាច់)។",
+        "Scan Tracking Number, pick the customer, then set cargo & freight (optional).",
+        "Scan the Tracking Number, select the customer, then set cargo and freight (optional).",
       )}
       className="cbx-modal-fin cbx-modal-fin-lg"
       onClose={onClose}
@@ -10500,11 +10674,11 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
       <div className="space-y-6 cbx-fin-form">
         <section className="space-y-4">
           <h4 className="text-base font-bold text-slate-900">
-            {tr("TK & Customer", "TK និងអតិថិជន")}
+            {tr("Tracking Number & Customer", "Tracking Number និងអតិថិជន")}
           </h4>
           <div>
             <label className={LABEL_CLS}>
-              {tr("TK Number", "លេខ TK")}{" "}
+              {tr("Tracking Number", "លេខ Tracking Number")}{" "}
               <span className="text-signal-red">*</span>
             </label>
             <div className="cbx-fin-wrap flex items-center gap-2">
@@ -10525,36 +10699,42 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
             </div>
             {cnMatch && !duplicateTk && (
               <div className="mt-2 rounded-md bg-violet-50 text-violet-800 px-3 py-2 text-xs">
-                {tr("This TK belongs to ", "TK នេះជារបស់ ")}
+                {tr(
+                  "This Tracking Number belongs to ",
+                  "Tracking Number belongs to ",
+                )}
                 <b>{cnMatch.order_id}</b> (Assisted Purchase
                 {cnMatch.customer ? ` · ${cnMatch.customer}` : ""}) —{" "}
                 {cnCustomer
                   ? tr(
                       `Customer ${fmtCustomerId(cnCustomer.customer_code)} was selected automatically (cannot be changed). You can enter Cargo / size here to set the freight like a Shipment (or leave it blank to price it on Arrive). Press Enter (when empty) or Save Inbound to finish.`,
-                      `អតិថិជន ${fmtCustomerId(cnCustomer.customer_code)} ត្រូវបានជ្រើសដោយស្វ័យប្រវត្តិ (មិនអាចប្តូរបាន)។ អាចបញ្ចូលទំនិញ/ទំហំ ដើម្បីកំណត់ថ្លៃដឹកនៅទីនេះបានដូច Shipment (ឬទុកទទេ ដើម្បីគិតពេល Arrive)។ ចុច Enter (បើទទេ) ឬ រក្សាទុកការទទួលចូល ដើម្បីបញ្ចប់។`,
+                      `Customer ${fmtCustomerId(cnCustomer.customer_code)} was selected automatically (cannot be changed). You can enter goods / size here to set freight as in Shipment (or leave blank to calculate at Arrive). Press Enter (when empty) or save the inbound to finish.`,
                     )
                   : tr(
                       "Please select the correct Customer.",
-                      "សូមជ្រើសអតិថិជនឲ្យត្រូវ។",
+                      "Please select the correct customer.",
                     )}{" "}
                 {tr(
                   "On save it will be linked and the CN Order updated automatically.",
-                  "ពេលរក្សាទុក វានឹងភ្ជាប់ និងអាប់ដេត CN Order ដោយស្វ័យប្រវត្តិ។",
+                  "When saved, it will link to and update the CN Order automatically.",
                 )}
               </div>
             )}
             {duplicateTk && (
               <p className="text-xs text-signal-red mt-1">
                 {tr(
-                  "This TK already exists in the system (",
-                  "TK នេះមានរួចហើយក្នុងប្រព័ន្ធ (",
+                  "This Tracking Number already exists in the system (",
+                  "This Tracking Number already exists in the system (",
                 )}
                 <Link
                   to={`/packages/${duplicateTk.tk}`}
                   className="underline"
                   onClick={onClose}
                 >
-                  {tr("View TK Detail", "មើលព័ត៌មាន TK")}
+                  {tr(
+                    "View Tracking Number Detail",
+                    "មើលព័ត៌មាន Tracking Number",
+                  )}
                 </Link>
                 )
               </p>
@@ -10578,23 +10758,23 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
                 {cnOrderNo
                   ? tr(
                       "CN Order · Existing ID · Read Only",
-                      "CN Order · លេខដែលមានស្រាប់ · មើលតែប៉ុណ្ណោះ",
+                      "CN Order · existing number · read only",
                     )
                   : tr(
                       "Auto Generated · Read Only",
-                      "បង្កើតស្វ័យប្រវត្តិ · មើលតែប៉ុណ្ណោះ",
+                      "Auto-generated · read only",
                     )}
               </span>
             </div>
             <p className="text-[11px] text-ink-600/50 mt-1">
               {cnOrderNo
                 ? tr(
-                    "This TK belongs to a CN Order — the existing Order ID is reused; no new Order is created.",
-                    "TK នេះជារបស់ CN Order — ប្រើលេខ Order ចាស់ដែលបានបង្កើតរួច មិនបង្កើត Order ថ្មីទេ។",
+                    "This Tracking Number belongs to a CN Order — the existing Order ID is reused; no new Order is created.",
+                    "This Tracking Number belongs to a CN Order — the existing Order ID is used and no new Order is created.",
                   )
                 : tr(
                     "Every new inbound gets a brand-new Order ID — one Customer can have many Orders. The final number is assigned on Save.",
-                    "រាល់ការទទួលចូលថ្មី ទទួលលេខ Order ថ្មីជានិច្ច — អតិថិជនម្នាក់អាចមាន Order ច្រើន។ លេខពិតត្រូវបានកំណត់ពេលរក្សាទុក។",
+                    "Every new inbound receives a new Order ID — one customer can have many Orders. The final number is assigned when saved.",
                   )}
             </p>
           </div>
@@ -10602,7 +10782,7 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
             label={tr("Cambodia Receiving Branch", "សាខាទទួលនៅកម្ពុជា")}
             hint={tr(
               "If the Customer has no Location yet, the system creates one automatically using the main branch by default.",
-              "បើអតិថិជនមិនទាន់មានទីតាំង ប្រព័ន្ធនឹងបង្កើតទីតាំងស្វ័យប្រវត្តិ ដោយយកសាខាកណ្តាលជាគោល",
+              "If the customer has no location yet, the system creates one automatically using the central branch as default",
             )}
             type="cambodia"
             value={f.khBranch}
@@ -10612,7 +10792,7 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
           <p className="text-[11px] text-ink-600/55 -mt-1">
             {tr(
               "The Customer's location is saved with the Order to keep an accurate location history.",
-              "ទីតាំងរបស់អតិថិជននឹងត្រូវរក្សាទុកជាមួយ Order ដើម្បីរក្សាប្រវត្តិទីតាំងឲ្យត្រឹមត្រូវ។",
+              "The customer's location is stored with the Order so the location history stays accurate.",
             )}
           </p>
         </section>
@@ -10640,8 +10820,8 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
               <div>
                 <label className={LABEL_CLS}>
                   {tr(
-                    "Packages in this TK (Package Qty)",
-                    "ចំនួនកញ្ចប់ក្នុង TK (Package Qty)",
+                    "Packages in this Tracking Number (Package Qty)",
+                    "Packages in this Tracking Number (Package Qty)",
                   )}
                 </label>
                 <input
@@ -10657,7 +10837,7 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
                 <p className="text-[11px] text-ink-600/50 mt-1">
                   {tr(
                     "For sets with 2 or more packages → labels print as 1/2, 2/2 …",
-                    "ទំនិញជាឈុតមាន 2 កញ្ចប់ឡើងទៅ → ស្លាកបោះពុម្ពបាន 1/2, 2/2 …",
+                    "Multi-package sets (2 or more) → labels can be printed as 1/2, 2/2 …",
                   )}
                 </p>
               </div>
@@ -10671,7 +10851,7 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
               <ModalSelect
                 value={f.warehouse}
                 onChange={(v) => setF((x) => ({ ...x, warehouse: v }))}
-                placeholder={tr("— Select —", "— ជ្រើសរើស —")}
+                placeholder={tr("— Select —", "— Select —")}
                 searchLabel={tr("China Warehouse", "ឃ្លាំងនៅចិន")}
                 options={(whList.filter((w) => w.type === "china").length
                   ? whList.filter(
@@ -10709,7 +10889,7 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
               <h4 className="text-base font-bold text-slate-900">
                 {tr("Product Photos", "រូបភាពទំនិញ")}{" "}
                 <span className="text-ink-600/45 font-normal text-xs">
-                  {tr("(optional)", "(មិនចាំបាច់)")}
+                  {tr("(optional)", "(optional)")}
                 </span>
               </h4>
               <PhotoUploader
@@ -10717,7 +10897,7 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
                 setPhotos={setPhotos}
                 emptyHint={tr(
                   "No images yet — optional",
-                  "មិនទាន់មានរូបភាព — មិនចាំបាច់",
+                  "No photos yet — optional",
                 )}
               />
             </section>
@@ -10728,7 +10908,7 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
                 <span className="text-ink-600/45 font-normal text-xs">
                   {tr(
                     "(optional — can be entered at Scan Arrive)",
-                    "(មិនចាំបាច់ — អាចបញ្ចូលពេល Scan Arrive)",
+                    "(optional — can be entered at Scan Arrive)",
                   )}
                 </span>
               </h4>
@@ -10791,10 +10971,10 @@ function CreateArrivalModal({ open, onClose, onCreated }) {
     e.preventDefault();
     setError("");
     const container = candidates.find((c) => String(c.id) === containerId);
-    if (!container) return setError("សូមជ្រើសរើស Container");
-    if (!port.trim()) return setError("សូមបញ្ចូល Port / Dry Port");
+    if (!container) return setError("Please select a Container");
+    if (!port.trim()) return setError("Please enter a Port / Dry Port");
     if (!supabase) {
-      setError("Supabase មិនទាន់ត្រូវបានភ្ជាប់ទេ");
+      setError("Supabase is not connected yet");
       return;
     }
     setSaving(true);
@@ -10812,12 +10992,12 @@ function CreateArrivalModal({ open, onClose, onCreated }) {
         .single();
       if (err)
         throw new Error(
-          `Container ${container.container_number} បាន Arrived Destination ហើយ ប៉ុន្តែ Save Arrival record មិនបាន: ${err.message}`,
+          `Container ${container.container_number} is now Arrived Destination, but the Arrival record could not be saved: ${err.message}`,
         );
       onCreated?.(data);
       onClose();
     } catch (err) {
-      setError(err.message || "មិនអាចSaveបានទេ");
+      setError(err.message || "Could not save");
     } finally {
       setSaving(false);
     }
@@ -10825,14 +11005,14 @@ function CreateArrivalModal({ open, onClose, onCreated }) {
 
   return (
     <AppModal
-      title="Arrival ថ្មី"
+      title="New Arrival"
       maxW="max-w-md"
       onClose={onClose}
       onSubmit={handleSubmit}
       busy={saving}
       error={error}
       submitLabel="Save"
-      busyLabel="កំពុងSave..."
+      busyLabel="Saving..."
     >
       <div>
         <label className="block text-xs font-semibold text-ink-600/55 uppercase tracking-wide mb-1">
@@ -10843,7 +11023,7 @@ function CreateArrivalModal({ open, onClose, onCreated }) {
           onChange={(e) => setContainerId(e.target.value)}
           className="w-full bg-white border border-mist-200 rounded-md px-3 py-2 text-sm outline-none focus:border-signal-blue"
         >
-          <option value="">— ជ្រើសរើស Container —</option>
+          <option value="">— Select a Container —</option>
           {candidates.map((c) => (
             <option key={c.id} value={c.id}>
               {c.container_number} · {c.shipping_method || "—"} · {c.status}
@@ -10852,8 +11032,8 @@ function CreateArrivalModal({ open, onClose, onCreated }) {
         </select>
         {candidates.length === 0 && (
           <p className="mt-1.5 text-xs text-ink-600/55">
-            មិនមាន Container ដែលចេញពីឃ្លាំងចិនទេ — សូម Depart China នៅ
-            Containers សិន
+            No Container has left the China warehouse — please Depart China in
+            Containers first
           </p>
         )}
       </div>
@@ -11240,6 +11420,11 @@ function VerifyScanModal({
         customer: pkg.customer,
         orderNo: pkg.order_no,
       });
+      emitCBToast(
+        "ok",
+        `${targetStatus} confirmed`,
+        `Tracking Number ${pkg.tk} has been confirmed to ${targetStatus}.`,
+      );
       onClose();
     } catch (err) {
       setError(err.message || "Unable to confirm.");
@@ -11470,134 +11655,108 @@ function VerifyScanModal({
                     not used.
                   </div>
                 )}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className={isAir ? "hidden" : ""}>
+                {!isAir && (
+                  <div>
                     <label className={LABEL_CLS}>Package Type</label>
-                    <select
+                    <TypePicker
                       value={
                         dims.packageType ||
                         (dims.sizeClass === "OVER"
                           ? "dimension_based"
                           : "small_package")
                       }
-                      onChange={(e) =>
+                      onChange={(v) =>
                         setDims((d) => ({
                           ...d,
-                          packageType: e.target.value,
+                          packageType: v,
                           sizeClass:
-                            e.target.value === "dimension_based"
+                            v === "dimension_based"
                               ? "OVER"
                               : d.sizeClass === "OVER"
                                 ? ""
                                 : d.sizeClass,
-                          length:
-                            e.target.value === "dimension_based"
-                              ? d.length
-                              : "",
-                          width:
-                            e.target.value === "dimension_based" ? d.width : "",
-                          height:
-                            e.target.value === "dimension_based"
-                              ? d.height
-                              : "",
+                          length: v === "dimension_based" ? d.length : "",
+                          width: v === "dimension_based" ? d.width : "",
+                          height: v === "dimension_based" ? d.height : "",
                         }))
                       }
-                      className={INPUT_CLS}
-                    >
-                      <option value="small_package">Small Package</option>
-                      <option value="dimension_based">Dimension Based</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className={LABEL_CLS}>Weight (KG)</label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="any"
-                      value={dims.weight}
-                      onChange={(e) =>
-                        setDims((d) => ({ ...d, weight: e.target.value }))
-                      }
-                      className={INPUT_CLS}
                     />
                   </div>
-                </div>
-                {isAir ? null : dims.packageType === "dimension_based" ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    {[
-                      ["length", "Length (cm)"],
-                      ["width", "Width (cm)"],
-                      ["height", "Height (cm)"],
-                    ].map(([key, label]) => (
-                      <div key={key}>
-                        <label className={LABEL_CLS}>{label} *</label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="any"
-                          value={dims[key]}
-                          onChange={(e) =>
-                            setDims((d) => ({ ...d, [key]: e.target.value }))
-                          }
-                          className={INPUT_CLS}
-                        />
+                )}
+                {!isAir && dims.packageType === "dimension_based" && (
+                  <>
+                    <div>
+                      <label className={LABEL_CLS}>Cargo Type</label>
+                      <CargoPicker
+                        value={dims.cargoType}
+                        onChange={(t) =>
+                          setDims((d) => ({ ...d, cargoType: t }))
+                        }
+                      />
+                    </div>
+                    <div className="rounded-xl border border-blue-100 bg-blue-50/60 p-4">
+                      <div className="flex items-start gap-3">
+                        <div className="w-9 h-9 rounded-lg bg-blue-600 text-white grid place-items-center shrink-0">
+                          <Icons.Ruler size={18} />
+                        </div>
+                        <div>
+                          <div className="font-bold text-sm text-slate-900">
+                            Actual dimensions
+                          </div>
+                          <div className="text-xs text-slate-500 mt-0.5">
+                            CBM is calculated from the real package size and
+                            uses the {dims.cargoType || "selected"} CBM rate.
+                          </div>
+                        </div>
                       </div>
-                    ))}
-                  </div>
-                ) : (
+                      <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        {[
+                          ["length", "Length (cm)"],
+                          ["width", "Width (cm)"],
+                          ["height", "Height (cm)"],
+                        ].map(([key, label]) => (
+                          <div key={key}>
+                            <label className={LABEL_CLS}>{label} *</label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              value={dims[key]}
+                              onChange={(e) =>
+                                setDims((d) => ({
+                                  ...d,
+                                  [key]: e.target.value,
+                                }))
+                              }
+                              className={INPUT_CLS}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                )}
+                {!isAir && dims.packageType !== "dimension_based" && (
                   <div>
                     <label className={LABEL_CLS}>Package Size</label>
-                    <div className="grid grid-cols-3 gap-2">
-                      {["S", "M", "L"].map((z) => (
-                        <button
-                          type="button"
-                          key={z}
-                          onClick={() =>
-                            setDims((d) => ({ ...d, sizeClass: z }))
-                          }
-                          className={segBtn(dims.sizeClass === z)}
-                        >
-                          Size {z}
-                        </button>
-                      ))}
-                    </div>
+                    <SizePicker
+                      value={dims.sizeClass}
+                      onChange={(z) => setDims((d) => ({ ...d, sizeClass: z }))}
+                    />
                   </div>
                 )}
-                <div className={isAir ? "hidden" : "grid grid-cols-2 gap-3"}>
-                  <div>
-                    <label className={LABEL_CLS}>Cargo Type</label>
-                    <select
-                      value={dims.cargoType}
-                      onChange={(e) =>
-                        setDims((d) => ({ ...d, cargoType: e.target.value }))
-                      }
-                      className={INPUT_CLS}
-                    >
-                      <option value="">— Select —</option>
-                      {CARGO_TYPES.map((t) => (
-                        <option key={t} value={t}>
-                          {t}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className={LABEL_CLS}>Size</label>
-                    <select
-                      value={dims.sizeClass}
-                      onChange={(e) =>
-                        setDims((d) => ({ ...d, sizeClass: e.target.value }))
-                      }
-                      className={INPUT_CLS}
-                    >
-                      <option value="">— Select —</option>
-                      {SIZE_CHOICES.map((z) => (
-                        <option key={z} value={z}>
-                          {sizeLabel(z)}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                <div>
+                  <label className={LABEL_CLS}>Weight (KG)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={dims.weight}
+                    onChange={(e) =>
+                      setDims((d) => ({ ...d, weight: e.target.value }))
+                    }
+                    className={INPUT_CLS}
+                  />
                 </div>
                 <div>
                   <label className={LABEL_CLS}>
@@ -12134,7 +12293,9 @@ function CameraScanModal({ open, onClose, onDetected }) {
     async function start() {
       try {
         if (!navigator.mediaDevices?.getUserMedia) {
-          throw new Error("Browser នេះមិនគាំទ្រកាមេរ៉ា ឬមិនមែន HTTPS ទេ។");
+          throw new Error(
+            "This browser does not support the camera, or the page is not HTTPS.",
+          );
         }
         unlockScanBeep();
         // Load the detector WHILE the camera is starting (saves 1-3 seconds).
@@ -12231,10 +12392,10 @@ function CameraScanModal({ open, onClose, onDetected }) {
         const denied = e?.name === "NotAllowedError";
         setError(
           denied
-            ? "សូមអនុញ្ញាត (Allow) កាមេរ៉ាក្នុង Browser រួចព្យាយាមម្តងទៀត។"
+            ? "Please allow camera access in the browser and try again."
             : e?.name === "NotFoundError"
-              ? "រកមិនឃើញកាមេរ៉ាលើឧបករណ៍នេះទេ។ សូមប្រើម៉ាស៊ីន Scanner ឬវាយលេខដោយដៃ។"
-              : e?.message || "មិនអាចបើកកាមេរ៉ាបានទេ។",
+              ? "No camera found on this device. Please use a scanner or type the number manually."
+              : e?.message || "Could not open the camera.",
         );
       }
     }
@@ -12274,7 +12435,9 @@ function CameraScanModal({ open, onClose, onDetected }) {
       <div className="flex items-center justify-between px-4 py-3 text-white">
         <div>
           <p className="text-sm font-semibold">Scan Barcode / QR</p>
-          <p className="text-xs text-white/60">ដាក់ Barcode ឲ្យចំក្នុងស៊ុម</p>
+          <p className="text-xs text-white/60">
+            Align the barcode inside the frame
+          </p>
         </div>
         <button
           type="button"
@@ -12302,7 +12465,7 @@ function CameraScanModal({ open, onClose, onDetected }) {
         )}
         {!ready && !error && (
           <div className="absolute inset-0 flex items-center justify-center text-sm text-white/70">
-            កំពុងបើកកាមេរ៉ា…
+            Opening camera…
           </div>
         )}
         {error && (
@@ -12314,7 +12477,7 @@ function CameraScanModal({ open, onClose, onDetected }) {
                 onClick={onClose}
                 className="rounded-md bg-signal-blue px-4 py-2 text-xs font-semibold text-white"
               >
-                បិទ
+                Close
               </button>
             </div>
           </div>
@@ -12670,6 +12833,8 @@ function UsersFilterBar({
 // ------------------------------------------------------------
 const arrivalAtOf = (p) =>
   p.arrivedAt || p.arrived_at || p.updated_at || p.created_at;
+// Shipping To Branch listing: the moment the TK moved to that status.
+const branchAtOf = (p) => p.updated_at || p.created_at || p.arrivedAt;
 
 function isoWeekOf(d) {
   const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
@@ -12687,7 +12852,12 @@ function weekStartOf(d) {
   return x;
 }
 
-function ArrivalsPanel({ rows }) {
+function ArrivalsPanel({
+  rows,
+  atOf = arrivalAtOf,
+  title = "Arrivals",
+  dateLabel = "Arrived Date",
+}) {
   const [open, setOpen] = useState(true);
   const [view, setView] = useState("chart");
   const [range, setRange] = useState({ preset: "last7", from: "", to: "" });
@@ -12709,7 +12879,7 @@ function ArrivalsPanel({ rows }) {
   const counts = useMemo(() => {
     const m = {};
     rows.forEach((r) => {
-      const k = localDayKey(arrivalAtOf(r));
+      const k = localDayKey(atOf(r));
       if (k) m[k] = (m[k] || 0) + 1;
     });
     return m;
@@ -12778,7 +12948,7 @@ function ArrivalsPanel({ rows }) {
               size={16}
               className={`text-ink-600/50 transition-transform ${open ? "" : "-rotate-90"}`}
             />
-            <span className="font-semibold">Arrivals</span>
+            <span className="font-semibold">{title}</span>
             <span className="text-xs text-ink-600/55">
               {fmt(first)} – {fmt(last)}, {last.getFullYear()}
             </span>
@@ -12845,7 +13015,7 @@ function ArrivalsPanel({ rows }) {
             ))}
           </div>
           <DateRangeFilter
-            label="Arrived Date"
+            label={dateLabel}
             value={range}
             onChange={setRange}
           />
@@ -12969,6 +13139,61 @@ function ArrivalsPanel({ rows }) {
 }
 
 // Shipping fee / Orders / Customers split by Arrived vs To branch.
+// "Shipping To Branch" listing summary: same strip layout, different figures
+// (totals and where the parcels are going, not an arrived/to-branch split).
+function BranchSummaryStrip({ rows }) {
+  let fee = 0;
+  let parcels = 0;
+  const orders = new Set();
+  const custs = new Set();
+  const branches = new Set();
+  rows.forEach((r) => {
+    const f = shippingFeeOf(r);
+    if (f.state !== "none") fee += f.total;
+    parcels += Number(r.parcels) || 1;
+    if (r.order_no && r.order_no !== "—") orders.add(r.order_no);
+    const cid = customerIdOf(r);
+    if (cid && cid !== "—") custs.add(cid);
+    if (r.dest_branch_code) branches.add(r.dest_branch_code);
+  });
+  const usd = (n) =>
+    `$${Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const labelCls = "text-[13px] text-ink-600/65";
+  const valueCls =
+    "mt-1 font-display text-[28px] leading-tight font-bold text-ink-900 tabular-nums";
+  const subCls = "mt-3 text-xs text-ink-600/70";
+  return (
+    <div className="cbx-kpi-strip">
+      <div className="cbx-kpi-cell">
+        <div className={labelCls}>Fee to collect</div>
+        <div className={valueCls}>{usd(fee)}</div>
+        <div className={subCls}>
+          Avg per order{" "}
+          <b className="text-ink-900 tabular-nums">
+            {usd(orders.size ? fee / orders.size : 0)}
+          </b>
+        </div>
+      </div>
+      <div className="cbx-kpi-cell">
+        <div className={labelCls}>On the way</div>
+        <div className={valueCls}>{rows.length}</div>
+        <div className={subCls}>
+          Orders <b className="text-ink-900 tabular-nums">{orders.size}</b>
+          {" · "}Parcels <b className="text-ink-900 tabular-nums">{parcels}</b>
+        </div>
+      </div>
+      <div className="cbx-kpi-cell">
+        <div className={labelCls}>Receiving</div>
+        <div className={valueCls}>{custs.size}</div>
+        <div className={subCls}>
+          Customers · Branches{" "}
+          <b className="text-ink-900 tabular-nums">{branches.size}</b>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ArrivedSummaryStrip({ rows, arrivedStatus }) {
   const isArr = (r) => r.status === arrivedStatus;
   let fee = 0;
@@ -12991,6 +13216,7 @@ function ArrivedSummaryStrip({ rows, arrivedStatus }) {
       if (isArr(r)) custs.arr.add(cid);
     }
   });
+  const onlyArrived = rows.every(isArr);
   const feeBr = Math.max(Math.round((fee - feeArr) * 100) / 100, 0);
   const pct = (a, t) => (t > 0 ? (a / t) * 100 : 0);
   const usd = (n) =>
@@ -13000,26 +13226,27 @@ function ArrivedSummaryStrip({ rows, arrivedStatus }) {
   const labelCls = "text-[13px] text-ink-600/65";
   const valueCls =
     "mt-1 font-display text-[28px] leading-tight font-bold text-ink-900 tabular-nums";
-  const Bar = ({ p }) => (
-    <div className="mt-2 flex items-center gap-3">
-      <div
-        className="h-1.5 flex-1 overflow-hidden rounded-full"
-        style={{ background: "#dbeafe" }}
-      >
+  const Bar = ({ p }) =>
+    onlyArrived ? null : (
+      <div className="mt-2 flex items-center gap-3">
         <div
-          className="h-full rounded-full"
-          style={{
-            width: `${p}%`,
-            minWidth: p > 0 ? 6 : 0,
-            background: GREEN,
-          }}
-        />
+          className="h-1.5 flex-1 overflow-hidden rounded-full"
+          style={{ background: "#dbeafe" }}
+        >
+          <div
+            className="h-full rounded-full"
+            style={{
+              width: `${p}%`,
+              minWidth: p > 0 ? 6 : 0,
+              background: GREEN,
+            }}
+          />
+        </div>
+        <span className="text-xs font-semibold" style={{ color: "#15803d" }}>
+          {Math.round(p)}% Arrived
+        </span>
       </div>
-      <span className="text-xs font-semibold" style={{ color: "#15803d" }}>
-        {Math.round(p)}% Arrived
-      </span>
-    </div>
-  );
+    );
   const Legend = ({ a, b }) => (
     <div className="mt-2 flex items-center justify-between gap-3 text-xs">
       <span className="inline-flex items-center gap-1.5 text-ink-600/70">
@@ -13029,16 +13256,18 @@ function ArrivedSummaryStrip({ rows, arrivedStatus }) {
         />
         Arrived <b className="text-ink-900 tabular-nums">{a}</b>
       </span>
-      <span
-        className="inline-flex items-center gap-1.5"
-        style={{ color: "#2563eb" }}
-      >
-        <i
-          className="inline-block h-2 w-2 rounded-full"
-          style={{ background: BLUE }}
-        />
-        To branch <b className="tabular-nums">{b}</b>
-      </span>
+      {!onlyArrived && (
+        <span
+          className="inline-flex items-center gap-1.5"
+          style={{ color: "#2563eb" }}
+        >
+          <i
+            className="inline-block h-2 w-2 rounded-full"
+            style={{ background: BLUE }}
+          />
+          To branch <b className="tabular-nums">{b}</b>
+        </span>
+      )}
     </div>
   );
   return (
@@ -13119,7 +13348,11 @@ function WHArrivedListing({
   rowError,
   onRefresh,
   onRowClick,
+  variant = "arrive",
 }) {
+  const isBranch = variant === "branch";
+  const atOf = isBranch ? branchAtOf : arrivalAtOf;
+  const whKey = isBranch ? "dest_branch_code" : "warehouse";
   const [field, setField] = useState("tk");
   const [query, setQuery] = useState("");
   const [range, setRange] = useState(EMPTY_DATE_RANGE);
@@ -13130,12 +13363,12 @@ function WHArrivedListing({
   const navigate = useNavigate();
 
   const warehouses = useMemo(
-    () => [...new Set(rows.map((r) => r.warehouse).filter(Boolean))].sort(),
-    [rows],
+    () => [...new Set(rows.map((r) => r[whKey]).filter(Boolean))].sort(),
+    [rows, whKey],
   );
   const filtered = rows.filter((r) => {
-    if (wh && r.warehouse !== wh) return false;
-    if (!dateInRange(arrivalAtOf(r), range)) return false;
+    if (wh && r[whKey] !== wh) return false;
+    if (!dateInRange(atOf(r), range)) return false;
     const q = query.trim().toLowerCase();
     if (!q) return true;
     const hay =
@@ -13154,28 +13387,28 @@ function WHArrivedListing({
   const columns = [
     {
       key: "arrived_at",
-      label: "Arrived At",
-      render: (r) => <CreatedAtCell iso={arrivalAtOf(r)} />,
+      label: isBranch ? "Shipped At" : "Arrived At",
+      render: (r) => <CreatedAtCell iso={atOf(r)} />,
     },
-    {
-      key: "shelf",
-      label: "Shelf Number",
-      render: (r) => r.shelf_number || r.shelf_no || r.shelf || "NA",
-    },
+    isBranch
+      ? {
+          key: "dest_branch",
+          label: "Receiving Branch",
+          render: (r) => r.dest_branch_code || "—",
+        }
+      : {
+          key: "shelf",
+          label: "Shelf Number",
+          render: (r) => r.shelf_number || r.shelf_no || r.shelf || "NA",
+        },
     orderMethodCol(),
     {
       key: "tk",
       label: "Tracking Number",
       render: (r) => (
-        <Link
-          to={pkgRowHref(r)}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={(e) => e.stopPropagation()}
-          className="font-semibold text-signal-blue hover:underline"
-        >
-          {r.tk}
-        </Link>
+        <HoverCopy value={r.tk} label="Copy tracking number">
+          <span className="font-semibold text-ink-900">{r.tk}</span>
+        </HoverCopy>
       ),
     },
     {
@@ -13232,32 +13465,50 @@ function WHArrivedListing({
         <ArrivedListingSkeleton />
       ) : (
         <>
-          <ArrivalsPanel rows={rows} />
-          <ArrivedSummaryStrip rows={filtered} arrivedStatus={arrivedStatus} />
+          {isBranch ? (
+            <ArrivalsPanel
+              rows={rows}
+              atOf={branchAtOf}
+              title="Shipped to Branch"
+              dateLabel="Shipped Date"
+            />
+          ) : (
+            <ArrivalsPanel rows={rows} />
+          )}
+          {isBranch ? (
+            <BranchSummaryStrip rows={filtered} />
+          ) : (
+            <ArrivedSummaryStrip
+              rows={filtered}
+              arrivedStatus={arrivedStatus}
+            />
+          )}
         </>
       )}
       <div className="cb-surface cb-card">
         <div className="flex items-center gap-3 flex-wrap px-4 lg:px-5 py-3 border-b border-mist-200">
-          <div className="flex items-center rounded-md border border-mist-200 focus-within:border-signal-blue">
+          <div className="inline-flex items-stretch rounded-lg border border-mist-300 bg-white focus-within:border-signal-blue focus-within:ring-2 focus-within:ring-signal-blue/20">
             <select
               value={field}
               onChange={(e) => setField(e.target.value)}
-              className="h-10 bg-transparent pl-3 pr-1 text-sm outline-none border-r border-mist-200"
+              className="h-10 shrink-0 rounded-l-lg bg-transparent pl-3 pr-2 text-sm font-medium text-ink-800 outline-none border-r border-mist-200 cursor-pointer"
             >
-              <option value="tk">TK</option>
+              <option value="tk">Tracking Number</option>
               <option value="order">Order</option>
               <option value="customer">Customer</option>
             </select>
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={`Search ${field === "tk" ? "TK" : field === "order" ? "Order" : "Customer"}`}
-              className="h-10 w-56 bg-transparent px-3 text-sm outline-none"
+              placeholder={`Search ${field === "tk" ? "Tracking Number" : field === "order" ? "Order" : "Customer"}`}
+              className="cb-lookup-input h-10 w-56 min-w-0 bg-transparent px-3 text-sm outline-none"
             />
-            <Search size={15} className="mr-3 text-ink-600/40" />
+            <span className="flex shrink-0 items-center rounded-r-lg border-l border-mist-200 px-3 text-ink-600/60">
+              <Search size={15} />
+            </span>
           </div>
           <DateRangeFilter
-            label="Arrived At"
+            label={isBranch ? "Shipped At" : "Arrived At"}
             value={range}
             onChange={setRange}
           />
@@ -13266,7 +13517,7 @@ function WHArrivedListing({
             onChange={(e) => setWh(e.target.value)}
             className={selCls}
           >
-            <option value="">Warehouse</option>
+            <option value="">{isBranch ? "Branch" : "Warehouse"}</option>
             {warehouses.map((w) => (
               <option key={w} value={w}>
                 {w}
@@ -13424,7 +13675,7 @@ function ArrivedRowMenu({
                 icon={ArrowRight}
                 label={
                   busy
-                    ? "កំពុង Update..."
+                    ? "Updating..."
                     : nextStatusLabel || `Update → ${nextStatus}`
                 }
                 onClick={onAdvance}
@@ -13512,10 +13763,24 @@ function ScanConfirmPage({
   allowRemeasure = false,
   // DRSB-style Listing tab (chart + summary strip + filters). Listing opens first.
   drsbLayout = false,
+  // Optional permission keys: who may scan a TK into the queue / confirm it.
+  permScan = null,
+  permProcess = null,
+  // Scan alone moves the TK to `toStatus` (no queue / Verify / Confirm step).
+  autoConfirm = false,
+  // Shows a "Scan Auto" switch on the scan tab. When ON, a scan whose size /
+  // freight is already known moves the TK to `toStatus` straight away as
+  // "System" (no Verify -> Confirm form). TKs missing a size still open the
+  // normal form so the size can be entered.
+  autoToggle = false,
+  // "branch" = Shipping To Branch wording/columns/summary in the Listing tab.
+  listingVariant = "arrive",
 }) {
   const { packages, findPackage, syncTimelineToStatus, refetch } =
     usePackageTracking();
   const { user } = useAuth();
+  const canScanTk = !permScan || hasPermission(user, permScan);
+  const canConfirmTk = !permProcess || hasPermission(user, permProcess);
   const [tab, setTab] = useState(drsbLayout ? "listing" : "scan");
   // First visit: refetch from the server and show skeletons until it lands
   // (same behaviour as Packages / TK, Inbound / Outbound Origin).
@@ -13546,6 +13811,26 @@ function ScanConfirmPage({
   }, [pkgsLoading, enterLoading]);
   const [tkInput, setTkInput] = useState("");
   const [queue, setQueue] = useState([]);
+  const autoBusy = useRef(new Set());
+  const [doneTks, setDoneTks] = useState([]);
+  const autoKey = `cb_scan_auto_${toStatus}`;
+  const [autoOn, setAutoOn] = useState(() => {
+    try {
+      return !!autoToggle && localStorage.getItem(autoKey) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggleAuto = () =>
+    setAutoOn((v) => {
+      try {
+        localStorage.setItem(autoKey, v ? "0" : "1");
+      } catch {
+        /* ignore */
+      }
+      return !v;
+    });
+  const switchAuto = !!autoToggle && autoOn;
   const [verifyTk, setVerifyTk] = useState(null);
   const [updatingTk, setUpdatingTk] = useState(null);
   const [rowError, setRowError] = useState(null);
@@ -13566,13 +13851,26 @@ function ScanConfirmPage({
   // DRSB listing also keeps TKs that already moved on to the branch.
   const listingRows = drsbLayout
     ? packages
-        .filter((p) => p.status === toStatus || p.status === nextStatus)
+        // Only TKs at this stage: ones already moved on (e.g. Shipping To
+        // Branch) have their own page.
+        .filter((p) => p.status === toStatus)
         .sort(
           (a, b) =>
-            new Date(arrivalAtOf(b) || 0) - new Date(arrivalAtOf(a) || 0),
+            new Date(
+              (listingVariant === "branch" ? branchAtOf : arrivalAtOf)(b) || 0,
+            ) -
+            new Date(
+              (listingVariant === "branch" ? branchAtOf : arrivalAtOf)(a) || 0,
+            ),
         )
     : doneRows;
-  const queueRows = queue.map((tk) => findPackage(tk)).filter(Boolean);
+  const queueRows = (
+    autoConfirm || switchAuto
+      ? [...doneTks, ...queue.filter((t) => !doneTks.includes(t))]
+      : queue
+  )
+    .map((tk) => findPackage(tk))
+    .filter(Boolean);
 
   // "Update to <nextStatus>" button on a Listing row — skips Order Detail
   // entirely for the common case of just advancing a TK one stage.
@@ -13583,8 +13881,8 @@ function ScanConfirmPage({
       await syncTimelineToStatus(tk, nextStatus, user?.name || "Admin");
     } catch (err) {
       setRowError(
-        `TK "${tk}" មិនអាច Update ទៅ ${nextStatus} បានទេ: ${
-          err.message || "សូមព្យាយាមម្តងទៀត"
+        `Tracking Number "${tk}" could not be updated to ${nextStatus}: ${
+          err.message || "Please try again"
         }`,
       );
     } finally {
@@ -13597,34 +13895,74 @@ function ScanConfirmPage({
   function processScan(rawValue) {
     const trimmed = rawValue.trim();
     if (!trimmed) return;
+    if (!canScanTk) {
+      scan.fail("You do not have permission to scan.");
+      return;
+    }
     const pkg = findPackage(trimmed);
     if (!pkg) {
-      scan.fail(`TK not found "${trimmed}" ទេ`);
+      scan.fail(`Tracking Number not found "${trimmed}"`);
       return;
     }
     if (pkg.status !== fromStatus) {
       scan.fail(
         pkg.status === toStatus
-          ? `TK "${trimmed}" ${alreadyDoneMessage}`
-          : `TK "${trimmed}" មិនទាន់ ${fromStatus} ទេ (Status: ${pkg.status})`,
+          ? `Tracking Number "${trimmed}" ${alreadyDoneMessage}`
+          : `Tracking Number "${trimmed}" is not ${fromStatus} yet (Status: ${pkg.status})`,
       );
       return;
     }
+    const sizeKnown =
+      pkgShippingMethod(pkg) === "Air"
+        ? !(pkg.freight_fee == null || pkg.freight_fee === "")
+        : !!pkg.size_class;
+    if (autoConfirm || (switchAuto && sizeKnown)) {
+      if (autoBusy.current.has(pkg.tk)) return;
+      autoBusy.current.add(pkg.tk);
+      setTkInput("");
+      // syncTimelineToStatus may return a promise or a plain value, so run it
+      // inside an async function (a bare `.then` threw and left the scan
+      // field spinning forever).
+      (async () => {
+        try {
+          await syncTimelineToStatus(
+            pkg.tk,
+            toStatus,
+            switchAuto ? "System" : user?.name || "Admin",
+          );
+          scan.succeed(`${pkg.tk} — ${toStatus}`);
+          emitCBToast(
+            "ok",
+            `${toStatus} successful`,
+            `Tracking Number ${pkg.tk} has been updated to ${toStatus}.`,
+          );
+          setDoneTks((l) => [pkg.tk, ...l.filter((t) => t !== pkg.tk)]);
+        } catch (err) {
+          scan.fail(
+            `Tracking Number "${pkg.tk}" could not be updated: ${err?.message || "please try again"}`,
+          );
+        } finally {
+          autoBusy.current.delete(pkg.tk);
+        }
+      })();
+      return;
+    }
     if (queue.some((t) => t.toLowerCase() === trimmed.toLowerCase())) {
-      scan.fail(`TK "${trimmed}" ស្កែនរួចហើយ ខាងក្រោម`);
+      scan.fail(`Tracking Number "${trimmed}" is already scanned below`);
       return;
     }
     setQueue((q) => [...q, pkg.tk]);
     setTkInput("");
-    scan.succeed(`${pkg.tk} — ស្កែនជោគជ័យ`);
+    scan.succeed(`${pkg.tk} — scanned successfully`);
     // Match the real system: a valid scan pops the Verify screen straight
     // away instead of waiting for a manual "Verify" click — just after a
     // short beat so the green success animation is visible first.
     clearTimeout(verifyTimer.current);
-    verifyTimer.current = setTimeout(
-      () => setVerifyTk(pkg.tk),
-      SCAN_SUCCESS_DELAY_MS,
-    );
+    if (canConfirmTk)
+      verifyTimer.current = setTimeout(
+        () => setVerifyTk(pkg.tk),
+        SCAN_SUCCESS_DELAY_MS,
+      );
   }
 
   function handleScan(e) {
@@ -13665,13 +14003,14 @@ function ScanConfirmPage({
               <Check size={14} /> Shipment Arrived
             </div>
             <div className="text-ink-800">
-              TK <b>{notice.tk}</b> · Order <b>{notice.orderNo || "—"}</b>
+              Tracking Number <b>{notice.tk}</b> · Order{" "}
+              <b>{notice.orderNo || "—"}</b>
             </div>
             <div className="text-ink-800">
               Customer: {notice.customer || "—"}
             </div>
             <div className="text-ink-800">
-              Receiving Branch: <b>{notice.branch || "មិនទាន់កំណត់"}</b> ·
+              Receiving Branch: <b>{notice.branch || "Not set yet"}</b> ·
               Arrival Date: {notice.at}
             </div>
           </div>
@@ -13713,6 +14052,7 @@ function ScanConfirmPage({
 
       {tab === "listing" && drsbLayout ? (
         <WHArrivedListing
+          variant={listingVariant}
           loading={enterLoading || !pkgsReady}
           rows={listingRows}
           arrivedStatus={toStatus}
@@ -13765,7 +14105,7 @@ function ScanConfirmPage({
                   >
                     <ArrowRight size={13} />
                     {updatingTk === row.tk
-                      ? "កំពុង Update..."
+                      ? "Updating..."
                       : nextStatusLabel || `Update → ${nextStatus}`}
                   </button>
                 ),
@@ -13778,16 +14118,73 @@ function ScanConfirmPage({
       ) : (
         <>
           <div className="bg-white border border-mist-200 rounded-md shadow-panel p-5">
-            <form onSubmit={handleScan}>
-              <TkScanField
-                value={tkInput}
-                onChange={(v) => {
-                  setTkInput(v);
-                  scan.onInput(v);
-                }}
-                scan={scan}
-              />
-            </form>
+            {canScanTk ? (
+              <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+                <form onSubmit={handleScan} className="min-w-0 flex-1">
+                  <TkScanField
+                    value={tkInput}
+                    onChange={(v) => {
+                      setTkInput(v);
+                      scan.onInput(v);
+                    }}
+                    scan={scan}
+                  />
+                </form>
+                {autoToggle && (
+                  <div className="flex items-center justify-between gap-4 rounded-lg border border-signal-blue/15 bg-signal-blue/[0.06] px-4 py-3 lg:w-[360px] shrink-0">
+                    <div>
+                      <div className="text-sm font-semibold text-ink-900">
+                        Scan Auto
+                      </div>
+                      <div className="mt-0.5 text-xs text-ink-600/70">
+                        Auto {toStatus} as System — no Verify / Confirm form.
+                        Tracking Numbers without a size still open the form.
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={autoOn}
+                      onClick={toggleAuto}
+                      className="flex shrink-0 items-center gap-2"
+                    >
+                      <span
+                        className={`text-xs font-bold tracking-wide ${autoOn ? "text-[#2563EB]" : "text-[#64748B]"}`}
+                      >
+                        {autoOn ? "ON" : "OFF"}
+                      </span>
+                      <span
+                        className="relative inline-block h-8 w-14 rounded-full border-2 transition-colors"
+                        style={{
+                          background: autoOn ? "#2563EB" : "#CBD5E1",
+                          borderColor: autoOn ? "#1D4ED8" : "#94A3B8",
+                        }}
+                      >
+                        <span
+                          className="absolute top-0.5 flex h-6 w-6 items-center justify-center rounded-full bg-white shadow-md transition-all"
+                          style={{ left: autoOn ? 26 : 2 }}
+                        >
+                          {autoOn ? (
+                            <Check size={14} className="text-[#2563EB]" />
+                          ) : (
+                            <X size={13} className="text-[#64748B]" />
+                          )}
+                        </span>
+                      </span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 text-sm text-ink-600/70">
+                <TriangleAlert
+                  size={16}
+                  className="text-signal-amber shrink-0"
+                />
+                You do not have permission to scan on this page — please contact
+                Admin to set permissions.
+              </div>
+            )}
           </div>
 
           <div className="cb-surface cb-card">
@@ -13817,12 +14214,11 @@ function ScanConfirmPage({
                     className="cb-scan-row-in flex items-center justify-between gap-4 px-4 lg:px-5 py-3"
                   >
                     <div className="min-w-0">
-                      <Link
-                        to={pkgRowHref(row)}
-                        className="font-medium text-signal-blue hover:underline"
-                      >
-                        {row.tk}
-                      </Link>
+                      <HoverCopy value={row.tk} label="Copy tracking number">
+                        <span className="font-semibold text-ink-900">
+                          {row.tk}
+                        </span>
+                      </HoverCopy>
                       <div className="text-xs text-ink-600/50 mt-0.5">
                         {row.customer} · {row.weight || "—"} ·{" "}
                         {row.dest_branch_code
@@ -13832,18 +14228,26 @@ function ScanConfirmPage({
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <StatusBadge label={row.status} />
-                      <button
-                        onClick={() => setVerifyTk(row.tk)}
-                        className="flex items-center gap-1.5 bg-signal-blue text-white text-sm font-medium px-3 py-1.5 rounded-md hover:bg-signal-blue/90"
-                      >
-                        Verify
-                      </button>
-                      <button
-                        onClick={() => removeFromQueue(row.tk)}
-                        className="w-7 h-7 flex items-center justify-center rounded-md border border-mist-200 text-ink-600/60 hover:bg-mist-50"
-                      >
-                        <X size={13} />
-                      </button>
+                      {!autoConfirm && !doneTks.includes(row.tk) && (
+                        <button
+                          onClick={() => setVerifyTk(row.tk)}
+                          disabled={!canConfirmTk}
+                          title={
+                            canConfirmTk ? undefined : "No Confirm permission"
+                          }
+                          className="flex items-center gap-1.5 bg-signal-blue text-white text-sm font-medium px-3 py-1.5 rounded-md hover:bg-signal-blue/90 disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          Verify
+                        </button>
+                      )}
+                      {!autoConfirm && !doneTks.includes(row.tk) && (
+                        <button
+                          onClick={() => removeFromQueue(row.tk)}
+                          className="w-7 h-7 flex items-center justify-center rounded-md border border-mist-200 text-ink-600/60 hover:bg-mist-50"
+                        >
+                          <X size={13} />
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -13931,7 +14335,7 @@ function WarehouseFormModal({ open, type, existing, onClose, onSave }) {
       await onSave({ ...v, type }, existing);
       onClose();
     } catch (err) {
-      setError(err.message || "មិនអាចSaveបានទេ");
+      setError(err.message || "Could not save");
     } finally {
       setSaving(false);
     }
@@ -13941,7 +14345,7 @@ function WarehouseFormModal({ open, type, existing, onClose, onSave }) {
     <AppModal
       title={
         <>
-          {existing ? "កែ" : "បង្កើត"}{" "}
+          {existing ? "Edit" : "Create"}{" "}
           {isKh ? "Cambodia Branch" : "China Warehouse"}
         </>
       }
@@ -13952,7 +14356,7 @@ function WarehouseFormModal({ open, type, existing, onClose, onSave }) {
       busy={saving}
       error={error}
       submitLabel="Save"
-      busyLabel="កំពុងSave..."
+      busyLabel="Saving..."
     >
       <div className="cbx-fin-form flex flex-col gap-5">
         {fields.map(([key, label]) => {
@@ -14016,7 +14420,8 @@ function WarehouseFormModal({ open, type, existing, onClose, onSave }) {
               />
               {key === "code" && existing && (
                 <p className="text-[11px] text-ink-600/50 mt-1">
-                  Code មិនអាចប្តូរបានទេ ព្រោះ Order/TK ប្រើវាជាឯកសារយោង
+                  Code cannot be changed because Orders / Tracking Numbers use
+                  it as a reference
                 </p>
               )}
             </div>
@@ -14075,7 +14480,7 @@ function AssignedCustomers({ kind, wh, canManage }) {
       setPicked(null);
       await load();
     } catch (err) {
-      setError(err.message || "មិនអាចSaveបានទេ");
+      setError(err.message || "Could not save");
     } finally {
       setBusy(false);
     }
@@ -14098,7 +14503,7 @@ function AssignedCustomers({ kind, wh, canManage }) {
             onClick={() => assign(picked.customer_code, wh.code)}
             className="text-sm font-medium bg-signal-blue text-white px-3 py-1.5 rounded-md disabled:opacity-50"
           >
-            {busy ? "កំពុង Assign..." : "Assign"}
+            {busy ? "Assigning..." : "Assign"}
           </button>
         </div>
       )}
@@ -14113,7 +14518,7 @@ function AssignedCustomers({ kind, wh, canManage }) {
         </SkeletonRegion>
       ) : rows.length === 0 ? (
         <p className="text-sm text-ink-600/45">
-          មិនទាន់មាន Customer ត្រូវបាន Assign ទេ
+          No Customer has been assigned yet
         </p>
       ) : (
         <div className="border border-mist-200 rounded-md divide-y divide-mist-100">
@@ -14167,7 +14572,7 @@ function MiniTkTable({ rows }) {
       />
       {rows.length > 20 && (
         <div className="px-4 py-2 text-xs text-ink-600/50 border-t border-mist-100">
-          បង្ហាញ 20 ក្នុងចំណោម {rows.length}
+          Showing 20 of {rows.length}
         </div>
       )}
     </div>
@@ -14200,7 +14605,7 @@ function WarehouseDetailModal({ wh, canManage, onClose }) {
     : [
         ["info", "Details"],
         ["customers", "Assigned customers"],
-        ["tks", `TK (${mine.length})`],
+        ["tks", `Tracking Number (${mine.length})`],
       ];
 
   return createPortal(
@@ -14273,7 +14678,7 @@ function WarehouseDetailModal({ wh, canManage, onClose }) {
                             rel="noreferrer"
                             className="text-signal-blue hover:underline"
                           >
-                            បើកផែនទី
+                            Open map
                           </a>
                         ) : (
                           "—"
@@ -14388,7 +14793,7 @@ const KH_ADDR_TABLES = {
   commune: "kh_communes",
 };
 const KH_ADDR_HINT =
-  "តារាង kh_provinces / kh_districts / kh_communes មិនទាន់មាន — សូមរត់ SQL migration Address (មើលកំណត់ចំណាំ Cambodia address master data) សិន";
+  "Tables kh_provinces / kh_districts / kh_communes do not exist yet — please run the Address SQL migration first (see notes on Cambodia address master data)";
 
 // Loose key so "Phnom Penh", "រាជធានីភ្នំពេញ", "Phnom Penh City" compare equal.
 function khKey(x) {
@@ -14549,13 +14954,13 @@ function useKhAddress() {
     const code = t(values.code);
     const name_en = t(values.name_en);
     const name_km = t(values.name_km);
-    if (!code) throw new Error("Code ត្រូវការ");
-    if (/\s/.test(code)) throw new Error("Code មិនអាចមានដកឃ្លាទេ");
-    if (!name_en) throw new Error("Name EN ត្រូវការ");
+    if (!code) throw new Error("Code is required");
+    if (/\s/.test(code)) throw new Error("Code cannot contain spaces");
+    if (!name_en) throw new Error("Name EN is required");
     if (kind === "district" && !values.province_code)
-      throw new Error("សូមជ្រើស Municipality");
+      throw new Error("Please select a Municipality");
     if (kind === "commune" && !values.district_code)
-      throw new Error("សូមជ្រើស District");
+      throw new Error("Please select a District");
     if (!supabase || !tableReady) throw new Error(KH_ADDR_HINT);
     const list =
       data[
@@ -14566,7 +14971,7 @@ function useKhAddress() {
             : "communes"
       ];
     if (!existing && list.some((r) => r.code === code))
-      throw new Error(`Code "${code}" មានរួចហើយ`);
+      throw new Error(`Code "${code}" already exists`);
     const row = {
       code,
       name_km,
@@ -14584,9 +14989,9 @@ function useKhAddress() {
     if (err)
       throw new Error(
         err.code === "23505"
-          ? `Code "${code}" មានរួចហើយ`
+          ? `Code "${code}" already exists`
           : err.code === "23503"
-            ? "Parent (Municipality / District) មិនត្រឹមត្រូវ"
+            ? "Parent (Municipality / District) is invalid"
             : err.message,
       );
     await refetch();
@@ -14673,22 +15078,22 @@ function KhAddrFormModal({
       await onSave(kind, v, existing);
       onClose();
     } catch (err) {
-      setError(err.message || "មិនអាច Save បានទេ");
+      setError(err.message || "Could not save");
     } finally {
       setSaving(false);
     }
   }
   const hint =
     kind === "province"
-      ? "ឧ. 12 (លេខ ២ ខ្ទង់តាម NCDD)"
+      ? "e.g. 12 (2-digit NCDD number)"
       : kind === "district"
-        ? "ឧ. 1201 (លេខ ៤ ខ្ទង់)"
-        : "ឧ. 120101 (លេខ ៦ ខ្ទង់)";
+        ? "e.g. 1201 (4-digit number)"
+        : "e.g. 120101 (6-digit number)";
   return (
     <AppModal
       title={
         <>
-          {existing ? "កែ" : "បង្កើត"} {title}
+          {existing ? "Edit" : "Create"} {title}
         </>
       }
       maxW="max-w-lg"
@@ -14698,7 +15103,7 @@ function KhAddrFormModal({
       busy={saving}
       error={error}
       submitLabel="Save"
-      busyLabel="កំពុង Save..."
+      busyLabel="Saving..."
     >
       <div className="cbx-fin-form flex flex-col gap-5">
         {(kind === "district" || kind === "commune") && (
@@ -14755,7 +15160,7 @@ function KhAddrFormModal({
           />
           <p className="text-[11px] text-ink-600/50 mt-1">
             {existing
-              ? "Code មិនអាចប្តូរបានទេ ព្រោះទិន្នន័យផ្សេងប្រើវាជាឯកសារយោង"
+              ? "Code cannot be changed because other data uses it as a reference"
               : hint}
           </p>
         </div>
@@ -14775,8 +15180,8 @@ function KhAddrFormModal({
             className={INPUT_CLS}
           />
           <p className="text-[11px] text-ink-600/50 mt-1">
-            ឈ្មោះ EN ត្រូវបានរក្សាទុកក្នុងអាសយដ្ឋានអតិថិជន និងប្រើផ្គូផ្គងជាមួយ
-            Branch
+            The EN name is stored in customer addresses and used for matching
+            with Branch
           </p>
         </div>
         <div>
@@ -14790,7 +15195,8 @@ function KhAddrFormModal({
             <option value="Disabled">Disabled</option>
           </select>
           <p className="text-[11px] text-ink-600/50 mt-1">
-            Disabled = លាក់ពី Customer (និងកូនរបស់វា) ប៉ុន្តែទិន្នន័យចាស់នៅដដែល
+            Disabled = hidden from Customers (and its children), but existing
+            data is kept
           </p>
         </div>
       </div>
@@ -14862,7 +15268,7 @@ function AddressManagementPage() {
       await ad.setStatus(tab, r, next);
       emitCBToast("ok", "Status updated", `${r.name_en || r.code} → ${next}`);
     } catch (err) {
-      setError(err.message || "មិនអាចប្តូរ Status បានទេ");
+      setError(err.message || "Could not change the Status");
       emitCBToast("err", "Update failed", err.message || "");
     } finally {
       setBusyKey("");
@@ -14876,10 +15282,10 @@ function AddressManagementPage() {
       emitCBToast(
         "ok",
         "Imported",
-        "បានបញ្ចូលទិន្នន័យ Cambodia លំនាំដើម (ខេត្ត/ស្រុក/ឃុំ)",
+        "Default Cambodia data imported (province / district / commune)",
       );
     } catch (err) {
-      setError(err.message || "Import មិនបានសម្រេច");
+      setError(err.message || "Import failed");
       emitCBToast("err", "Import failed", err.message || "");
     } finally {
       setImporting(false);
@@ -14962,8 +15368,9 @@ function AddressManagementPage() {
             Address
           </h1>
           <p className="text-sm text-ink-600/55 mt-0.5">
-            ទិន្នន័យ ខេត្ត/ក្រុង · ស្រុក/ខណ្ឌ · ឃុំ/សង្កាត់ នៃកម្ពុជា — Customer
-            ជ្រើសរើសពីបញ្ជីនេះ (ឃ្លាំងទទួល ជ្រើសតាម Warehouse Management)
+            Cambodia province / municipality · district · commune / sangkat data
+            — Customers select from this list (receiving warehouse is chosen in
+            Warehouse Management)
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
@@ -14980,11 +15387,11 @@ function AddressManagementPage() {
               type="button"
               disabled={importing}
               onClick={doImport}
-              title="បន្ថែមតែ Code ដែលខ្វះ — មិនសរសេរជាន់ទិន្នន័យដែលអ្នកបានកែ"
+              title="Only adds missing Codes — does not overwrite data you have edited"
               className="flex items-center gap-1.5 bg-white border border-mist-200 text-ink-800 text-sm font-medium px-3.5 py-2 rounded-md hover:bg-mist-50 disabled:opacity-50"
             >
               <Icon name="Download" size={14} />
-              {importing ? "កំពុង Import..." : "Import default data"}
+              {importing ? "Importing..." : "Import default data"}
             </button>
           )}
           {canManage && (
@@ -15004,7 +15411,7 @@ function AddressManagementPage() {
       {supabase && !ad.tableReady && !ad.loading && (
         <div className="flex items-start gap-2 text-sm text-[#8A5A12] bg-signal-amber/10 rounded-md px-3 py-2.5">
           <TriangleAlert size={14} className="shrink-0 mt-0.5" />
-          {KH_ADDR_HINT} — កំពុងបង្ហាញទិន្នន័យលំនាំដើម (មិនអាច Save បានទេ)។
+          {KH_ADDR_HINT} — showing default data (cannot be saved).
         </div>
       )}
       {supabase &&
@@ -15014,15 +15421,15 @@ function AddressManagementPage() {
         canManage && (
           <div className="flex items-start gap-2 text-sm text-ink-700 bg-mist-50 rounded-md px-3 py-2.5">
             <TriangleAlert size={14} className="shrink-0 mt-0.5" />
-            តារាងនៅទទេ — ចុច «Import default data»
-            ដើម្បីបញ្ចូលខេត្ត/ស្រុក/ឃុំទាំងអស់នៃកម្ពុជា។ ក្នុងពេលនេះ Customer
-            នៅប្រើបញ្ជីលំនាំដើមក្នុងកម្មវិធី។
+            The table is empty — click “Import default data” to import all
+            provinces / districts / communes of Cambodia. Meanwhile, Customers
+            keep using the default list built into the app.
           </div>
         )}
       {!canManage && (
         <div className="text-xs text-ink-600/55 bg-mist-50 rounded-md px-3 py-2">
-          អ្នកមើលបានតែប៉ុណ្ណោះ — ត្រូវមានសិទ្ធិ Manage Warehouses
-          ដើម្បីបង្កើត/កែ។
+          View only — the Manage Warehouses permission is required to create /
+          edit.
         </div>
       )}
       {error && (
@@ -15116,8 +15523,8 @@ function AddressManagementPage() {
           emptyTitle="No address data"
           emptyHint={
             q || fProv || fDist
-              ? "សូមសាកល្បងប្តូរ Filter ឬពាក្យស្វែងរក"
-              : "ចុច Import default data ឬ Create ដើម្បីបន្ថែម"
+              ? "Try changing the Filter or search term"
+              : "Click Import default data or Create to add"
           }
         />
         {all.length > rows.length && (
@@ -15185,11 +15592,11 @@ function WarehouseManagementPage() {
         `${w.name || w.code} → ${nextStatus}`,
       );
     } catch (err) {
-      setError(err.message || "មិនអាចប្តូរ Status បានទេ");
+      setError(err.message || "Could not change the Status");
       emitCBToast(
         "err",
         "Update failed",
-        err.message || "មិនអាចប្តូរ Status បានទេ",
+        err.message || "Could not change the Status",
       );
     } finally {
       setBusyId(null);
@@ -15284,8 +15691,8 @@ function WarehouseManagementPage() {
             Warehouse Management
           </h1>
           <p className="text-sm text-ink-600/55 mt-0.5">
-            China Warehouse = ទីតាំងដែល Supplier ផ្ញើទំនិញមក · Cambodia Branch =
-            ទីតាំងដែល Customer ទទួលទំនិញ
+            China Warehouse = where the Supplier sends goods · Cambodia Branch =
+            where the Customer receives goods
           </p>
         </div>
         {canManage && (
@@ -15295,7 +15702,7 @@ function WarehouseManagementPage() {
             className="flex items-center gap-1.5 bg-signal-blue text-white text-sm font-medium px-3.5 py-2 rounded-md hover:bg-signal-blue/90"
           >
             <Plus size={14} />
-            {tab === "china" ? "China New Warehouse" : "Cambodia Branch ថ្មី"}
+            {tab === "china" ? "China New Warehouse" : "New Cambodia Branch"}
           </button>
         )}
       </div>
@@ -15303,12 +15710,12 @@ function WarehouseManagementPage() {
       {supabase && !wh.tableReady && !wh.loading && (
         <div className="flex items-start gap-2 text-sm text-[#8A5A12] bg-signal-amber/10 rounded-md px-3 py-2.5">
           <TriangleAlert size={14} className="shrink-0 mt-0.5" />
-          {WH_TABLE_HINT} — កំពុងបង្ហាញទិន្នន័យគំរូ (មិនអាច Save បានទេ)។
+          {WH_TABLE_HINT} — showing sample data (cannot be saved).
         </div>
       )}
       {!canManage && (
         <div className="text-xs text-ink-600/55 bg-mist-50 rounded-md px-3 py-2">
-          អ្នកមើលបានតែប៉ុណ្ណោះ — មានតែ Super Admin ទេដែលអាចបង្កើត/កែ/Disable។
+          View only — only a Super Admin can create / edit / disable.
         </div>
       )}
       {error && (
@@ -15423,11 +15830,11 @@ function KhWarehousePage() {
         `${w.name || w.code} → ${nextStatus}`,
       );
     } catch (err) {
-      setError(err.message || "មិនអាចប្តូរ Status បានទេ");
+      setError(err.message || "Could not change the Status");
       emitCBToast(
         "err",
         "Update failed",
-        err.message || "មិនអាចប្តូរ Status បានទេ",
+        err.message || "Could not change the Status",
       );
     } finally {
       setBusyId(null);
@@ -15505,8 +15912,8 @@ function KhWarehousePage() {
             Cambodia Warehouse
           </h1>
           <p className="text-sm text-ink-600/55 mt-0.5">
-            សាខាទទួលទំនិញនៅកម្ពុជា — Customer ត្រូវជ្រើសរើសសាខាទាំងនេះ
-            នៅពេលបង្កើតអាសយដ្ឋាន
+            Receiving branches in Cambodia — Customers must select one of these
+            branches when creating an address
           </p>
         </div>
         {canManage && (
@@ -15524,12 +15931,12 @@ function KhWarehousePage() {
       {supabase && !wh.tableReady && !wh.loading && (
         <div className="flex items-start gap-2 text-sm text-[#8A5A12] bg-signal-amber/10 rounded-md px-3 py-2.5">
           <TriangleAlert size={14} className="shrink-0 mt-0.5" />
-          {WH_TABLE_HINT} — កំពុងបង្ហាញទិន្នន័យគំរូ (មិនអាច Save បានទេ)។
+          {WH_TABLE_HINT} — showing sample data (cannot be saved).
         </div>
       )}
       {!canManage && (
         <div className="text-xs text-ink-600/55 bg-mist-50 rounded-md px-3 py-2">
-          អ្នកមើលបានតែប៉ុណ្ណោះ — មានតែ Admin ទេដែលអាចបង្កើត/កែ/Disable។
+          View only — only an Admin can create / edit / disable.
         </div>
       )}
       {error && (
@@ -15602,11 +16009,39 @@ function WHArrivedPage() {
       modalTitle="Verify Scan Arrived"
       fromStatus="Outbound Origin"
       toStatus="Arrived Destination"
-      alreadyDoneMessage="បានមកដល់រួចហើយ"
+      alreadyDoneMessage="has already arrived"
       scanPlaceholder="e.g. TK202609250041"
       nextStatus="Shipping To Branch"
       nextStatusLabel="Update → Shipping To Branch"
       allowRemeasure
+      autoToggle
+      drsbLayout
+    />
+  );
+}
+
+// ------------------------------------------------------------
+// pages/ShippingToBranchPage.jsx
+// ------------------------------------------------------------
+// "Shipping To Branch": Listing of every TK that is on its way to a branch,
+// plus a Scan tab. Only a TK that already reached "Arrived Destination" can
+// be scanned here (anything else is rejected by ScanConfirmPage). The
+// next step (-> Inbound Warehouse) stays with Sorting's own Verify scan.
+// A valid scan updates the TK straight away (no Verify / Confirm) and shows
+// a toast. Permissions: ship_branch.view / ship_branch.scan.
+function ShippingToBranchPage() {
+  return (
+    <ScanConfirmPage
+      pageTitle="Shipping To Branch"
+      scanTabLabel="Scan"
+      modalTitle="Verify Scan Shipping To Branch"
+      fromStatus="Arrived Destination"
+      toStatus="Shipping To Branch"
+      alreadyDoneMessage="has already been shipped to branch"
+      scanPlaceholder="e.g. TK202609250041"
+      permScan="ship_branch.scan"
+      autoConfirm
+      listingVariant="branch"
       drsbLayout
     />
   );
@@ -15777,7 +16212,7 @@ function WHReceivedPage() {
     const value = String(raw || "").trim();
     if (!value || busy) return;
     if (!canScan) {
-      scan.fail("You do not have permission to scan TKs.", false);
+      scan.fail("You do not have permission to scan Tracking Numbers.", false);
       noteResult(false, "No permission");
       return;
     }
@@ -15794,7 +16229,7 @@ function WHReceivedPage() {
     scan.begin();
     const pkg = findPackage(value);
     if (!pkg) {
-      scan.fail(`TK "${value}" was not found.`);
+      scan.fail(`Tracking Number "${value}" was not found.`);
       noteResult(false, `${value} not found`);
       return;
     }
@@ -15806,7 +16241,7 @@ function WHReceivedPage() {
       if (status === WHR_STATUS) {
         if (!code) {
           scan.fail(
-            `TK "${pkg.tk}" is already received. Enter a shelf number to change its shelf.`,
+            `Tracking Number "${pkg.tk}" is already received. Enter a shelf number to change its shelf.`,
           );
           noteResult(false, `${pkg.tk} already received`);
           return;
@@ -15822,13 +16257,13 @@ function WHReceivedPage() {
           throw new Error("Could not save the shelf (no access).");
         await refetch?.();
         setTkInput("");
-        scan.succeed(`TK ${pkg.tk} → shelf ${code}`);
+        scan.succeed(`Tracking Number ${pkg.tk} → shelf ${code}`);
         noteResult(true, `Shelf ${code}`, pkg.tk);
         return;
       }
       if (status !== "Shipping To Branch") {
         scan.fail(
-          `TK "${pkg.tk}" cannot be received from the current status: ${status || "Unknown"}.`,
+          `Tracking Number "${pkg.tk}" cannot be received from the current status: ${status || "Unknown"}.`,
         );
         noteResult(false, `${pkg.tk} · ${status || "Unknown"}`);
         return;
@@ -15843,7 +16278,9 @@ function WHReceivedPage() {
       ).trim();
       const branch = branchSel || currentDest;
       if (!branch) {
-        scan.fail("Select the warehouse (this TK has no receiving branch).");
+        scan.fail(
+          "Select the warehouse (this Tracking Number has no receiving branch).",
+        );
         noteResult(false, `${pkg.tk} no branch`);
         return;
       }
@@ -15861,7 +16298,9 @@ function WHReceivedPage() {
         .maybeSingle();
       if (exErr) throw exErr;
       if (existing)
-        throw new Error(`TK "${pkg.tk}" already has a sorting record.`);
+        throw new Error(
+          `Tracking Number "${pkg.tk}" already has a sorting record.`,
+        );
 
       const branchRow = branches.find((w) => w.code === branch);
       const now = new Date().toISOString();
@@ -15914,11 +16353,13 @@ function WHReceivedPage() {
       }
       await refetch?.();
       setTkInput("");
-      scan.succeed(`TK ${pkg.tk} received${code ? ` · shelf ${code}` : ""}.`);
+      scan.succeed(
+        `Tracking Number ${pkg.tk} received${code ? ` · shelf ${code}` : ""}.`,
+      );
       noteResult(true, `${branch}${code ? ` · ${code}` : ""}`, pkg.tk);
     } catch (e) {
       console.error("[wh-received] failed", e);
-      scan.fail(e.message || "Unable to receive this TK.");
+      scan.fail(e.message || "Unable to receive this Tracking Number.");
       noteResult(false, e.message || "Failed");
     } finally {
       setBusy(false);
@@ -15944,7 +16385,7 @@ function WHReceivedPage() {
       "Customer",
       "Shipping Fee",
       "Status",
-      "Updated At",
+      "Inbound Warehouse At",
     ];
     const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const lines = filtered.map((r) => {
@@ -16071,6 +16512,16 @@ function WHReceivedPage() {
     },
     SHIPPING_FEE_COL,
     { key: "status", label: "Status", status: true },
+    {
+      key: "inbound_wh_at",
+      label: "Inbound Warehouse At",
+      render: (r) => {
+        const v = fmtIsoDayTime(r.updated_at || r.created_at);
+        return (
+          <span className="whitespace-nowrap text-ink-700">{v || "—"}</span>
+        );
+      },
+    },
   ];
 
   const tabBtn = (key, label, count) => (
@@ -16135,7 +16586,7 @@ function WHReceivedPage() {
               </button>
             )}
             <DateRangeFilter
-              label="Updated At"
+              label="Inbound Warehouse At"
               value={range}
               onChange={setRange}
             />
@@ -16237,8 +16688,8 @@ function WHReceivedPage() {
                   value={branchSel}
                   onChange={(v) => setBranchSel(v || "")}
                   allowClear
-                  clearLabel="Auto (TK's receiving branch)"
-                  placeholder="Auto (TK's receiving branch)"
+                  clearLabel="Auto (Tracking Number's receiving branch)"
+                  placeholder="Auto (Tracking Number's receiving branch)"
                   options={branches.map((w) => ({
                     value: w.code,
                     label: w.name ? `${w.name} (${w.code})` : w.code,
@@ -16265,10 +16716,10 @@ function WHReceivedPage() {
               </div>
             </div>
             <p className="mt-3 text-xs text-ink-600/60">
-              Scan a TK that is at <b>Shipping To Branch</b> to receive it into
-              the warehouse (status → Inbound Warehouse) and put it on the shelf
-              above. Scan a TK that is already received together with a shelf
-              number to move it to another shelf.
+              Scan a Tracking Number that is at <b>Shipping To Branch</b> to
+              receive it into the warehouse (status → Inbound Warehouse) and put
+              it on the shelf above. Scan a Tracking Number that is already
+              received together with a shelf number to move it to another shelf.
             </p>
           </div>
           {recent.length > 0 && (
@@ -16483,7 +16934,8 @@ function SortingPage() {
 
   function scanTk(raw) {
     if (!canScan) {
-      const msg = "You do not have permission to scan TKs for sorting.";
+      const msg =
+        "You do not have permission to scan Tracking Numbers for sorting.";
       setError(msg);
       scan.fail(msg, false);
       return;
@@ -16499,7 +16951,7 @@ function SortingPage() {
     if (!pkg) {
       setSelected(null);
       setBranch("");
-      const msg = `TK "${value}" was not found.`;
+      const msg = `Tracking Number "${value}" was not found.`;
       scan.fail(msg);
       setError("");
       return;
@@ -16507,7 +16959,7 @@ function SortingPage() {
     if (String(pkg.status || "").trim() !== "Shipping To Branch") {
       setSelected(null);
       setBranch("");
-      const msg = `TK "${pkg.tk}" cannot be sorted from the current status: ${pkg.status || "Unknown"}.`;
+      const msg = `Tracking Number "${pkg.tk}" cannot be sorted from the current status: ${pkg.status || "Unknown"}.`;
       scan.fail(msg);
       setError("");
       return;
@@ -16518,8 +16970,8 @@ function SortingPage() {
     setSelected(pkg);
     setBranch(defaultBranch);
     setTkInput("");
-    scan.succeed(`TK ${pkg.tk} verified — ready for sorting.`);
-    setMessage(`TK ${pkg.tk} is ready for sorting.`);
+    scan.succeed(`Tracking Number ${pkg.tk} verified — ready for sorting.`);
+    setMessage(`Tracking Number ${pkg.tk} is ready for sorting.`);
   }
 
   // Keep Sorting scan timing/behaviour aligned with the real Outbound Origin
@@ -16581,7 +17033,7 @@ function SortingPage() {
       if (!current?.id) throw new Error("Package record was not found.");
       if (current.status !== "Shipping To Branch") {
         throw new Error(
-          `This TK has already changed status to ${current.status || "Unknown"}. Please scan it again.`,
+          `This Tracking Number has already changed status to ${current.status || "Unknown"}. Please scan it again.`,
         );
       }
 
@@ -16597,7 +17049,7 @@ function SortingPage() {
       if (existingSortErr) throw existingSortErr;
       if (existingSort) {
         throw new Error(
-          `TK "${current.tk}" already has a sorting record (${existingSort.status || "Completed"}).`,
+          `Tracking Number "${current.tk}" already has a sorting record (${existingSort.status || "Completed"}).`,
         );
       }
 
@@ -16662,7 +17114,9 @@ function SortingPage() {
       setSelected(null);
       setBranch("");
       setNote("");
-      setMessage(`TK ${current.tk} sorted successfully to ${branch}.`);
+      setMessage(
+        `Tracking Number ${current.tk} sorted successfully to ${branch}.`,
+      );
       setHistory((prev) => [sortRow, ...prev].slice(0, 100));
     } catch (err) {
       console.error("[sorting_records] save failed", err);
@@ -16716,7 +17170,8 @@ function SortingPage() {
             Sorting Workspace
           </h1>
           <p className="text-sm text-ink-600/55 mt-1">
-            Scan TK → Verify Package → Assign Branch → Confirm Sorting
+            Scan Tracking Number → Verify Package → Assign Branch → Confirm
+            Sorting
           </p>
         </div>
         <div className="flex items-center gap-2 text-xs text-ink-600/50">
@@ -16780,7 +17235,7 @@ function SortingPage() {
                 Scan & Sort
               </h2>
               <p className="text-xs text-ink-600/50 mt-0.5">
-                Only TKs at Shipping To Branch can enter Sorting.
+                Only Tracking Numbers at Shipping To Branch can enter Sorting.
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -16944,7 +17399,7 @@ function SortingPage() {
               <div className="rounded-md border border-dashed border-mist-300 bg-mist-50/40 py-12 text-center">
                 <ScanLine size={28} className="mx-auto text-ink-600/25" />
                 <div className="mt-3 text-sm font-semibold text-ink-700">
-                  Scan a TK to begin
+                  Scan a Tracking Number to begin
                 </div>
                 <div className="text-xs text-ink-600/45 mt-1">
                   The package must be in Shipping To Branch status.
@@ -16961,7 +17416,7 @@ function SortingPage() {
                 Sorting Queue
               </h2>
               <p className="text-xs text-ink-600/50 mt-0.5">
-                TKs currently waiting for branch sorting.
+                Tracking Numbers currently waiting for branch sorting.
               </p>
             </div>
             <span className="px-2 py-1 rounded-full bg-signal-blue/10 text-signal-blue text-xs font-semibold">
@@ -17025,7 +17480,7 @@ function SortingPage() {
                 ))
               ) : (
                 <div className="py-12 text-center text-sm text-ink-600/45">
-                  No TKs are waiting for sorting.
+                  No Tracking Numbers are waiting for sorting.
                 </div>
               )
             ) : historyRows.length ? (
@@ -17073,10 +17528,14 @@ function SortingPage() {
         </div>
         <div className="grid grid-cols-1 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-mist-200">
           {[
-            ["01", "Scan TK", "Identify the shared package record"],
+            [
+              "01",
+              "Scan Tracking Number",
+              "Identify the shared package record",
+            ],
             ["02", "Verify", "Check customer, order and container"],
             ["03", "Assign Branch", "Choose the active Cambodia branch"],
-            ["04", "Confirm", "Move TK to Inbound Warehouse"],
+            ["04", "Confirm", "Move Tracking Number to Inbound Warehouse"],
           ].map(([no, title, desc]) => (
             <div key={no} className="p-4 flex gap-3">
               <div className="w-8 h-8 rounded-full bg-signal-blue/10 text-signal-blue flex items-center justify-center text-xs font-bold shrink-0">
@@ -18408,11 +18867,11 @@ function RouteFlow() {
     <PipelineCard
       flag="CN"
       title="China → Cambodia Pipeline"
-      subtitle="Current process for your shipments (TKs) · Land / Sea"
+      subtitle="Current process for your shipments (Tracking Numbers) · Land / Sea"
       headerBg="#EEF4FF"
       chipBg="#DBEAFE"
       chipFg="#1D4ED8"
-      chip={`Total TKs: ${packages.length}`}
+      chip={`Total Tracking Numbers: ${packages.length}`}
       onChip={() => navigate("/packages")}
       activeIndex={activeIndex}
       steps={stages.map((label) => ({
@@ -18477,7 +18936,7 @@ const ADMIN_KM = {
   // navigation
   Dashboard: "ផ្ទាំងគ្រប់គ្រង",
   Operations: "ប្រតិបត្តិការ",
-  "Packages / TK": "កញ្ចប់ / TK",
+  "Packages / Tracking Number": "កញ្ចប់ / Tracking Number",
   Filter: "ត្រង",
   "Advanced filters": "តម្រងលម្អិត",
   Export: "នាំចេញ",
@@ -18488,6 +18947,7 @@ const ADMIN_KM = {
   "Outbound Origin": "ចេញពីប្រភព",
   Containers: "កុងតេន័រ",
   "Shipment Lookup": "ស្វែងរកការដឹកជញ្ជូន",
+  "Shipping To Branch": "ដឹកជញ្ជូនទៅសាខា",
   Cambodia: "កម្ពុជា",
   "W.H Arrived (Destination)": "ឃ្លាំងមកដល់ (គោលដៅ)",
   "Cambodia Warehouse": "ឃ្លាំងកម្ពុជា",
@@ -18529,7 +18989,7 @@ const ADMIN_KM = {
   "Try another page name or route.": "សូមសាកល្បងឈ្មោះទំព័រ ឬផ្លូវផ្សេង។",
   Navigate: "រុករក",
   Open: "បើក",
-  Close: "បិទ",
+  Close: "Close",
   Cancel: "បោះបង់",
   Admin: "អ្នកគ្រប់គ្រង",
   "My Account": "គណនីរបស់ខ្ញុំ",
@@ -18708,7 +19168,7 @@ html.cb-admin-km .leading-tight,html.cb-admin-km .leading-snug,html.cb-admin-km 
 const ADMIN_ZH = {
   Dashboard: "控制台",
   Operations: "运营",
-  "Packages / TK": "包裹 / TK",
+  "Packages / Tracking Number": "包裹 / Tracking Number",
   Filter: "筛选",
   "Advanced filters": "高级筛选",
   Export: "导出",
@@ -18819,12 +19279,12 @@ const adminLangName = (l) =>
 // Purchase Orders, statuses, buttons, messages). Applied by the DOM translator.
 const ADMIN_ZH_ALL = {
   "CN Purchase Orders": "中国采购订单",
-  "Orders, linked TK tracking and purchase costs in one workspace.":
+  "Orders, linked Tracking Number tracking and purchase costs in one workspace.":
     "订单、关联TK物流跟踪和采购成本，集中在一个工作台。",
   "New CN Order": "新建中国订单",
   "New CN Purchase Order": "新建中国采购订单",
   "CN Orders": "中国订单",
-  "TK List": "TK 列表",
+  "Tracking Number List": "Tracking Number 列表",
   "Purchase & Finance": "采购与财务",
   "CN purchase workspace": "中国采购工作台",
   "Total Orders": "订单总数",
@@ -18835,7 +19295,7 @@ const ADMIN_ZH_ALL = {
   All: "全部",
   "All Status": "全部状态",
   "All Payment": "全部付款状态",
-  "All TK Statuses": "全部TK状态",
+  "All Tracking Number Statuses": "全部TK状态",
   "Created At": "创建时间",
   Download: "下载",
   Refresh: "刷新",
@@ -18844,7 +19304,7 @@ const ADMIN_ZH_ALL = {
   "Click to filter the table": "点击筛选表格",
   "Search Order ID, Customer, Product, Supplier Order…":
     "搜索订单号、客户、商品、供应商订单号…",
-  "Search TK, CN Order ID, customer or product…":
+  "Search Tracking Number, CN Order ID, customer or product…":
     "搜索TK、中国订单号、客户或商品…",
   "Search Customer ID, name or phone…": "搜索客户ID、姓名或电话…",
   "Searching customers…": "正在搜索客户…",
@@ -18852,7 +19312,7 @@ const ADMIN_ZH_ALL = {
   "No orders found": "未找到订单",
   "Couldn't load CN purchase orders.": "无法加载中国采购订单。",
   "Unable to load CN orders.": "无法加载中国订单。",
-  "Unable to load TK list.": "无法加载TK列表。",
+  "Unable to load Tracking Number list.": "无法加载TK列表。",
   "Supabase is not connected — CN Purchase Orders need the database.":
     "Supabase 未连接 — 中国采购订单需要数据库。",
   "Supabase is not connected.": "Supabase 未连接。",
@@ -18861,7 +19321,7 @@ const ADMIN_ZH_ALL = {
   "Tracking Numbers": "运单号",
   Customer: "客户",
   "Product Items": "商品明细",
-  "Linked TKs": "关联TK",
+  "Linked Tracking Numbers": "关联TK",
   "Total (USD)": "合计（美元）",
   "Paid / Balance": "已付 / 余额",
   Payment: "付款",
@@ -19067,7 +19527,8 @@ const ADMIN_ZH_ALL = {
   "China tracking number(s) — one per line": "中国运单号 — 每行一个",
   "China Tracking / Parcels": "中国运单 / 包裹",
   "China WH.": "中国仓库",
-  "No TKs linked to CN Orders found.": "未找到与中国订单关联的TK。",
+  "No Tracking Numbers linked to CN Orders found.":
+    "未找到与中国订单关联的TK。",
   "No tracking numbers yet.": "暂无运单号。",
   Link: "链接",
   "Parse Link": "解析链接",
@@ -19149,8 +19610,8 @@ const ADMIN_ZH_ALL = {
     "价格已锁定（已付款或已采购）。您可修改名称、链接、店铺和备注。",
   "Unpaid: you can correct items, prices, rate and fee. The total is recalculated.":
     "未付款：可修改商品、价格、汇率和费用，合计将重新计算。",
-  "Updated automatically from the TK.": "由TK自动更新。",
-  "Updated automatically from the linked TK (physical shipment workflow).":
+  "Updated automatically from the Tracking Number.": "由TK自动更新。",
+  "Updated automatically from the linked Tracking Number (physical shipment workflow).":
     "由关联TK自动更新（实物货运流程）。",
   "Only available before the goods leave China.": "仅在货物离开中国前可用。",
   "Choose which item each photo belongs to.": "请选择每张图片对应的商品。",
@@ -19171,7 +19632,7 @@ const ADMIN_ZH_ALL = {
   "Refund CN Order": "中国订单退款",
   "Refund to customer (USD)": "退还客户（美元）",
   "Delete Order": "删除订单",
-  "Delete Order + Linked TKs": "删除订单及关联TK",
+  "Delete Order + Linked Tracking Numbers": "删除订单及关联TK",
   "Delete image": "删除图片",
   "Delete image?": "删除图片？",
   "Remove image": "移除图片",
@@ -19197,7 +19658,7 @@ const ADMIN_ZH_ALL = {
   "This image will be removed from the order.": "此图片将从订单中移除。",
   "Why is this order cancelled / refunded?": "此订单为何取消 / 退款？",
   "Why is this order cancelled?": "此订单为何取消？",
-  "This order has several TKs. Which one has the wrong number?":
+  "This order has several Tracking Numbers. Which one has the wrong number?":
     "此订单有多个TK，哪一个运单号有误？",
   "No photo for this item.": "此商品暂无图片。",
   "No photo yet.": "暂无图片。",
@@ -19225,7 +19686,7 @@ const ADMIN_ZH_ALL = {
   "CN Purchase Order created": "中国采购订单已创建",
   "CN Purchase Order created (Customer Direct)":
     "中国采购订单已创建（客户自购）",
-  "CN Order and linked TKs deleted": "中国订单及关联TK已删除",
+  "CN Order and linked Tracking Numbers deleted": "中国订单及关联TK已删除",
   "Order cancelled": "订单已取消",
   "Order refunded": "订单已退款",
   "Order updated": "订单已更新",
@@ -19271,7 +19732,7 @@ const ADMIN_ZH_ALL = {
     "必须填写汇率（每1美元兑人民币）。",
   "Purchase exchange rate must be greater than 0.": "采购汇率必须大于0。",
   "Service fee % must be between 0 and 100.": "服务费比例必须在0到100之间。",
-  "Cannot inspect linked TKs": "无法检查关联TK",
+  "Cannot inspect linked Tracking Numbers": "无法检查关联TK",
   Edited: "已编辑",
   Empty: "空",
   System: "系统",
@@ -19342,7 +19803,7 @@ const ADMIN_ZH_ALL = {
     "客户合计（含费用 / 可计费运费）",
   "Delete unavailable": "无法删除",
   "Not recorded": "未记录",
-  "Some linked TKs could not be updated. Check TK permissions/RLS and try again.":
+  "Some linked Tracking Numbers could not be updated. Check Tracking Number permissions/RLS and try again.":
     "部分关联TK无法更新，请检查TK权限/RLS后重试。",
   "Unable to delete the CN Order and linked shipment records.":
     "无法删除中国订单及关联货件记录。",
@@ -19350,7 +19811,7 @@ const ADMIN_ZH_ALL = {
   "CN Order": "中国订单",
   Dashboard: "控制台",
   Operations: "运营",
-  "Packages / TK": "包裹 / TK",
+  "Packages / Tracking Number": "包裹 / Tracking Number",
   Filter: "筛选",
   "Advanced filters": "高级筛选",
   "Scan Center": "扫描中心",
@@ -19442,7 +19903,7 @@ const ADMIN_ZH_ALL = {
 const ADMIN_ZH_PATTERNS = [
   [/^Balance \$([\d,.]+)$/, "余额 $$$1"],
   [/^Paid \$([\d,.]+)$/, "已付 $$$1"],
-  [/^(\d+) TKs?$/, "$1 个TK"],
+  [/^(\d+) Tracking Numbers?$/, "$1 个TK"],
   [/^(\d+) items?$/, "$1 件商品"],
   [/^Showing (\d+)[–-](\d+) of (\d+)/, "显示第 $1–$2 条，共 $3 条"],
   [/^(\d+) selected$/, "已选择 $1 项"],
@@ -19598,14 +20059,14 @@ function trCalcMessage(tr, m) {
   const KM = {
     "Air freight needs a Weight (KG)": "ដឹកតាមអាកាសត្រូវការទម្ងន់ (KG)",
     "Air rate per KG is not configured (Settings → Shipping & Pricing)":
-      "មិនទាន់កំណត់តម្លៃអាកាសក្នុង 1 KG (Settings → Shipping & Pricing)",
+      "Air rate per 1 KG is not set (Settings → Shipping & Pricing)",
     "Please select Size S, M or L": "សូមជ្រើសរើសទំហំ S, M ឬ L",
     "Small Package size rate is not configured":
-      "មិនទាន់កំណត់តម្លៃទំហំកញ្ចប់តូច",
+      "Small package size rate is not set",
     "Please select a Package Type": "សូមជ្រើសរើសប្រភេទកញ្ចប់",
     "Please select Normal or Sensitive": "សូមជ្រើសរើសទំនិញធម្មតា ឬរសើប",
     "Please enter Length, Width and Height as positive numbers":
-      "សូមបញ្ចូលប្រវែង ទទឹង និងកម្ពស់ជាលេខវិជ្ជមាន",
+      "Please enter length, width and height as positive numbers",
   };
   const cbm = /^(Normal|Sensitive) CBM rate is not configured$/.exec(m || "");
   if (cbm) return tr(m, `មិនទាន់កំណត់តម្លៃ CBM សម្រាប់ទំនិញ${tr.v(cbm[1])}`);
@@ -20379,8 +20840,8 @@ function Topbar({ title, onMenuClick }) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file || !supabase) return;
-    if (!file.type.startsWith("image/")) return alert("សូមជ្រើសរើសរូបភាព");
-    if (file.size > 2 * 1024 * 1024) return alert("រូបភាពធំជាង 2MB");
+    if (!file.type.startsWith("image/")) return alert("Please select an image");
+    if (file.size > 2 * 1024 * 1024) return alert("Image is larger than 2MB");
 
     setAvatarBusy(true);
     try {
@@ -20401,7 +20862,7 @@ function Topbar({ title, onMenuClick }) {
 
       updateAvatar(url);
     } catch (err) {
-      alert(err.message || "មិនអាច upload បានទេ");
+      alert(err.message || "Could not upload");
     } finally {
       setAvatarBusy(false);
     }
@@ -20892,7 +21353,7 @@ function Layout() {
         <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden overscroll-x-none p-4 lg:p-6 xl:p-7">
           <div
             key={pathname}
-            className={`cb-page-enter${pathname === "/settings" || pathname === "/shop/settings" ? " is-settings" : ""}${pathname === "/cn-orders" || pathname === "/order-auditing" || pathname === "/packages" || pathname === "/wh-arrived" || pathname === "/wh-received" || pathname === "/inbound-origin" || pathname === "/outbound-origin" ? " is-wide" : ""}`}
+            className={`cb-page-enter${pathname === "/settings" || pathname === "/shop/settings" ? " is-settings" : ""}${pathname === "/cn-orders" || pathname === "/order-auditing" || pathname === "/packages" || pathname === "/wh-arrived" || pathname === "/shipping-to-branch" || pathname === "/wh-received" || pathname === "/inbound-origin" || pathname === "/outbound-origin" ? " is-wide" : ""}`}
           >
             <Outlet />
           </div>
@@ -21163,7 +21624,9 @@ function useTableRows(path, fallbackRows) {
         .select();
       if (error) throw error;
       if (!data?.length)
-        throw new Error("Server មិនអនុញ្ញាតឱ្យលុបទេ (គ្មានសិទ្ធិ Super Admin)");
+        throw new Error(
+          "The server did not allow deletion (Super Admin permission required)",
+        );
     }
     setRows((prev) => prev.filter((r) => !sameRow(r, row)));
   }
@@ -21443,7 +21906,7 @@ function CreateRowModal({
       await onSubmit(values);
       onClose();
     } catch (err) {
-      setError(err.message || "មិនអាចSaveបានទេ");
+      setError(err.message || "Could not save");
     } finally {
       setSaving(false);
     }
@@ -21458,7 +21921,7 @@ function CreateRowModal({
       busy={saving}
       error={error}
       submitLabel="Save"
-      busyLabel="កំពុងSave..."
+      busyLabel="Saving..."
     >
       {editableColumns.map((c) => {
         const options = c.status ? statusOptions(c.key) : null;
@@ -21476,7 +21939,7 @@ function CreateRowModal({
                 className="w-full bg-white border border-mist-200 rounded-md px-3 py-2 text-sm outline-none focus:border-signal-blue"
               >
                 <option value="" disabled>
-                  ជ្រើសរើស...
+                  Select...
                 </option>
                 {options.map((opt) => (
                   <option key={opt} value={opt}>
@@ -22501,7 +22964,7 @@ function CreateTransferModal({ open, onClose, onCreated }) {
       submitDisabled={!canSubmit}
     >
       <div>
-        <label className={FIN_LABEL}>TK Number</label>
+        <label className={FIN_LABEL}>Tracking Number</label>
         <input
           required
           value={tk}
@@ -22521,7 +22984,7 @@ function CreateTransferModal({ open, onClose, onCreated }) {
           >
             {fromLabel
               ? `From: ${fromLabel}`
-              : "TK not found. Please check the number and try again."}
+              : "Tracking Number not found. Please check the number and try again."}
           </p>
         )}
         {tkChecked && fromLabel && tkParseLink && (
@@ -22543,7 +23006,7 @@ function CreateTransferModal({ open, onClose, onCreated }) {
         onQueryChange={setQuery}
         matched={selectedCustomer}
         loading={customerLoading}
-        noteText="This transfer takes effect immediately — the TK will be removed from the original customer and appear under the new customer."
+        noteText="This transfer takes effect immediately — the Tracking Number will be removed from the original customer and appear under the new customer."
       />
       {selectedCustomer && sameCustomer && (
         <p className="text-sm text-red-600">
@@ -22671,7 +23134,7 @@ function checkTkForOutbound({ raw, packages, activeItems, containers }) {
       return {
         ok: false,
         pkg,
-        error: `TK ${pkg.tk} ត្រូវបានដាក់ក្នុង Container ${c?.container_number || "ផ្សេង"} រួចហើយ`,
+        error: `Tracking Number ${pkg.tk} has already been placed in Container ${c?.container_number || "other"}`,
       };
   }
   return checkTkForContainer({
@@ -22709,7 +23172,7 @@ function outboundContainerDefaults(pkg, whRows) {
 }
 
 function OutboundStepper({ idx }) {
-  const steps = ["Scan TK", "Container", "Outbound"];
+  const steps = ["Scan Tracking Number", "Container", "Outbound"];
   return (
     <ol className="flex items-center gap-1.5 text-[11px] font-medium">
       {steps.map((label, i) => {
@@ -22765,7 +23228,8 @@ function QuickInboundScan({ focusKey = 0, onNeedForm }) {
   function process(raw) {
     const tk = String(raw || "").trim();
     if (!tk || busyRef.current) return;
-    if (findPackage(tk)) return scan.fail(`TK "${tk}" មានរួចហើយក្នុងប្រព័ន្ធ`);
+    if (findPackage(tk))
+      return scan.fail(`Tracking Number "${tk}" already exists in the system`);
     // Open the full Inbound form (CN Order TKs are detected inside the form:
     // Customer + existing Order ID are applied automatically, Cargo/Freight
     // can be entered like a Shipment).
@@ -22792,8 +23256,9 @@ function QuickInboundScan({ focusKey = 0, onNeedForm }) {
           Scan &amp; Inbound
         </h2>
         <p className="text-xs text-ink-600/55">
-          Scan TK → បើក Form Inbound (CN Order: Customer + Order ID ចាស់ ជាប់
-          ស្វ័យប្រវត្តិ · អាចបញ្ចូលខ្នាត/ថ្លៃដឹកបានដូច Shipment)
+          Scan Tracking Number → opens the Inbound form (CN Order: Customer +
+          original Order ID are filled automatically · size / freight can be
+          entered as in Shipment)
         </p>
       </div>
       <div className="p-4 sm:p-5 grid gap-4 sm:gap-5 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] items-start">
@@ -22813,14 +23278,18 @@ function QuickInboundScan({ focusKey = 0, onNeedForm }) {
             }}
             scan={scan}
           />
-          {busy && <p className="text-xs text-ink-600/55">កំពុង Inbound…</p>}
+          {busy && (
+            <p className="text-xs text-ink-600/55">Processing Inbound…</p>
+          )}
         </form>
         {last ? (
           <div className="cb-ob-in rounded-md border border-signal-teal/25 bg-signal-teal/10 px-4 py-3 text-xs space-y-1">
             <p className="font-semibold text-signal-teal flex items-center gap-1.5">
-              <Check size={13} /> Inbound Origin បានជោគជ័យ
+              <Check size={13} /> Inbound Origin successful
             </p>
-            <p className="text-ink-900 font-medium">TK {last.tk}</p>
+            <p className="text-ink-900 font-medium">
+              Tracking Number {last.tk}
+            </p>
             <p className="text-ink-600/70">
               {last.customer} · {last.order_no || "—"} · {last.cn_order}
             </p>
@@ -22828,8 +23297,8 @@ function QuickInboundScan({ focusKey = 0, onNeedForm }) {
           </div>
         ) : (
           <div className="hidden lg:flex items-center justify-center min-h-[6rem] rounded-md border border-dashed border-mist-200 text-xs text-ink-600/45 text-center px-6">
-            Scan TK → បើក Form Inbound ពេញ។ TK របស់ CN Order ប្រើ Order ID ចាស់
-            ហើយអាចកំណត់ថ្លៃដឹកបាន
+            Scan Tracking Number → opens the full Inbound form. A CN Order
+            Tracking Number uses its original Order ID and freight can be set
           </div>
         )}
       </div>
@@ -22862,24 +23331,25 @@ function QuickOutboundScan({ addRow, initialTk = "", focusKey = 0 }) {
     const pkg = packages.find((p) => tkKey(p.tk) === key);
 
     // Validation (same rules as before, minus everything about containers)
-    if (!pkg) return scan.fail(`TK not found "${trimmed}" in the system`);
+    if (!pkg)
+      return scan.fail(`Tracking Number not found "${trimmed}" in the system`);
     if (pkg.status === "Outbound Origin")
-      return scan.fail(`TK ${pkg.tk} is already Outbound Origin`);
+      return scan.fail(`Tracking Number ${pkg.tk} is already Outbound Origin`);
     if (tkCustomerParts(pkg).id === "—")
-      return scan.fail(`TK ${pkg.tk} has no valid Customer ID`);
+      return scan.fail(`Tracking Number ${pkg.tk} has no valid Customer ID`);
     if (!String(pkg.order_no || "").trim())
-      return scan.fail(`TK ${pkg.tk} has no Order ID`);
+      return scan.fail(`Tracking Number ${pkg.tk} has no Order ID`);
     if (pkg.inbound_status && pkg.inbound_status !== "Ready for Shipment")
       return scan.fail(
-        `TK ${pkg.tk} is not Ready for Shipment yet (Inbound Status: ${pkg.inbound_status})`,
+        `Tracking Number ${pkg.tk} is not Ready for Shipment yet (Inbound Status: ${pkg.inbound_status})`,
       );
     if (pkg.exception)
       return scan.fail(
-        `TK ${pkg.tk} has an Exception that must be resolved first`,
+        `Tracking Number ${pkg.tk} has an Exception that must be resolved first`,
       );
     if (pkg.status && pkg.status !== "Inbound Origin")
       return scan.fail(
-        `TK ${pkg.tk} cannot be sent (current Status: ${pkg.status})`,
+        `Tracking Number ${pkg.tk} cannot be sent (current Status: ${pkg.status})`,
       );
 
     busyRef.current = true;
@@ -22895,7 +23365,12 @@ function QuickOutboundScan({ addRow, initialTk = "", focusKey = 0 }) {
         at: formatNowTimestamp(),
       });
       setValue("");
-      scan.succeed(`TK "${pkg.tk}" → Outbound Origin`);
+      scan.succeed(`Tracking Number "${pkg.tk}" → Outbound Origin`);
+      emitCBToast(
+        "ok",
+        "Outbound Origin successful",
+        `Tracking Number ${pkg.tk} has been scanned out (Outbound Origin).`,
+      );
       scan.focusInput(false);
     } catch (e) {
       scan.fail(e?.message || "Unable to Outbound");
@@ -22922,7 +23397,7 @@ function QuickOutboundScan({ addRow, initialTk = "", focusKey = 0 }) {
           Scan &amp; Outbound
         </h2>
         <p className="text-xs text-ink-600/55">
-          Scan TK → Outbound Origin automatically
+          Scan Tracking Number → Outbound Origin automatically
         </p>
       </div>
       <div className="p-4 sm:p-5 grid gap-4 sm:gap-5 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] items-start">
@@ -22949,7 +23424,9 @@ function QuickOutboundScan({ addRow, initialTk = "", focusKey = 0 }) {
             <p className="font-semibold text-signal-teal flex items-center gap-1.5">
               <Check size={13} /> Outbound Origin successful
             </p>
-            <p className="text-ink-900 font-medium">TK {last.tk}</p>
+            <p className="text-ink-900 font-medium">
+              Tracking Number {last.tk}
+            </p>
             <p className="text-ink-600/70">
               {last.customer} · {last.order_no || "—"}
             </p>
@@ -22957,7 +23434,7 @@ function QuickOutboundScan({ addRow, initialTk = "", focusKey = 0 }) {
           </div>
         ) : (
           <div className="hidden lg:flex items-center justify-center min-h-[6rem] rounded-md border border-dashed border-mist-200 text-xs text-ink-600/45 text-center px-6">
-            Scan any TK → it becomes Outbound Origin immediately
+            Scan any Tracking Number → it becomes Outbound Origin immediately
           </div>
         )}
       </div>
@@ -23039,7 +23516,7 @@ function RowEditModal({ row, columns, onSave, onClose }) {
       await onSave(patch);
       onClose();
     } catch (err) {
-      setError(err.message || "មិនអាចSaveបានទេ");
+      setError(err.message || "Could not save");
     } finally {
       setSaving(false);
     }
@@ -23054,7 +23531,7 @@ function RowEditModal({ row, columns, onSave, onClose }) {
       busy={saving}
       error={error}
       submitLabel="Save"
-      busyLabel="កំពុងSave..."
+      busyLabel="Saving..."
     >
       {editable.map((c) => (
         <div key={c.key}>
@@ -23541,18 +24018,21 @@ function StaffChangePasswordModal({ onClose }) {
   async function submit(e) {
     e.preventDefault();
     if (busy) return;
-    if (!cur) return setError("សូមបញ្ចូល Password បច្ចុប្បន្ន");
+    if (!cur) return setError("Please enter your current Password");
     if (next.length < 6)
-      return setError("Password ថ្មីត្រូវមានយ៉ាងតិច 6 តួអក្សរ");
-    if (next !== again) return setError("Password ថ្មីទាំងពីរមិនដូចគ្នា");
-    if (next === cur) return setError("Password ថ្មីត្រូវខុសពី Password ចាស់");
+      return setError("The new Password must be at least 6 characters");
+    if (next !== again) return setError("The two new Passwords do not match");
+    if (next === cur)
+      return setError(
+        "The new Password must be different from the old Password",
+      );
     setBusy(true);
     setError("");
     try {
-      if (!supabase) throw new Error("Supabase មិនទាន់តភ្ជាប់");
+      if (!supabase) throw new Error("Supabase is not connected");
       const { data: u } = await supabase.auth.getUser();
       const email = u?.user?.email;
-      if (!email) throw new Error("Session ផុតកំណត់ សូម Login ម្តងទៀត");
+      if (!email) throw new Error("Session expired — please log in again");
       // Verify the current password on a throw-away client so the live
       // session is not disturbed.
       const probe = createSupabaseAuthProbe();
@@ -23560,15 +24040,19 @@ function StaffChangePasswordModal({ onClose }) {
         email,
         password: cur,
       });
-      if (bad) throw new Error("Password បច្ចុប្បន្នមិនត្រឹមត្រូវ");
+      if (bad) throw new Error("Current Password is incorrect");
       const { error: upErr } = await supabase.auth.updateUser({
         password: next,
       });
       if (upErr) throw upErr;
       setDone(true);
-      emitCBToast("ok", "Password changed", "Password ត្រូវបានប្តូរជោគជ័យ។");
+      emitCBToast(
+        "ok",
+        "Password changed",
+        "Password was changed successfully.",
+      );
     } catch (err) {
-      setError(err?.message || "មិនអាចប្តូរ Password បានទេ");
+      setError(err?.message || "Could not change Password");
     } finally {
       setBusy(false);
     }
@@ -23611,7 +24095,7 @@ function StaffChangePasswordModal({ onClose }) {
     >
       {done ? (
         <div className="rounded-xl bg-emerald-50 border border-emerald-100 p-4 text-sm font-semibold text-emerald-800">
-          Password ត្រូវបានប្តូរជោគជ័យ។
+          Password was changed successfully.
         </div>
       ) : (
         <>
@@ -23821,7 +24305,7 @@ function OutboundFeeStrip({ rows, lead }) {
         <div className={labelCls}>Collected</div>
         <div className={valueCls}>{fmt(collected)}</div>
         <div className="mt-3 text-xs text-ink-600/70">
-          Paid TKs{" "}
+          Paid Tracking Numbers{" "}
           <b className="text-ink-900 tabular-nums">
             {paidTks} / {feeTks}
           </b>
@@ -23974,7 +24458,7 @@ function StatusHistoryCard({ pkg, timeline }) {
 
   async function handleUpdate() {
     setError("");
-    if (!status) return setError("សូមជ្រើសរើស Status");
+    if (!status) return setError("Please select a Status");
     setBusy(true);
     try {
       await updateInboundStatus(pkg.tk, status, user?.name || "Admin", remark);
@@ -24027,7 +24511,7 @@ function StatusHistoryCard({ pkg, timeline }) {
               onClick={handleUpdate}
               className="bg-signal-blue text-white text-sm font-medium px-3.5 py-2 rounded-md hover:bg-signal-blue/90 disabled:opacity-60"
             >
-              {busy ? "កំពុង Update..." : "Update"}
+              {busy ? "Updating..." : "Update"}
             </button>
           </div>
         </div>
@@ -24452,7 +24936,7 @@ function AdvancedTkFilters({ adv, setAdv, rows, hideDates = false }) {
         {!hideDates && (
           <>
             <div>
-              <label className={LABEL_CLS}>ចាប់ពីថ្ងៃ</label>
+              <label className={LABEL_CLS}>From date</label>
               <input
                 type="date"
                 value={adv.from}
@@ -24461,7 +24945,7 @@ function AdvancedTkFilters({ adv, setAdv, rows, hideDates = false }) {
               />
             </div>
             <div>
-              <label className={LABEL_CLS}>ដល់ថ្ងៃ</label>
+              <label className={LABEL_CLS}>To date</label>
               <input
                 type="date"
                 value={adv.to}
@@ -24612,17 +25096,17 @@ function ListPage({
   // search for it and advance its stage, per the workflow spec.
   async function addLinkedRow(values) {
     const tk = String(values.tk || "").trim();
-    if (!tk) throw new Error("សូមបញ្ចូល TK Number");
+    if (!tk) throw new Error("Please enter a Tracking Number");
     const existing = packages.find(
       (p) => String(p.tk).trim().toLowerCase() === tk.toLowerCase(),
     );
     if (!existing) {
       throw new Error(
         path === "/inbound-origin"
-          ? `TK not found "${tk}" ទេ — សូមបង្កើត TK នៅ Packages / TK សិន`
+          ? `Tracking Number not found "${tk}" — please create the Tracking Number in Packages / Tracking Number first`
           : path === "/sorting"
-            ? `TK not found "${tk}" ទេ — TK នេះមិនទាន់មកដល់ឃ្លាំងកម្ពុជាទេ`
-            : `TK not found "${tk}" ទេ — សូម Scan TK នៅ Inbound Origin សិន`,
+            ? `Tracking Number not found "${tk}" — this Tracking Number has not arrived at the Cambodia warehouse yet`
+            : `Tracking Number not found "${tk}" — please Scan Tracking Number at Inbound Origin first`,
       );
     }
 
@@ -24634,7 +25118,7 @@ function ListPage({
         existing.inbound_status !== "Ready for Shipment"
       )
         throw new Error(
-          `TK "${tk}" មិនទាន់ Ready for Shipment ទេ (Inbound Status: ${existing.inbound_status})`,
+          `Tracking Number "${tk}" is not Ready for Shipment yet (Inbound Status: ${existing.inbound_status})`,
         );
     }
 
@@ -24776,7 +25260,7 @@ function ListPage({
     !!prefillTk && path !== "/outbound-origin",
   );
   const [scanFocusKey, setScanFocusKey] = useState(0);
-  const [formTk, setFormTk] = useState(""); // TK handed from the inline Inbound scanner
+  const [formTk, setFormTk] = useState(""); // Tracking Number handed from the inline Inbound scanner
   const [adv, setAdv] = useState(EMPTY_ADV);
   const { rows: cbWhRows } = useWarehouses();
   const [showMoreMenu, setShowMoreMenu] = useState(false);
@@ -25270,10 +25754,10 @@ function ListPage({
 
       {!isLinkedTk && !isExceptionsModule && tableTruncated && (
         <div className="rounded-md bg-amber-50 text-amber-800 px-3 py-2 text-sm">
-          បង្ហាញ {displayRows.length.toLocaleString("en-US")} ក្នុងចំណោម{" "}
-          {Number(tableTotal).toLocaleString("en-US")} — លើសកម្រិតដែល load បាន (
-          {FETCH_ALL_CAP.toLocaleString("en-US")})។ ទិន្នន័យចាស់ៗមិនទាន់បង្ហាញ
-          ហើយតួលេខសរុប/overview អាចមិនពេញលេញ។
+          Showing {displayRows.length.toLocaleString("en-US")} of{" "}
+          {Number(tableTotal).toLocaleString("en-US")} — exceeds the loadable
+          limit ({FETCH_ALL_CAP.toLocaleString("en-US")})). Older data is not
+          shown yet and the totals / overview may be incomplete.
         </div>
       )}
       {path === "/customers" && !listLoading && (
@@ -25935,7 +26419,7 @@ function ListPage({
             emitCBToast(
               "ok",
               "Customer created",
-              `${fmtCustomerId(row?.customer_code) || ""} ${row?.name || ""} អាចចូលប្រើដោយ Phone + Password បានភ្លាម។`,
+              `${fmtCustomerId(row?.customer_code) || ""} ${row?.name || ""} can sign in right away with Phone + Password.`,
             );
             return refetch();
           }}
@@ -25948,7 +26432,7 @@ function ListPage({
             emitCBToast(
               "ok",
               "Transfer completed",
-              `${row?.tk || "TK"} was transferred.`,
+              `${row?.tk || "Tracking Number"} was transferred.`,
             );
             return supabase ? refetch() : prependRow(row);
           }}
@@ -26007,7 +26491,7 @@ const DISABLED_STAFF_STATUSES = ["suspended", "inactive", "disabled"];
 function isStaffDisabled(status) {
   return DISABLED_STAFF_STATUSES.includes(String(status || "").toLowerCase());
 }
-const DISABLED_MSG = "គណនីនេះត្រូវបានបិទ (Disabled)។ សូមទំនាក់ទំនង Admin។";
+const DISABLED_MSG = "This account has been disabled. Please contact Admin.";
 
 async function hydrateProfile(authUser) {
   if (!authUser) return null;
@@ -29609,8 +30093,8 @@ function ShipmentLookup() {
           Shipment Lookup
         </h1>
         <p className="text-sm text-ink-600/55 mt-1">
-          Choose what to search by, then enter it. Results cover Shipment (TK)
-          and Parse Link (CN Purchase Order).
+          Choose what to search by, then enter it. Results cover Shipment
+          (Tracking Number) and Parse Link (CN Purchase Order).
         </p>
       </div>
 
@@ -30155,7 +30639,7 @@ function TransferPackageModal({ open, tk, fromLabel, onClose, onTransferred }) {
   return (
     <AppModal
       title="Customer ID Transfer"
-      subtitle={`TK: ${tk}`}
+      subtitle={`Tracking Number: ${tk}`}
       maxW="max-w-lg"
       className="cbx-modal-fin"
       onClose={onClose}
@@ -30183,7 +30667,7 @@ function TransferPackageModal({ open, tk, fromLabel, onClose, onTransferred }) {
         onQueryChange={setQuery}
         matched={selectedCustomer}
         loading={customerLoading}
-        noteText="This transfer takes effect immediately — the TK will be removed from the original customer and appear under the new customer."
+        noteText="This transfer takes effect immediately — the Tracking Number will be removed from the original customer and appear under the new customer."
       />
       {selectedCustomer && sameCustomer && (
         <p className="text-sm text-red-600">
@@ -30313,7 +30797,7 @@ function RollbackTransferModal({
   return (
     <AppModal
       title="Rollback Completed Order"
-      subtitle={`TK: ${tk}`}
+      subtitle={`Tracking Number: ${tk}`}
       maxW="max-w-lg"
       className="cbx-modal-fin"
       onClose={onClose}
@@ -30496,7 +30980,7 @@ function UpdatePackageDrawer({
     if (!(Number(f.package_count) >= 1))
       return setError("Quantity must be at least 1");
     if (!String(f.reason).trim())
-      return setError("សូមបញ្ចូលReason for adjustment (Reason)");
+      return setError("Please enter the Reason for adjustment");
     const qty = Math.max(1, Math.floor(Number(f.package_count)) || 1);
     const patch = {
       tk: pkg.tk,
@@ -30548,7 +31032,7 @@ function UpdatePackageDrawer({
       );
       onClose();
     } catch (err) {
-      setError(err.message || "មិនអាចSaveបានទេ");
+      setError(err.message || "Could not save");
     } finally {
       setSaving(false);
     }
@@ -30747,18 +31231,10 @@ function UpdatePackageDrawer({
               <div className="mb-3 text-sm font-bold text-slate-900">
                 Package Size
               </div>
-              <div className="grid grid-cols-3 gap-2">
-                {["S", "M", "L"].map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => setF((x) => ({ ...x, size_class: c }))}
-                    className={sizeCls(f.size_class === c)}
-                  >
-                    Size {c}
-                  </button>
-                ))}
-              </div>
+              <SizePicker
+                value={f.size_class}
+                onChange={(c) => setF((x) => ({ ...x, size_class: c }))}
+              />
             </section>
           )}
 
@@ -30892,7 +31368,7 @@ function UpdatePackageDrawer({
               placeholder="Why is this package being updated?"
             />
             <p className="mt-1 text-xs text-slate-500">
-              Saved to the TK history.
+              Saved to the Tracking Number history.
             </p>
           </div>
           {error && (
@@ -30919,7 +31395,7 @@ function UpdatePackageDrawer({
             disabled={saving}
             className="h-11 rounded-xl bg-blue-600 px-6 text-[15px] font-bold text-white hover:bg-blue-700 disabled:opacity-60"
           >
-            {saving ? "កំពុងSave..." : "Save"}
+            {saving ? "Saving..." : "Save"}
           </button>
         </footer>
       </form>
@@ -31006,7 +31482,7 @@ function EditPackageModal({ open, pkg, onClose }) {
     )
       return setError("Length, Width and Height must be positive numbers");
     if (!String(f.reason).trim())
-      return setError("សូមបញ្ចូលReason for adjustment (Reason)");
+      return setError("Please enter the Reason for adjustment");
     const dimsEntered = f.package_type === "dimension_based";
     const cbm = computeCbm(f.length, f.width, f.height);
     const patch = {
@@ -31086,12 +31562,12 @@ function EditPackageModal({ open, pkg, onClose }) {
       );
       emitCBToast(
         "ok",
-        "TK updated successfully",
+        "Tracking Number updated successfully",
         `${pkg.tk} has been updated successfully.`,
       );
       onClose();
     } catch (err) {
-      setError(err.message || "មិនអាចSaveបានទេ");
+      setError(err.message || "Could not save");
     } finally {
       setSaving(false);
     }
@@ -31144,14 +31620,14 @@ function EditPackageModal({ open, pkg, onClose }) {
   return (
     <AppModal
       title={`Edit Package · ${pkg.tk}`}
-      subtitle="Super Admin edit — a reason is required and saved to the TK history."
+      subtitle="Super Admin edit — a reason is required and saved to the Tracking Number history."
       maxW="max-w-2xl"
       onClose={onClose}
       onSubmit={save}
       busy={saving}
       error={error}
       submitLabel="Save"
-      busyLabel="កំពុងSave..."
+      busyLabel="Saving..."
     >
       <div className="grid grid-cols-2 gap-3">
         <div>
@@ -31170,35 +31646,16 @@ function EditPackageModal({ open, pkg, onClose }) {
             onChange={set("product_name")}
           />
         </div>
-        <div>
+        <div className="col-span-2">
           <label className={LABEL_CLS}>Cargo Type</label>
-          <select
-            className={INPUT_CLS}
+          <CargoPicker
             value={f.cargo_type ?? ""}
-            onChange={set("cargo_type")}
-          >
-            {CARGO_TYPES.map((c) => (
-              <option key={c}>{c}</option>
-            ))}
-          </select>
+            onChange={(c) => setF((x) => ({ ...x, cargo_type: c }))}
+          />
         </div>
         <div className="col-span-2">
           <label className={LABEL_CLS}>Package Type</label>
-          <div className="grid grid-cols-2 gap-2">
-            {[
-              ["small_package", "Small Package"],
-              ["dimension_based", "Dimension Based"],
-            ].map(([v, text]) => (
-              <button
-                key={v}
-                type="button"
-                onClick={() => changePackageType(v)}
-                className={segCls(curPkgType === v)}
-              >
-                {text}
-              </button>
-            ))}
-          </div>
+          <TypePicker value={curPkgType} onChange={changePackageType} />
         </div>
         <div className="col-span-2">
           <label className={LABEL_CLS}>Package Size</label>
@@ -31207,18 +31664,10 @@ function EditPackageModal({ open, pkg, onClose }) {
               Dimension Based (&gt; L) — enter Length / Width / Height below
             </div>
           ) : (
-            <div className="grid grid-cols-3 gap-2">
-              {["S", "M", "L"].map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => setF((x) => ({ ...x, size_class: c }))}
-                  className={segCls(f.size_class === c)}
-                >
-                  Size {c}
-                </button>
-              ))}
-            </div>
+            <SizePicker
+              value={f.size_class}
+              onChange={(c) => setF((x) => ({ ...x, size_class: c }))}
+            />
           )}
         </div>
         <div>
@@ -31365,7 +31814,7 @@ function DeletePackageModal({ open, tk, onClose, onDeleted }) {
       await deletePackage(tk);
       emitCBToast(
         "ok",
-        "TK deleted successfully",
+        "Tracking Number deleted successfully",
         `${tk} has been permanently removed.`,
       );
       onDeleted();
@@ -31422,7 +31871,8 @@ function DeletePackageModal({ open, tk, onClose, onDeleted }) {
         </p>
         <div>
           <label className={CR_LABEL} htmlFor="del-pkg-tk">
-            Enter TK to confirm <span className="text-red-500">*</span>
+            Enter Tracking Number to confirm{" "}
+            <span className="text-red-500">*</span>
           </label>
           <input
             id="del-pkg-tk"
@@ -31791,7 +32241,7 @@ function PrintLabelModal({ open, onClose, pkg, custId, custName }) {
         () =>
           alive &&
           setErr(
-            "មិនអាចបង្កើត Barcode / QR បានទេ — សូមរត់ npm i jsbarcode qrcode",
+            "Could not generate Barcode / QR — please run npm i jsbarcode qrcode",
           ),
       );
     getLabelContainer(cur.container_no || cur.container).then(
@@ -31895,7 +32345,7 @@ function PrintLabelModal({ open, onClose, pkg, custId, custName }) {
         pages.push(labelPageHtml(dataFor(cur, i, c), k, brand));
       printHtmlHidden(labelDocHtml(pages.join(""), `Labels ${ono || ""}`));
     } catch {
-      setErr("មិនអាច Print Allបានទេ");
+      setErr("Could not Print All");
     }
   }
 
@@ -32122,7 +32572,7 @@ function CustomerDetailsCard({ customerId }) {
         )}
         {!info.phone && !info.email && !addrText && (
           <div className="text-xs text-ink-600/40">
-            មិនទាន់មានព័ត៌មានទំនាក់ទំនងទេ
+            No contact information yet
           </div>
         )}
       </div>
@@ -32164,15 +32614,15 @@ function PhotoGallery({ tk }) {
         </h2>
         {photos && (
           <span className="bg-mist-100 text-ink-700 text-xs font-medium px-2 py-1 rounded-md">
-            {photos.length} រូប
+            {photos.length} photos
           </span>
         )}
       </div>
       {photoNote.syncError && (
         <p className="mb-3 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
-          រូបភាពនេះមានតែក្នុង browser នេះ — Upload ទៅ Supabase មិនបានទេ (Staff
-          នឹងមិនឃើញ): {photoNote.syncError}។ សូមពិនិត្យ Storage bucket
-          "cargo-photos" និង policy លើ cargo_photos។
+          This image exists only in this browser — upload to Supabase failed
+          (Staff will not see it): {photoNote.syncError}. Please check the
+          Storage bucket "cargo-photos" and the policy on cargo_photos.
         </p>
       )}
       {photos === null ? (
@@ -32180,10 +32630,12 @@ function PhotoGallery({ tk }) {
       ) : photos.length === 0 ? (
         <div className="py-8 flex flex-col items-center text-center">
           <Icons.ImageOff size={30} className="text-ink-600/20 mb-2" />
-          <p className="text-sm text-ink-600/45">TK នេះNo images yetទេ</p>
+          <p className="text-sm text-ink-600/45">
+            No images yet for this Tracking Number
+          </p>
           {photoNote.error && (
             <p className="mt-2 text-xs text-red-600 max-w-xs">
-              មិនអាចអានរូបភាពពី Supabase បានទេ: {photoNote.error}
+              Could not read images from Supabase: {photoNote.error}
             </p>
           )}
         </div>
@@ -32728,7 +33180,8 @@ function ChangeTkNumberModal({ open, pkg, onClose, onChanged }) {
           />
           <span>
             Also change the China tracking number on CN order{" "}
-            <b>{cnNo || "(linked order)"}</b> so the TK stays linked to it.
+            <b>{cnNo || "(linked order)"}</b> so the Tracking Number stays
+            linked to it.
           </span>
         </label>
       )}
@@ -33776,7 +34229,7 @@ function PackageDetail() {
     advance(tk, user?.name || "Admin");
     emitCBToast(
       "ok",
-      "TK status updated",
+      "Tracking Number status updated",
       `${tk} was moved to the next tracking stage.`,
     );
   }
@@ -33811,12 +34264,13 @@ function PackageDetail() {
         .eq("tk", data.tk)
         .maybeSingle();
       if (error) throw error;
-      if (!row) throw new Error("TK not found. Reload and try again.");
+      if (!row)
+        throw new Error("Tracking Number not found. Reload and try again.");
       fresh = row;
     }
     if (fresh.cn_order_id)
       throw new Error(
-        "This is a Parse Link TK — complete its CN Order instead.",
+        "This is a Parse Link Tracking Number — complete its CN Order instead.",
       );
     if (String(fresh.status || "").trim() !== "Inbound Warehouse")
       throw new Error(
@@ -33845,7 +34299,7 @@ function PackageDetail() {
     return (
       <DetailPageSkeleton
         backTo="/packages"
-        backLabel="Back to Packages / TK"
+        backLabel="Back to Packages / Tracking Number"
       />
     );
 
@@ -33857,12 +34311,12 @@ function PackageDetail() {
           className="inline-flex items-center gap-1.5 text-sm text-ink-600/60 hover:text-ink-900"
         >
           <ArrowLeft size={15} />
-          Back to Packages / TK
+          Back to Packages / Tracking Number
         </Link>
         <div className="bg-white border border-mist-200 rounded-md shadow-panel py-16 flex flex-col items-center text-center">
           <Icons.Lock size={32} className="text-ink-600/20 mb-3" />
           <p className="text-sm text-ink-600/55">
-            You do not have permission to view this TK.
+            You do not have permission to view this Tracking Number.
           </p>
         </div>
       </div>
@@ -34033,7 +34487,10 @@ function PackageDetail() {
   return (
     <div className="cn-detail-page shipment-detail-page space-y-4">
       <style>{CN_DETAIL_LAYOUT_CSS + SHIPMENT_DETAIL_LAYOUT_CSS}</style>
-      <DetailBreadcrumb backTo="/packages" backLabel="Packages / TK" />
+      <DetailBreadcrumb
+        backTo="/packages"
+        backLabel="Packages / Tracking Number"
+      />
 
       <DetailPageTitle />
       <div className="cn-detail-shell">
@@ -34318,11 +34775,11 @@ function PackageDetail() {
           </div>
         )}
 
-        {/* Parse Link TK opened directly: point to its CN Order detail */}
+        {/* Parse Link Tracking Number opened directly: point to its CN Order detail */}
         {isParseLinkPkg(data) && CN_ORDER_NO_BY_ID[data.cn_order_id] && (
           <div className="flex items-center justify-between gap-3 rounded-md border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-800">
             <span>
-              This TK is a <b>Parse Link</b> of order{" "}
+              This Tracking Number is a <b>Parse Link</b> of order{" "}
               {CN_ORDER_NO_BY_ID[data.cn_order_id]}
             </span>
             <Link
@@ -34784,7 +35241,7 @@ function PackageDetail() {
               ...(prev || data),
               customer: toLabel,
             }));
-            window.dispatchEvent(new Event("focus")); // re-read the TK
+            window.dispatchEvent(new Event("focus")); // re-read the Tracking Number
           }}
         />
       )}
@@ -34798,7 +35255,7 @@ function PackageDetail() {
           onClose={() => setShowRollbackTransfer(false)}
           onDone={() => {
             setShowRollbackTransfer(false);
-            window.dispatchEvent(new Event("focus")); // re-read the TK
+            window.dispatchEvent(new Event("focus")); // re-read the Tracking Number
           }}
         />
       )}
@@ -34926,7 +35383,9 @@ async function superDeleteOrder(order) {
       .select("id");
     if (error) throw new Error(error.message);
     if (!data?.length)
-      throw new Error("Server មិនអនុញ្ញាតឱ្យលុបទេ (គ្មានសិទ្ធិ Super Admin)");
+      throw new Error(
+        "The server did not allow deletion (Super Admin permission required)",
+      );
   }
   writeLocalOrders(
     readLocalOrders().filter(
@@ -35212,15 +35671,18 @@ const CONTAINER_EDITABLE = ["Empty", "Loading"];
 
 // PHASE 6 — Exception / Photo / TK Transfer between Containers.
 const CONTAINER_EXCEPTION_TYPES = [
-  "Missing TK",
-  "Damaged TK",
+  "Missing Tracking Number",
+  "Damaged Tracking Number",
   "Seal Problem",
-  "Wrong Container / Unexpected TK",
+  "Wrong Container / Unexpected Tracking Number",
   "Weight / CBM Difference",
   "Other",
 ];
 // An evidence photo is mandatory for these exception types.
-const CONTAINER_EXCEPTION_PHOTO_REQUIRED = ["Damaged TK", "Seal Problem"];
+const CONTAINER_EXCEPTION_PHOTO_REQUIRED = [
+  "Damaged Tracking Number",
+  "Seal Problem",
+];
 const CONTAINER_PHOTO_CATEGORIES = [
   "Container Door",
   "Seal",
@@ -35241,7 +35703,7 @@ const CONTAINER_TRANSFER_KH_TO = ["Arrived Destination"];
 const CONTAINER_EXCEPTIONS_KEY = "cargo_bridge_container_exceptions";
 const CONTAINER_TRANSFERS_KEY = "cargo_bridge_container_transfers";
 const CONTAINER_P6_HINT =
-  "តារាង Exception / Photo / Transfer មិនទាន់មាន — សូមរត់ SQL Container Phase 6 សិន";
+  "Exception / Photo / Transfer tables do not exist yet — please run SQL Container Phase 6 first";
 
 // A TK counts as unloaded once its own stage is Arrived Destination or later.
 function tkUnloaded(p) {
@@ -35253,7 +35715,7 @@ const CONTAINERS_KEY = "cargo_bridge_containers";
 const CONTAINER_ITEMS_KEY = "cargo_bridge_container_items";
 const CONTAINER_HISTORY_KEY = "cargo_bridge_container_history";
 const CONTAINER_TABLE_HINT =
-  "តារាង containers មិនទាន់មាន — សូមរត់ SQL Container Phase 1 សិន";
+  "Table containers does not exist yet — please run SQL Container Phase 1 first";
 
 const CT_BTN_PRIMARY =
   "inline-flex items-center gap-1.5 bg-signal-blue text-white text-sm font-medium px-3.5 py-2 rounded-md hover:bg-signal-blue/90 disabled:opacity-60";
@@ -35369,10 +35831,10 @@ function containerNextActions(status) {
 function containerNextStepLabel(status) {
   const v = String(status || "");
   if (v === "VN: Customs Clearance Completed")
-    return "ជំហានបន្ទាប់: បញ្ជាក់ការមកដល់ឃ្លាំងខ្មែរ";
+    return "Next step: confirm arrival at the Cambodia warehouse";
   if (v === "CN: Customs Clearance Completed" || v.startsWith("VN:"))
-    return "ជំហានបន្ទាប់: VN Customs Clearance (ព្រំដែនវៀតណាម–ខ្មែរ)";
-  return "ជំហានបន្ទាប់: CN Customs Clearance";
+    return "Next step: VN Customs Clearance (Vietnam–Cambodia border)";
+  return "Next step: CN Customs Clearance";
 }
 
 function fmtDate(d) {
@@ -35522,7 +35984,7 @@ async function saveContainerPhotos(container, photos, extra = {}) {
       ...stamped,
     ]);
   } catch (err) {
-    warning = `មិនអាចSaveរូបភាពក្នុង browser បានទេ: ${err.message}`;
+    warning = `Could not save the image in the browser: ${err.message}`;
   }
   if (supabase) {
     try {
@@ -35545,7 +36007,7 @@ async function saveContainerPhotos(container, photos, extra = {}) {
       }
       warning = "";
     } catch (err) {
-      warning = `Upload រូបភាពទៅ Supabase មិនបានជោគជ័យ: ${err.message}`;
+      warning = `Image upload to Supabase failed: ${err.message}`;
     }
   }
   return warning;
@@ -35590,12 +36052,18 @@ function checkTkForContainer({
   const bad = (error, kind = "invalid") => ({ ok: false, pkg, error, kind });
 
   // 1. TK exists
-  if (!pkg) return bad(`TK not found "${String(raw).trim()}" ក្នុងប្រព័ន្ធទេ`);
+  if (!pkg)
+    return bad(
+      `Tracking Number not found "${String(raw).trim()}" in the system`,
+    );
 
   // 2. not already in THIS container
   const here = tkRowsFor(container, activeItems, packages);
   if (here.some((p) => tkKey(p.tk) === key))
-    return bad(`TK ${pkg.tk} មានក្នុង Container ${no} រួចហើយ`, "assigned");
+    return bad(
+      `Tracking Number ${pkg.tk} is already in Container ${no} already`,
+      "assigned",
+    );
 
   // 6. not in another active container
   const item = activeItems.find(
@@ -35606,7 +36074,7 @@ function checkTkForContainer({
     : null;
   if (other && other.status !== "Cancelled")
     return bad(
-      `TK ${pkg.tk} ត្រូវបានដាក់ក្នុង Container ${other.container_number} រួចហើយ`,
+      `Tracking Number ${pkg.tk} has already been placed in Container ${other.container_number} already`,
       "assigned",
     );
   const legacyNo = String(pkg.container_no || "")
@@ -35618,29 +36086,31 @@ function checkTkForContainer({
     );
     if (!c2 || c2.status !== "Cancelled")
       return bad(
-        `TK ${pkg.tk} ត្រូវបានដាក់ក្នុង Container ${legacyNo} រួចហើយ`,
+        `Tracking Number ${pkg.tk} has already been placed in Container ${legacyNo} already`,
         "assigned",
       );
   }
 
   // 3. valid Customer   4. valid Order
   if (tkCustomerParts(pkg).id === "—")
-    return bad(`TK ${pkg.tk} មិនមាន Customer ID ត្រឹមត្រូវ`);
+    return bad(`Tracking Number ${pkg.tk} has no valid Customer ID`);
   if (!String(pkg.order_no || "").trim())
-    return bad(`TK ${pkg.tk} មិនមាន Order ID`);
+    return bad(`Tracking Number ${pkg.tk} has no Order ID`);
 
   // 5. inbound finished (same rule as Outbound Origin)
   if (pkg.inbound_status && pkg.inbound_status !== "Ready for Shipment")
     return bad(
-      `TK ${pkg.tk} មិនទាន់ Ready for Shipment ទេ (Inbound Status: ${pkg.inbound_status})`,
+      `Tracking Number ${pkg.tk} is not Ready for Shipment yet (Inbound Status: ${pkg.inbound_status})`,
     );
 
   // 7. eligible for outbound shipment
   if (pkg.exception)
-    return bad(`TK ${pkg.tk} មាន Exception ត្រូវដោះស្រាយPrevious`);
+    return bad(
+      `Tracking Number ${pkg.tk} has an Exception that must be resolved first`,
+    );
   if (pkg.status && pkg.status !== "Inbound Origin")
     return bad(
-      `TK ${pkg.tk} មិនអាចផ្ញើបានទេ (Status បច្ចុប្បន្ន: ${pkg.status})`,
+      `Tracking Number ${pkg.tk} cannot be shipped (current Status: ${pkg.status})`,
     );
 
   return { ok: true, pkg, error: "", kind: "ok" };
@@ -35797,7 +36267,7 @@ function useContainerStore() {
     );
     if (routeErr) throw new Error(routeErr);
     if (v.departure_date && v.eta && v.eta < v.departure_date)
-      throw new Error("ETA ត្រូវនៅក្រោយ ឬស្មើ Departure Date");
+      throw new Error("ETA must be on or after the Departure Date");
     return ignoreId;
   }
 
@@ -35820,15 +36290,15 @@ function useContainerStore() {
     const number = String(v.container_number || "")
       .trim()
       .toUpperCase();
-    if (!number) throw new Error("Container Number ត្រូវការ");
+    if (!number) throw new Error("Container Number is required");
     if (!/^[A-Z0-9-]{4,20}$/.test(number))
-      throw new Error("Container Number មិនត្រឹមត្រូវ (ឧ. MSCU1234567)");
+      throw new Error("Container Number is invalid (e.g. MSCU1234567)");
     if (
       containers.some(
         (c) => String(c.container_number).toUpperCase() === number,
       )
     )
-      throw new Error(`Container "${number}" មានរួចហើយ`);
+      throw new Error(`Container "${number}" already exists`);
     checkFields(v);
     const row = {
       container_number: number,
@@ -35847,7 +36317,7 @@ function useContainerStore() {
       if (error)
         throw new Error(
           error.code === "23505"
-            ? `Container "${number}" មានរួចហើយ`
+            ? `Container "${number}" already exists`
             : error.message,
         );
       saved = data;
@@ -35889,7 +36359,7 @@ function useContainerStore() {
 
   async function updateContainer(container, v) {
     if (!CONTAINER_EDITABLE.includes(container.status))
-      throw new Error("Container នេះមិនអាចកែបានទេ");
+      throw new Error("This Container cannot be edited");
     checkFields(v);
     await saveContainer(container, clean(v));
     await logEvent(
@@ -35937,7 +36407,9 @@ function useContainerStore() {
         .select("id");
       if (error) throw new Error(error.message);
       if (!data?.length)
-        throw new Error("Server មិនអនុញ្ញាតឱ្យលុបទេ (គ្មានសិទ្ធិ Super Admin)");
+        throw new Error(
+          "The server did not allow deletion (Super Admin permission required)",
+        );
     }
     setItems((p) => p.filter((i) => i.container_id !== container.id));
     setHistory((p) => p.filter((h) => h.container_id !== container.id));
@@ -35956,18 +36428,18 @@ function useContainerStore() {
   async function changeStatus(container, next, reason) {
     const from = container.status;
     if (!containerCanMove(from, next))
-      throw new Error(`មិនអាចប្តូរពី ${from} ទៅ ${next} បានទេ`);
+      throw new Error(`Cannot change from ${from} to ${next}`);
     if (next === "Departure China Warehouse")
-      throw new Error("សូមប្រើប៊ូតុង Depart China");
+      throw new Error("Please use the Depart China button");
     if (next === "Arrived Destination")
-      throw new Error("សូមប្រើប៊ូតុង Confirm Arrival");
+      throw new Error("Please use the Confirm Arrival button");
     if (
       !hasPermission(user, "container.manage") &&
       !hasPermission(user, "container.receive")
     )
       throw new Error("You do not have permission to perform this action.");
     if (next === "Cancelled" && !String(reason || "").trim())
-      throw new Error("សូមបញ្ចូលមូលហេតុ");
+      throw new Error("Please enter a reason");
     const releasing =
       next === "Cancelled" ? tkRowsFor(container, activeItems, packages) : [];
     await saveContainer(container, { status: next });
@@ -36014,13 +36486,13 @@ function useContainerStore() {
   async function sealContainer(container, sealNumber) {
     assertManage();
     if (container.status !== "Loaded")
-      throw new Error("ត្រូវ Mark Loaded Previous ទើប Seal បាន");
+      throw new Error("Mark Loaded first before Seal");
     const seal = String(sealNumber || "")
       .trim()
       .toUpperCase();
-    if (!seal) throw new Error("Seal Number ត្រូវការ");
+    if (!seal) throw new Error("Seal Number is required");
     if (!/^[A-Z0-9-]{3,30}$/.test(seal))
-      throw new Error("Seal Number មិនត្រឹមត្រូវ (ឧ. SL998812)");
+      throw new Error("Seal Number is invalid (e.g. SL998812)");
     if (
       containers.some(
         (c) =>
@@ -36029,17 +36501,21 @@ function useContainerStore() {
           String(c.seal_number || "").toUpperCase() === seal,
       )
     )
-      throw new Error(`Seal "${seal}" ត្រូវបានប្រើក្នុង Container ផ្សេងរួចហើយ`);
+      throw new Error(`Seal "${seal}" is already used in another Container`);
     const n = tkRowsFor(container, activeItems, packages).length;
     if (n < 1)
-      throw new Error("Container ត្រូវមាន TK យ៉ាងហោចណាស់ 1 Previous Seal");
+      throw new Error("Container needs at least 1 Tracking Number before Seal");
     await saveContainer(container, {
       status: "Sealed",
       seal_number: seal,
       sealed_by: by,
       sealed_at: new Date().toISOString(),
     });
-    await logEvent(container.id, "Status: Sealed", `Seal: ${seal} · ${n} TK`);
+    await logEvent(
+      container.id,
+      "Status: Sealed",
+      `Seal: ${seal} · ${n} Tracking Number`,
+    );
   }
 
   // Super Admin only: undo a Seal (reason required). History is kept.
@@ -36050,8 +36526,8 @@ function useContainerStore() {
       "You do not have permission to break the seal.",
     );
     if (container.status !== "Sealed")
-      throw new Error("Container មិនស្ថិតក្នុង Sealed");
-    if (!String(reason || "").trim()) throw new Error("សូមបញ្ចូលមូលហេតុ");
+      throw new Error("Container is not in Sealed status");
+    if (!String(reason || "").trim()) throw new Error("Please enter a reason");
     await saveContainer(container, {
       status: "Loaded",
       seal_number: null,
@@ -36077,14 +36553,17 @@ function useContainerStore() {
       );
     const problems = [];
     if (!String(container.container_number || "").trim())
-      problems.push("Container Number ត្រូវការ");
+      problems.push("Container Number is required");
     if (!["Empty", "Loading"].includes(container.status))
-      problems.push("Container ត្រូវស្ថិតក្នុង Empty / Loading");
-    if (tks.length < 1) problems.push("Container ត្រូវមាន TK យ៉ាងហោចណាស់ 1");
+      problems.push("Container must be in Empty / Loading");
+    if (tks.length < 1)
+      problems.push("Container needs at least 1 Tracking Number");
     if (!wh(container.origin_wh_code, "china"))
-      problems.push("Origin China Warehouse មិនមាន ឬមិន Active");
+      problems.push("Origin China Warehouse does not exist or is not Active");
     if (!wh(container.dest_wh_code, "cambodia"))
-      problems.push("Destination Cambodia Branch មិនមាន ឬមិន Active");
+      problems.push(
+        "Destination Cambodia Branch does not exist or is not Active",
+      );
     if (problems.length) throw new Error(problems.join(" • "));
 
     const now = new Date().toISOString();
@@ -36096,7 +36575,7 @@ function useContainerStore() {
     await logEvent(
       container.id,
       "Status: Departure China Warehouse",
-      `${tks.length} TK`,
+      `${tks.length} Tracking Number`,
     );
 
     // Only TKs still at Inbound Origin move; a TK already further along
@@ -36133,7 +36612,7 @@ function useContainerStore() {
 
   function assertKh() {
     if (!hasPermission(user, "container.receive"))
-      throw new Error("មានតែ Cambodia Warehouse ឬ Admin ទេដែលធ្វើបាន");
+      throw new Error("Only Cambodia Warehouse or Admin can do this");
   }
 
   async function confirmArrival(container) {
@@ -36143,10 +36622,12 @@ function useContainerStore() {
       container.status === "Arrived Destination"
     )
       throw new Error(
-        "Container ត្រូវចេញពីឃ្លាំងចិនPrevious ទើបConfirmមកដល់បាន",
+        "Container must depart the China warehouse before arrival can be confirmed",
       );
     if (!whIsActive(whRows, container.dest_wh_code, "cambodia"))
-      throw new Error("Destination Cambodia Branch មិនមាន ឬមិន Active");
+      throw new Error(
+        "Destination Cambodia Branch does not exist or is not Active",
+      );
     const now = new Date().toISOString();
     await saveContainer(container, {
       status: "Arrived Destination",
@@ -36162,10 +36643,12 @@ function useContainerStore() {
 
   function assertCanEditTks(container) {
     if (!hasPermission(user, "container.manage"))
-      throw new Error("អ្នកគ្មានសិទ្ធិកែ TK ក្នុង Container ទេ");
+      throw new Error(
+        "You do not have permission to edit Tracking Numbers in a Container",
+      );
     if (!CONTAINER_TK_EDITABLE.includes(container.status))
       throw new Error(
-        `Container ស្ថិតក្នុង ${container.status} — មិនអាចបន្ថែម/Remove TK បានទេ`,
+        `Container is in ${container.status} — cannot add / remove Tracking Numbers`,
       );
   }
 
@@ -36222,7 +36705,7 @@ function useContainerStore() {
               tk: p.tk,
               error:
                 one.error.code === "23505"
-                  ? `TK ${p.tk} ត្រូវបានដាក់ក្នុង Container ផ្សេងរួចហើយ`
+                  ? `Tracking Number ${p.tk} has already been placed in another Container`
                   : one.error.message,
             });
           else {
@@ -36274,8 +36757,8 @@ function useContainerStore() {
     await logEvents(
       ready.map((p) => ({
         container_id: container.id,
-        action: "TK Added",
-        detail: `TK ${p.tk} · Order ${p.order_no || "—"}`,
+        action: "Tracking Number Added",
+        detail: `Tracking Number ${p.tk} · Order ${p.order_no || "—"}`,
         tk: p.tk,
       })),
     );
@@ -36284,7 +36767,7 @@ function useContainerStore() {
 
   async function removeTk(container, tk, reason) {
     assertCanEditTks(container);
-    if (!String(reason || "").trim()) throw new Error("សូមបញ្ចូលមូលហេតុ");
+    if (!String(reason || "").trim()) throw new Error("Please enter a reason");
     const key = tkKey(tk);
     const now = new Date().toISOString();
     if (supabase) {
@@ -36329,8 +36812,8 @@ function useContainerStore() {
     );
     await logEvent(
       container.id,
-      "TK Removed",
-      `TK ${pkg?.tk || tk} — ${String(reason).trim()}`,
+      "Tracking Number Removed",
+      `Tracking Number ${pkg?.tk || tk} — ${String(reason).trim()}`,
       pkg?.tk || tk,
     );
   }
@@ -36351,9 +36834,9 @@ function useContainerStore() {
   async function addPhotos(container, photos, extra = {}) {
     assertP6();
     if (container.status === "Cancelled")
-      throw new Error("Container ត្រូវបាន Cancel — មិនអាចបន្ថែមរូបភាពបានទេ");
+      throw new Error("Container was Cancelled — cannot add photos");
     if (!photos.length)
-      throw new Error("សូមថត ឬ Upload រូបភាពយ៉ាងតិច ១ សន្លឹក");
+      throw new Error("Please capture or upload at least 1 photo");
     const warning = await saveContainerPhotos(container, photos, {
       ...extra,
       by,
@@ -36362,7 +36845,7 @@ function useContainerStore() {
     await logEvent(
       container.id,
       "Photo Added",
-      `${photos.length} រូប${extra.tk ? ` · TK ${extra.tk}` : ""}`,
+      `${photos.length} photos${extra.tk ? ` · Tracking Number ${extra.tk}` : ""}`,
       extra.tk,
     );
     return { warning };
@@ -36373,26 +36856,27 @@ function useContainerStore() {
     assertP6();
     if (["Empty", "Cancelled"].includes(container.status))
       throw new Error(
-        `Container ស្ថិតក្នុង ${container.status} — មិនអាចរាយការណ៍ Exception បានទេ`,
+        `Container is in ${container.status} — cannot report an Exception`,
       );
     if (!CONTAINER_EXCEPTION_TYPES.includes(type))
-      throw new Error("សូមជ្រើសរើសException Type");
+      throw new Error("Please select an Exception Type");
     const note = String(detail || "").trim();
-    if (!note) throw new Error("សូមបញ្ចូលDetailsនៃ Exception");
+    if (!note) throw new Error("Please enter the Exception Details");
     const pics = photos || [];
     if (CONTAINER_EXCEPTION_PHOTO_REQUIRED.includes(type) && !pics.length)
-      throw new Error(`${type} ត្រូវការរូបភាពជាភស្តុតាងយ៉ាងតិច ១ សន្លឹក`);
+      throw new Error(`${type} requires at least 1 photo as evidence`);
 
     let pkg = null;
     const rawTk = String(tk || "").trim();
     if (rawTk) {
       pkg = packages.find((p) => tkKey(p.tk) === tkKey(rawTk)) || null;
-      if (!pkg) throw new Error(`TK not found "${rawTk}" ក្នុងប្រព័ន្ធ`);
+      if (!pkg)
+        throw new Error(`Tracking Number not found "${rawTk}" in the system`);
       const inside = tkRowsFor(container, activeItems, packages).some(
         (p) => tkKey(p.tk) === tkKey(pkg.tk),
       );
-      if (!inside && type !== "Wrong Container / Unexpected TK")
-        throw new Error(`TK ${pkg.tk} មិនស្ថិតក្នុង Container នេះទេ`);
+      if (!inside && type !== "Wrong Container / Unexpected Tracking Number")
+        throw new Error(`Tracking Number ${pkg.tk} is not in this Container`);
     }
 
     const row = {
@@ -36439,7 +36923,8 @@ function useContainerStore() {
           updated_at: new Date().toISOString(),
         });
       } catch {
-        warning = warning || "TK មិនទាន់បង្ហាញក្នុង Exception Center";
+        warning =
+          warning || "Tracking Number is not yet shown in the Exception Center";
       }
       logStatus(
         pkg.tk,
@@ -36451,7 +36936,7 @@ function useContainerStore() {
     await logEvent(
       container.id,
       `Exception: ${type}`,
-      `${pkg ? `TK ${pkg.tk} — ` : ""}${note}`,
+      `${pkg ? `Tracking Number ${pkg.tk} — ` : ""}${note}`,
       pkg ? pkg.tk : undefined,
     );
     return { exception: saved, warning };
@@ -36460,9 +36945,9 @@ function useContainerStore() {
   async function resolveException(container, exc, resolution) {
     assertP6();
     if (exc.status !== "Open")
-      throw new Error("Exception នេះបានដោះស្រាយរួចហើយ");
+      throw new Error("This Exception has already been resolved");
     const text = String(resolution || "").trim();
-    if (!text) throw new Error("សូមបញ្ចូលវិធីដោះស្រាយ");
+    if (!text) throw new Error("Please enter the resolution");
     const patch = {
       status: "Resolved",
       resolution: text,
@@ -36510,7 +36995,7 @@ function useContainerStore() {
     await logEvent(
       container.id,
       "Exception Resolved",
-      `${exc.type}${exc.tk ? ` · TK ${exc.tk}` : ""} — ${text}`,
+      `${exc.type}${exc.tk ? ` · Tracking Number ${exc.tk}` : ""} — ${text}`,
       exc.tk || undefined,
     );
   }
@@ -36520,10 +37005,10 @@ function useContainerStore() {
   async function transferTk(from, to, tk, reason, photos) {
     assertP6();
     const why = String(reason || "").trim();
-    if (!why) throw new Error("សូមបញ្ចូលមូលហេតុ");
-    if (!from || !to) throw new Error("សូមជ្រើសរើស Container");
+    if (!why) throw new Error("Please enter a reason");
+    if (!from || !to) throw new Error("Please select a Container");
     if (from.id === to.id)
-      throw new Error("Container ដើម និងគោលដៅមិនអាចដូចគ្នាទេ");
+      throw new Error("Source and destination Containers cannot be the same");
     const cnMove =
       CONTAINER_TRANSFER_CN.includes(from.status) &&
       CONTAINER_TRANSFER_CN.includes(to.status);
@@ -36531,25 +37016,29 @@ function useContainerStore() {
       CONTAINER_TRANSFER_KH_FROM.includes(from.status) &&
       CONTAINER_TRANSFER_KH_TO.includes(to.status);
     if (!cnMove && !khMove)
-      throw new Error(`មិនអាចផ្ទេរ TK ពី ${from.status} ទៅ ${to.status} បានទេ`);
+      throw new Error(
+        `Cannot transfer Tracking Number from ${from.status} to ${to.status}`,
+      );
     if (cnMove && !hasPermission(user, "container.manage"))
-      throw new Error("មានតែ China Warehouse ឬ Admin ទេដែលផ្ទេរបាន");
+      throw new Error("Only China Warehouse or Admin can transfer");
     if (khMove && !hasPermission(user, "container.receive"))
-      throw new Error("មានតែ Cambodia Warehouse ឬ Admin ទេដែលផ្ទេរបាន");
+      throw new Error("Only Cambodia Warehouse or Admin can transfer");
     if (from.dest_wh_code !== to.dest_wh_code)
-      throw new Error("Container ទាំងពីរត្រូវមាន Destination ដូចគ្នា");
+      throw new Error("Both Containers must have the same Destination");
 
     const pkg = packages.find((p) => tkKey(p.tk) === tkKey(tk));
-    if (!pkg) throw new Error(`TK not found "${tk}"`);
+    if (!pkg) throw new Error(`Tracking Number not found "${tk}"`);
     const inFrom = tkRowsFor(from, activeItems, packages).some(
       (p) => tkKey(p.tk) === tkKey(pkg.tk),
     );
     if (!inFrom)
       throw new Error(
-        `TK ${pkg.tk} មិនស្ថិតក្នុង Container ${from.container_number}`,
+        `Tracking Number ${pkg.tk} is not in Container ${from.container_number}`,
       );
     if (tkUnloaded(pkg))
-      throw new Error(`TK ${pkg.tk} បាន Unloaded រួចហើយ — មិនអាចផ្ទេរបានទេ`);
+      throw new Error(
+        `Tracking Number ${pkg.tk} has already been Unloaded — cannot be transferred`,
+      );
 
     const now = new Date().toISOString();
     const key = tkKey(pkg.tk);
@@ -36615,7 +37104,7 @@ function useContainerStore() {
           }
           throw new Error(
             error.code === "23505"
-              ? `TK ${pkg.tk} ត្រូវបានដាក់ក្នុង Container ផ្សេងរួចហើយ`
+              ? `Tracking Number ${pkg.tk} has already been placed in another Container`
               : error.message,
           );
         }
@@ -36662,7 +37151,7 @@ function useContainerStore() {
         setTransfers((p) => [{ id: makeId(), ...rec, created_at: now }, ...p]);
       }
     } catch (e) {
-      warning = `TK ត្រូវបានផ្ទេរ ប៉ុន្តែមិនអាចSave Transfer History: ${e.message}`;
+      warning = `Tracking Number was transferred, but Transfer History could not be saved: ${e.message}`;
     }
     logStatus(
       pkg.tk,
@@ -36673,14 +37162,14 @@ function useContainerStore() {
     await logEvents([
       {
         container_id: from.id,
-        action: "TK Transferred Out",
-        detail: `TK ${pkg.tk} → ${to.container_number} — ${why}`,
+        action: "Tracking Number Transferred Out",
+        detail: `Tracking Number ${pkg.tk} → ${to.container_number} — ${why}`,
         tk: pkg.tk,
       },
       {
         container_id: to.id,
-        action: "TK Transferred In",
-        detail: `TK ${pkg.tk} ← ${from.container_number} — ${why}`,
+        action: "Tracking Number Transferred In",
+        detail: `Tracking Number ${pkg.tk} ← ${from.container_number} — ${why}`,
         tk: pkg.tk,
       },
     ]);
@@ -36947,7 +37436,7 @@ function ContainerFormModal({ open, existing, whRows, onClose, onSave }) {
       await onSave(v, existing);
       onClose();
     } catch (err) {
-      setError(err.message || "មិនអាចSaveបានទេ");
+      setError(err.message || "Could not save");
     } finally {
       setSaving(false);
     }
@@ -36965,7 +37454,7 @@ function ContainerFormModal({ open, existing, whRows, onClose, onSave }) {
       >
         <div className="px-5 py-4 border-b border-mist-200">
           <h3 className="font-display font-bold text-base text-ink-900">
-            {existing ? "កែ Container" : "បង្កើត Container"}
+            {existing ? "Edit Container" : "Create Container"}
           </h3>
         </div>
         <div className="p-5 grid sm:grid-cols-2 gap-3.5">
@@ -36985,7 +37474,8 @@ function ContainerFormModal({ open, existing, whRows, onClose, onSave }) {
             />
             {existing && (
               <p className="text-[11px] text-ink-600/50 mt-1">
-                Number មិនអាចប្តូរបានទេ ព្រោះ TK ប្រើវាជាឯកសារយោង
+                Number cannot be changed because Tracking Numbers use it as a
+                reference
               </p>
             )}
           </div>
@@ -37008,7 +37498,7 @@ function ContainerFormModal({ open, existing, whRows, onClose, onSave }) {
               onChange={set("origin_wh_code")}
               className={INPUT_CLS}
             >
-              <option value="">— ជ្រើសរើស —</option>
+              <option value="">— Select —</option>
               {china.map((w) => (
                 <option key={w.code} value={w.code}>
                   {w.code} · {w.name}
@@ -37023,7 +37513,7 @@ function ContainerFormModal({ open, existing, whRows, onClose, onSave }) {
               onChange={set("dest_wh_code")}
               className={INPUT_CLS}
             >
-              <option value="">— ជ្រើសរើស —</option>
+              <option value="">— Select —</option>
               {khs.map((w) => (
                 <option key={w.code} value={w.code}>
                   {w.code} · {w.name}
@@ -37093,7 +37583,7 @@ function ContainerFormModal({ open, existing, whRows, onClose, onSave }) {
             Cancel
           </button>
           <button type="submit" disabled={saving} className={CT_BTN_PRIMARY}>
-            {saving ? "កំពុងSave..." : "Save"}
+            {saving ? "Saving..." : "Save"}
           </button>
         </div>
       </form>
@@ -37156,7 +37646,11 @@ function AddTkModal({ open, container, store, packages, onClose, onDone }) {
       fresh.push({ ...r, tk: r.pkg?.tk || t });
     });
     setList((prev) => [...prev, ...fresh]);
-    setNotice(dupes ? `រំលង ${dupes} TK ដែលស្កេនស្ទួនក្នុងបញ្ជីនេះ` : "");
+    setNotice(
+      dupes
+        ? `Skipped ${dupes} duplicate scanned Tracking Number(s) in this list`
+        : "",
+    );
   }
 
   const results = q.trim()
@@ -37198,14 +37692,14 @@ function AddTkModal({ open, container, store, packages, onClose, onDone }) {
             })),
         );
         setError(
-          `បន្ថែមបាន ${res.added.length} · បរាជ័យ ${res.failed.length} (មើលខាងក្រោម)`,
+          `Added ${res.added.length} · Failed ${res.failed.length} (see below)`,
         );
         setBusy(false);
       } else {
         onClose();
       }
     } catch (e) {
-      setError(e.message || "មិនអាចបន្ថែមបានទេ");
+      setError(e.message || "Could not add");
       setBusy(false);
     }
   }
@@ -37221,14 +37715,15 @@ function AddTkModal({ open, container, store, packages, onClose, onDone }) {
       >
         <div className="px-5 py-4 border-b border-mist-200">
           <h3 className="font-display font-bold text-base text-ink-900">
-            Scan / Add TK → {container.container_number}
+            Scan / Add Tracking Number → {container.container_number}
           </h3>
         </div>
 
         <div className="p-5 space-y-4 overflow-y-auto">
           <div>
             <label className={LABEL_CLS}>
-              Scan TK (ឬCloseភ្ជាប់ TK ច្រើន បំបែកដោយ ដកឃ្លា/ជួរ/សញ្ញាក្បៀស)
+              Scan Tracking Number (or paste multiple Tracking Numbers separated
+              by space / new line / comma)
             </label>
             <div className="flex gap-2">
               <input
@@ -37269,7 +37764,9 @@ function AddTkModal({ open, container, store, packages, onClose, onDone }) {
           </div>
 
           <div>
-            <label className={LABEL_CLS}>ឬSearch TK / Order / Customer</label>
+            <label className={LABEL_CLS}>
+              Or search Tracking Number / Order / Customer
+            </label>
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
@@ -37306,7 +37803,7 @@ function AddTkModal({ open, container, store, packages, onClose, onDone }) {
             )}
             {q.trim() && results.length === 0 && (
               <p className="text-[11px] text-ink-600/50 mt-1">
-                មិនមាន TK ដែលអាចដាក់បានត្រូវនឹងការSearchនេះទេ
+                No eligible Tracking Number matches this search
               </p>
             )}
           </div>
@@ -37402,7 +37899,7 @@ function AddTkModal({ open, container, store, packages, onClose, onDone }) {
             })}
             {list.length === 0 && (
               <div className="px-3 py-8 text-center text-sm text-ink-600/40">
-                Scan ឬSearch TK ដើម្បីចាប់ផ្ដើម
+                Scan or search a Tracking Number to start
               </div>
             )}
           </div>
@@ -37418,7 +37915,9 @@ function AddTkModal({ open, container, store, packages, onClose, onDone }) {
             onClick={confirm}
             className={CT_BTN_PRIMARY}
           >
-            {busy ? "Adding..." : `Confirm Add (${valid.length} TK)`}
+            {busy
+              ? "Adding..."
+              : `Confirm Add (${valid.length} Tracking Number)`}
           </button>
         </div>
       </div>
@@ -37446,7 +37945,7 @@ function SealModal({ open, container, tkCount, by, onSeal, onClose }) {
       await onSeal(seal);
       onClose();
     } catch (x) {
-      setErr(x.message || "មិនអាច Seal បានទេ");
+      setErr(x.message || "Could not Seal");
       setBusy(false);
     }
   }
@@ -37467,7 +37966,8 @@ function SealModal({ open, container, tkCount, by, onSeal, onClose }) {
         </div>
         <div className="p-5 space-y-3.5">
           <p className="text-sm text-ink-700">
-            Nextពី Seal បញ្ជី TK ({tkCount} TK) នឹងត្រូវបានចាក់សោ។
+            After Seal, the Tracking Number list ({tkCount} Tracking Number)
+            will be locked.
           </p>
           <div>
             <label className={LABEL_CLS}>Seal Number *</label>
@@ -37529,19 +38029,20 @@ function ArrivalProgressCard({ tks }) {
     <div className={`${CT_CARD} p-4 space-y-2`}>
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <h2 className="font-display font-bold text-sm text-ink-900">
-          TK Arrived (Scan Arrive V2)
+          Tracking Number Arrived (Scan Arrive V2)
         </h2>
         <span className="text-sm text-ink-900 font-medium">
-          {arrived} / {tks.length} TK
+          {arrived} / {tks.length} Tracking Number
         </span>
       </div>
       <div className="h-2 rounded-full bg-mist-100 overflow-hidden">
         <div className="h-full bg-signal-blue" style={{ width: `${pct}%` }} />
       </div>
       <p className="text-xs text-ink-600/60">
-        A container arriving at the warehouse does not mean all TKs have
-        arrived. TK ប្តូរជា Arrived តែពេលឃ្លាំងឆែកទំនិញពេលទម្លាក់ ហើយ Scan នៅ
-        W.H Arrived → Scan Arrive V2 ប៉ុណ្ណោះ។
+        A container arriving at the warehouse does not mean all Tracking Numbers
+        have arrived. Tracking Number changes to Arrived only when the warehouse
+        checks the goods on unloading and scans at W.H Arrived → Scan Arrive V2
+        only.
       </p>
     </div>
   );
@@ -37631,7 +38132,7 @@ function ContainerExceptionModal({
             onClick={go}
             className={CT_BTN_DANGER}
           >
-            {busy ? "កំពុងSave..." : "Report Exception"}
+            {busy ? "Saving..." : "Report Exception"}
           </button>
         </>
       }
@@ -37649,7 +38150,9 @@ function ContainerExceptionModal({
         </select>
       </div>
       <div>
-        <label className={LABEL_CLS}>TK (បើទាក់ទងនឹង TK ណាមួយ)</label>
+        <label className={LABEL_CLS}>
+          Tracking Number (if related to a Tracking Number)
+        </label>
         <input
           list="ct-ex-tks"
           value={tk}
@@ -37673,7 +38176,7 @@ function ContainerExceptionModal({
       </div>
       <div>
         <label className={LABEL_CLS}>
-          រូបភាព{photoRequired ? " * (ចាំបាច់)" : " (មិនបង្ខំ)"}
+          Photos{photoRequired ? " * (required)" : " (optional)"}
         </label>
         <PhotoUploader
           photos={photos}
@@ -37681,7 +38184,7 @@ function ContainerExceptionModal({
           categories={CONTAINER_PHOTO_CATEGORIES}
           emptyHint={
             photoRequired
-              ? "ត្រូវការរូបភាពយ៉ាងតិច ១ សន្លឹកជាភស្តុតាង"
+              ? "At least 1 photo is required as evidence"
               : "No images yet"
           }
         />
@@ -37753,7 +38256,7 @@ function ContainerExceptionsCard({ container, store, canP6, onAsk, onReport }) {
                     onClick={() =>
                       onAsk({
                         title: "Resolve Exception",
-                        message: `${e.type}${e.tk ? ` · TK ${e.tk}` : ""} — Confirmថាបានដោះស្រាយ? សូមបញ្ចូលវិធីដោះស្រាយខាងក្រោម។`,
+                        message: `${e.type}${e.tk ? ` · Tracking Number ${e.tk}` : ""} — Confirm as resolved? Please enter the resolution below.`,
                         confirmLabel: "Resolve",
                         askReason: true,
                         onConfirm: (text) =>
@@ -37809,7 +38312,7 @@ function ContainerPhotosCard({ container, store, canP6, onFlash }) {
     try {
       const res = await store.addPhotos(container, pending);
       setPending([]);
-      onFlash(res.warning ? `Saveរូបភាព — ${res.warning}` : "Images saved");
+      onFlash(res.warning ? `Save photos — ${res.warning}` : "Images saved");
     } catch (e) {
       setErr(e.message || "Unable to save images.");
     } finally {
@@ -37826,14 +38329,16 @@ function ContainerPhotosCard({ container, store, canP6, onFlash }) {
           Container Photos
         </h2>
         {photos && (
-          <span className="text-xs text-ink-600/50">{photos.length} រូប</span>
+          <span className="text-xs text-ink-600/50">
+            {photos.length} photos
+          </span>
         )}
       </div>
 
       {photos === null ? (
         <SkeletonPhotoGrid count={4} className="sm:grid-cols-4" />
       ) : photos.length === 0 ? (
-        <p className="text-sm text-ink-600/40">No images yetទេ</p>
+        <p className="text-sm text-ink-600/40">No images yet</p>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           {photos.map((p, i) => (
@@ -37872,7 +38377,7 @@ function ContainerPhotosCard({ container, store, canP6, onFlash }) {
             photos={pending}
             setPhotos={setPending}
             categories={CONTAINER_PHOTO_CATEGORIES}
-            emptyHint="Capture or upload container photos (ទ្វារ, Seal, ការផ្ទុក, ការបញ្ចេញ...)"
+            emptyHint="Capture or upload container photos (door, Seal, loading, unloading...)"
           />
           <ContainerErrorLine text={err} />
           {pending.length > 0 && (
@@ -37883,7 +38388,7 @@ function ContainerPhotosCard({ container, store, canP6, onFlash }) {
               className={CT_BTN_PRIMARY}
             >
               <Save size={14} />
-              {busy ? "Uploading..." : `Saveរូបភាព (${pending.length})`}
+              {busy ? "Uploading..." : `Save photos (${pending.length})`}
             </button>
           )}
         </div>
@@ -37972,19 +38477,19 @@ function TransferTkModal({
   let hintBad = false;
   if (!out && tkValue) {
     if (!pkg) {
-      hint = `TK not found "${tkValue}" ក្នុងប្រព័ន្ធ`;
+      hint = `Tracking Number not found "${tkValue}" in the system`;
       hintBad = true;
     } else if (!src) {
-      hint = `TK ${pkg.tk} មិនស្ថិតក្នុង Container ណាមួយទេ`;
+      hint = `Tracking Number ${pkg.tk} is not in any Container`;
       hintBad = true;
     } else if (src.id === container.id) {
-      hint = `TK ${pkg.tk} ស្ថិតក្នុង Container នេះរួចហើយ`;
+      hint = `Tracking Number ${pkg.tk} is already in this Container`;
       hintBad = true;
     } else if (!transferPairOk(src, container)) {
-      hint = `មិនអាចផ្ទេរពី ${src.container_number} (${src.status}) មក Container នេះបានទេ — Destination ខុស ឬដំណាក់កាលមិនត្រូវគ្នា`;
+      hint = `Cannot transfer from ${src.container_number} (${src.status}) to this Container — Destination differs or the stage does not match`;
       hintBad = true;
     } else {
-      hint = `TK ${pkg.tk} កំពុងស្ថិតក្នុង ${src.container_number} (${src.status})`;
+      hint = `Tracking Number ${pkg.tk} is currently in ${src.container_number} (${src.status})`;
     }
   }
 
@@ -37992,21 +38497,28 @@ function TransferTkModal({
     setBusy(true);
     setErr("");
     try {
-      if (!pkg) throw new Error("សូមបញ្ចូល TK ឲ្យត្រឹមត្រូវ");
-      if (!from) throw new Error("រកមិនឃើញ Container ដើមរបស់ TK នេះទេ");
-      if (!to) throw new Error("សូមជ្រើសរើស Destination Container");
+      if (!pkg) throw new Error("Please enter a valid Tracking Number");
+      if (!from)
+        throw new Error(
+          "Could not find the original Container of this Tracking Number",
+        );
+      if (!to) throw new Error("Please select a Destination Container");
       const res = await store.transferTk(from, to, pkg.tk, reason, photos);
       onDone(res, from, to);
       onClose();
     } catch (e) {
-      setErr(e.message || "មិនអាចផ្ទេរបានទេ");
+      setErr(e.message || "Could not transfer");
       setBusy(false);
     }
   }
 
   return (
     <ContainerModalShell
-      title={out ? `Transfer TK ${presetTk}` : "Move TK ចូល Container នេះ"}
+      title={
+        out
+          ? `Transfer Tracking Number ${presetTk}`
+          : "Move Tracking Number into this Container"
+      }
       onClose={onClose}
       footer={
         <>
@@ -38019,7 +38531,7 @@ function TransferTkModal({
             onClick={go}
             className={CT_BTN_PRIMARY}
           >
-            {busy ? "Transferring..." : "Transfer TK"}
+            {busy ? "Transferring..." : "Transfer Tracking Number"}
           </button>
         </>
       }
@@ -38027,9 +38539,9 @@ function TransferTkModal({
       {out ? (
         <>
           <p className="text-sm text-ink-700">
-            ផ្ទេរ TK {presetTk} ពី{" "}
-            <span className="font-medium">{container.container_number}</span> ទៅ
-            Container មួយទៀតដែលមាន Destination ដូចគ្នា។
+            Transfer Tracking Number {presetTk} from{" "}
+            <span className="font-medium">{container.container_number}</span> to
+            another Container with the same Destination.
           </p>
           <div>
             <label className={LABEL_CLS}>Destination Container *</label>
@@ -38038,7 +38550,7 @@ function TransferTkModal({
               onChange={(e) => setTargetId(e.target.value)}
               className={INPUT_CLS}
             >
-              <option value="">— ជ្រើសរើស —</option>
+              <option value="">— Select —</option>
               {targets.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.container_number} ({c.status})
@@ -38047,8 +38559,8 @@ function TransferTkModal({
             </select>
             {targets.length === 0 && (
               <p className="text-xs text-ink-600/50 mt-1">
-                មិនមាន Container ណាដែលអាចទទួលបានទេ (ត្រូវមាន Destination ដូចគ្នា
-                និងស្ថិតក្នុងដំណាក់កាលត្រឹមត្រូវ)
+                No Container can receive it (it must have the same Destination
+                and be in a valid stage)
               </p>
             )}
           </div>
@@ -38056,11 +38568,12 @@ function TransferTkModal({
       ) : (
         <>
           <p className="text-sm text-ink-700">
-            ប្រើពេល TK ស្ថិតក្នុង {container.container_number} ពិតប្រាកដ
-            ប៉ុន្តែប្រព័ន្ធកត់ត្រាថាស្ថិតក្នុង Container ផ្សេង។
+            Use when the Tracking Number is physically in{" "}
+            {container.container_number}
+            but the system records it in another Container.
           </p>
           <div>
-            <label className={LABEL_CLS}>TK Number *</label>
+            <label className={LABEL_CLS}>Tracking Number *</label>
             <input
               autoFocus
               value={tkInput}
@@ -38078,7 +38591,7 @@ function TransferTkModal({
         </>
       )}
       <div>
-        <label className={LABEL_CLS}>មូលហេតុ *</label>
+        <label className={LABEL_CLS}>Reason *</label>
         <textarea
           rows={2}
           value={reason}
@@ -38087,7 +38600,7 @@ function TransferTkModal({
         />
       </div>
       <div>
-        <label className={LABEL_CLS}>រូបភាព (មិនបង្ខំ)</label>
+        <label className={LABEL_CLS}>Photos (optional)</label>
         <PhotoUploader
           photos={photos}
           setPhotos={setPhotos}
@@ -38111,7 +38624,7 @@ function ContainerTransfersCard({ container, store }) {
   return (
     <div className={`${CT_CARD} p-5`}>
       <h2 className="font-display font-bold text-sm text-ink-900 mb-4">
-        TK Transfers ({rows.length})
+        Tracking Number Transfers ({rows.length})
       </h2>
       <div className="divide-y divide-mist-100">
         {rows.map((t) => {
@@ -38176,11 +38689,11 @@ function buildManifest(container, tks, whRows) {
     ["Status", container.status],
     [
       "Summary",
-      `${sum.tk} TK · ${sum.orders} Orders · ${sum.customers} Customers · ${sum.cbm.toFixed(2)} m³`,
+      `${sum.tk} Tracking Number · ${sum.orders} Orders · ${sum.customers} Customers · ${sum.cbm.toFixed(2)} m³`,
     ],
   ];
   const head = [
-    "TK Number",
+    "Tracking Number",
     "Order ID",
     "Customer ID",
     "Customer Name",
@@ -38270,7 +38783,9 @@ function exportManifest(kind, container, tks, whRows) {
   } else {
     const w = window.open("", "_blank");
     if (!w)
-      throw new Error("Browser បានClose Pop-up — សូមអនុញ្ញាតរួចព្យាយាមម្ដងទៀត");
+      throw new Error(
+        "The browser blocked the pop-up — please allow it and try again",
+      );
     w.document.write(manifestHtml(m, base));
     w.document.close();
     w.focus();
@@ -38411,16 +38926,16 @@ function CustomerContainersView() {
     <div className="space-y-5">
       <div>
         <h1 className="font-display font-bold text-xl text-ink-900">
-          ទំនិញរបស់ខ្ញុំក្នុង Container
+          My goods in Containers
         </h1>
         <p className="text-sm text-ink-600/55 mt-0.5">
-          បង្ហាញតែ TK របស់អ្នក ពីឃ្លាំងចិន ទៅកម្ពុជា
+          Shows only your Tracking Numbers, from the China warehouse to Cambodia
         </p>
       </div>
       {supabase && err && (
         <div className="flex items-center gap-2 text-sm text-[#B87415] bg-signal-amber/15 rounded-md px-3 py-2">
           <TriangleAlert size={14} className="shrink-0" />
-          មិនអាចផ្ទុកទិន្នន័យបានទេ — សូមឱ្យ Admin run SQL Container Phase 5
+          Could not load data — please ask Admin to run SQL Container Phase 5
         </div>
       )}
       {supabase && !err && rpcRows === null && (
@@ -38515,7 +39030,7 @@ function CustomerContainersView() {
       ))}
       {groups.length === 0 && (supabase ? rpcRows !== null : true) && !err && (
         <div className={`${CT_CARD} p-10 text-center text-sm text-ink-600/50`}>
-          ទំនិញរបស់អ្នកមិនទាន់ត្រូវបានដាក់ក្នុង Container ណាមួយទេ
+          Your goods have not been placed in any Container yet
         </div>
       )}
     </div>
@@ -38525,7 +39040,7 @@ function CustomerContainersView() {
 function ContainerNoAccess() {
   return (
     <div className={`${CT_CARD} p-10 text-center text-sm text-ink-600/60`}>
-      ទំព័រនេះសម្រាប់បុគ្គលិកប៉ុណ្ណោះ
+      This page is for staff only
     </div>
   );
 }
@@ -38631,7 +39146,7 @@ function ContainersPageInner() {
     type: c.container_type,
     origin: whLabel(c.origin_wh_code),
     dest: whLabel(c.dest_wh_code),
-    tk: `${s.tk} TK`,
+    tk: `${s.tk} Tracking Number`,
     cbm: `${s.cbm.toFixed(2)} CBM`,
     dep: fmtDate(c.departed_at || c.departure_date),
     eta: fmtDate(c.eta),
@@ -38678,7 +39193,7 @@ function ContainersPageInner() {
     { key: "type", label: "Type" },
     { key: "origin", label: "Origin" },
     { key: "dest", label: "Destination" },
-    { key: "tk", label: "TK Count" },
+    { key: "tk", label: "Tracking Number Count" },
     { key: "cbm", label: "CBM" },
     { key: "dep", label: "Departure" },
     tab === "arrived"
@@ -38696,7 +39211,7 @@ function ContainersPageInner() {
     ["Total CBM", totals.cbm.toFixed(2), "Box", "ink"],
     ["Total Weight (kg)", totals.weight.toFixed(1), "Weight", "ink"],
     ["Total Containers", tabAll.length, "Container", "ink"],
-    ["Total TK in Containers", totals.tk, "Package", "ink"],
+    ["Total Tracking Number in Containers", totals.tk, "Package", "ink"],
     ["Total Customers", totals.customers, "Users", "ink"],
   ];
 
@@ -38708,7 +39223,7 @@ function ContainersPageInner() {
             Container Management
           </h1>
           <p className="text-sm text-ink-600/55 mt-0.5">
-            គ្រប់គ្រង Container ពីឃ្លាំងចិន ទៅសាខាកម្ពុជា
+            Manage Containers from the China warehouse to Cambodia branches
           </p>
         </div>
         {canManage && (
@@ -39030,7 +39545,7 @@ function ContainerDetailInner() {
       <div className="space-y-5">
         {back}
         <div className={`${CT_CARD} p-10 text-center text-sm text-ink-600/60`}>
-          {store.loading ? "Loading..." : `រកមិនឃើញ Container "${id}" ទេ`}
+          {store.loading ? "Loading..." : `Container "${id}" not found`}
         </div>
       </div>
     );
@@ -39069,14 +39584,14 @@ function ContainerDetailInner() {
   };
   const askRemove = (tk) =>
     ask({
-      title: "Remove TK",
-      message: `Remove TK ${tk} ចេញពី Container ${container.container_number}? TK នឹងអាចដាក់ក្នុង Container ផ្សេងវិញបាន។`,
-      confirmLabel: "Remove TK",
+      title: "Remove Tracking Number",
+      message: `Remove Tracking Number ${tk} from Container ${container.container_number}? The Tracking Number can then be placed in another Container.`,
+      confirmLabel: "Remove Tracking Number",
       danger: true,
       askReason: true,
       onConfirm: async (reason) => {
         await store.removeTk(container, tk, reason);
-        showFlash(`បានRemove TK ${tk} ចេញ`);
+        showFlash(`Removed Tracking Number ${tk}`);
       },
     });
 
@@ -39195,7 +39710,7 @@ function ContainerDetailInner() {
               onClick={() => setAddOpen(true)}
             >
               <Plus size={15} />
-              Scan / Add TK
+              Scan / Add Tracking Number
             </button>
           )}
           {st === "Empty" && (
@@ -39207,7 +39722,7 @@ function ContainerDetailInner() {
                   title: "Start Loading",
                   message: "តើអ្នកប្រាកដថាចង់ចាប់ផ្តើម Loading Container នេះ?",
                   confirmLabel: "Start Loading",
-                  onConfirm: run("Loading", "Container ចាប់ផ្តើម Loading"),
+                  onConfirm: run("Loading", "Container Loading started"),
                 })
               }
             >
@@ -39221,14 +39736,14 @@ function ContainerDetailInner() {
               onClick={() =>
                 ask({
                   title: "Depart China",
-                  message: `សូមប្រាកដថាទំនិញគ្រប់ចំនួនហើយ។ Container នឹងក្លាយជា Departure China Warehouse ហើយ TK ${s.tk} នឹងផ្លាស់ទៅ Outbound Origin។`,
+                  message: `Make sure all goods are loaded. The Container will become Departure China Warehouse and Tracking Number ${s.tk} will move to Outbound Origin.`,
                   confirmLabel: "Depart China",
                   onConfirm: async () => {
                     const r = await store.departChina(container);
                     showFlash(
-                      `Container ចេញពីឃ្លាំងចិនហើយ (${r.tks} TK)` +
+                      `Container has left the China warehouse (${r.tks} Tracking Number)` +
                         (r.warn
-                          ? ` — ${r.warn} TK មិនទាន់ធ្វើបច្ចុប្បន្នភាព សូមពិនិត្យ`
+                          ? ` — ${r.warn} Tracking Number not updated yet, please check`
                           : ""),
                     );
                   },
@@ -39255,7 +39770,7 @@ function ContainerDetailInner() {
               onClick={() =>
                 ask({
                   title: "Delete Container",
-                  message: `លុប Container ${container.container_number} ជាអចិន្ត្រៃយ៍? TK Allក្នុងនោះនឹងត្រូវដោះចេញ ហើយ History នឹងត្រូវលុប។ This action cannot be undone.`,
+                  message: `Permanently delete Container ${container.container_number}? All Tracking Numbers in it will be released and its History deleted. This action cannot be undone.`,
                   confirmLabel: "Delete",
                   danger: true,
                   onConfirm: async () => {
@@ -39282,11 +39797,11 @@ function ContainerDetailInner() {
                 ask({
                   title: "Cancel Container",
                   message:
-                    "តើអ្នកប្រាកដថាចង់Cancel Container នេះ? TK Allនឹងត្រូវដោះលែងចេញ។",
+                    "Are you sure you want to Cancel this Container? All Tracking Numbers will be released.",
                   confirmLabel: "Cancel Container",
                   danger: true,
                   askReason: true,
-                  onConfirm: run("Cancelled", "Container ត្រូវបានCancel"),
+                  onConfirm: run("Cancelled", "Container Cancelled"),
                 })
               }
             >
@@ -39318,7 +39833,7 @@ function ContainerDetailInner() {
                       onClick={() =>
                         ask({
                           title: "Confirm Arrival",
-                          message: `Confirmថា Container ${container.container_number} បានមកដល់ឃ្លាំងទទួលទំនិញ? វាមិនប៉ះពាល់ TK ទេ — TK នៅ Outbound រហូតដល់ឃ្លាំង Scan Arrive V2។`,
+                          message: `Confirm that Container ${container.container_number} has arrived at the receiving warehouse? This does not affect Tracking Numbers — they stay Outbound until the warehouse scans Arrive V2.`,
                           confirmLabel: "Confirm Arrival",
                           onConfirm: async () => {
                             await store.confirmArrival(container);
@@ -39344,7 +39859,7 @@ function ContainerDetailInner() {
                     onClick={() =>
                       ask({
                         title: x,
-                        message: `កំណត់ Container ${container.container_number} ជា "${x}"?`,
+                        message: `Set Container ${container.container_number} to "${x}"?`,
                         confirmLabel: "Update Status",
                         danger: /Failed/.test(x),
                         askReason: !/Completed/.test(x),
@@ -39364,7 +39879,7 @@ function ContainerDetailInner() {
 
       {/* C. Summary */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        <StatCard icon="Package" label="Total TK" value={s.tk} />
+        <StatCard icon="Package" label="Total Tracking Number" value={s.tk} />
         <StatCard icon="ClipboardList" label="Total Orders" value={s.orders} />
         <StatCard icon="Users" label="Total Customers" value={s.customers} />
         <StatCard
@@ -39399,7 +39914,7 @@ function ContainerDetailInner() {
               Loading CBM
             </h2>
             <p className="text-xs text-ink-600/55 mb-4">
-              CBM សរុបដែលបានដាក់ចូល Container
+              Total CBM placed in the Container
             </p>
             <div className="flex items-center gap-6 flex-wrap">
               <div className="relative w-24 h-24 shrink-0">
@@ -39485,7 +40000,7 @@ function ContainerDetailInner() {
             <div className={CT_CARD}>
               <div className="flex items-center justify-between px-4 lg:px-5 py-3.5 border-b border-mist-200">
                 <h2 className="font-display font-bold text-sm text-ink-900">
-                  TK ក្នុង Container ({tks.length})
+                  Tracking Numbers in Container ({tks.length})
                 </h2>
                 {transferIn && (
                   <button
@@ -39494,13 +40009,13 @@ function ContainerDetailInner() {
                     className={CT_BTN_GHOST}
                   >
                     <Icons.ArrowLeftRight size={14} />
-                    Move TK here
+                    Move Tracking Number here
                   </button>
                 )}
               </div>
               {!CONTAINER_TK_EDITABLE.includes(st) && (
                 <div className="px-4 lg:px-5 py-2.5 text-xs text-ink-600/55 bg-mist-50/60 border-b border-mist-200">
-                  Container ស្ថិតក្នុង {st} — បញ្ជី TK ត្រូវបានចាក់សោ។
+                  Container is in {st} — the Tracking Number list is locked.
                 </div>
               )}
               <div className="hidden md:block">
@@ -39558,7 +40073,7 @@ function ContainerDetailInner() {
                   ))}
                 {pkgReady && tkRows.length === 0 && (
                   <div className="p-8 text-center text-sm text-ink-600/40">
-                    No TKs in this container yet.
+                    No Tracking Numbers in this container yet.
                   </div>
                 )}
               </div>
@@ -39730,7 +40245,7 @@ function ContainerDetailInner() {
         onClose={() => setXfer(null)}
         onDone={(res, from, to) =>
           showFlash(
-            `បានផ្ទេរ TK ${res.pkg.tk} ពី ${from.container_number} ទៅ ${to.container_number}` +
+            `Transferred Tracking Number ${res.pkg.tk} from ${from.container_number} to ${to.container_number}` +
               (res.warning ? ` — ${res.warning}` : ""),
           )
         }
@@ -39770,9 +40285,9 @@ function ContainerDetailInner() {
         onClose={() => setAddOpen(false)}
         onDone={(res) =>
           showFlash(
-            `TK បានបន្ថែមជោគជ័យ (${res.added.length})` +
+            `Tracking Number added successfully (${res.added.length})` +
               (res.warn
-                ? ` — ${res.warn} TK មិនទាន់ធ្វើសមកាលកម្ម Container No`
+                ? ` — ${res.warn} Tracking Number not yet synced with Container No`
                 : ""),
           )
         }
@@ -56730,7 +57245,8 @@ function ProcessTrackingPage() {
                 Process Tracking
               </h1>
               <p className="text-sm text-ink-600/55">
-                Follow a TK from Inbound Origin through delivery completion.
+                Follow a Tracking Number from Inbound Origin through delivery
+                completion.
               </p>
             </div>
           </div>
@@ -56739,7 +57255,7 @@ function ProcessTrackingPage() {
           to="/scan-center"
           className="inline-flex items-center gap-2 bg-signal-blue text-white text-sm font-semibold px-3.5 py-2.5 rounded-md hover:bg-signal-blue/90"
         >
-          <Icons.ScanLine size={15} /> Scan TK
+          <Icons.ScanLine size={15} /> Scan Tracking Number
         </Link>
       </div>
 
@@ -56818,7 +57334,8 @@ function ProcessTrackingPage() {
                 Select a package
               </h2>
               <p className="text-sm text-ink-600/45 mt-1">
-                Choose a TK from the list to view its complete process journey.
+                Choose a Tracking Number from the list to view its complete
+                process journey.
               </p>
             </div>
           ) : (
@@ -56946,7 +57463,7 @@ function ProcessTrackingPage() {
                       Activity History
                     </h2>
                     <p className="text-xs text-ink-600/50 mt-0.5">
-                      Latest events recorded for this TK.
+                      Latest events recorded for this Tracking Number.
                     </p>
                   </div>
                   <Icons.History size={17} className="text-ink-600/35" />
@@ -57053,7 +57570,7 @@ function ScanCenterPage() {
           label: "Outbound Origin",
           tone: "blocked",
           disabled: true,
-          note: "Container Number is required before this TK can leave Inbound Origin.",
+          note: "Container Number is required before this Tracking Number can leave Inbound Origin.",
         };
       }
     }
@@ -57077,7 +57594,10 @@ function ScanCenterPage() {
     const pkg = findPackage(tk);
     if (!pkg) {
       setSelected(null);
-      setNotice({ type: "error", text: `TK "${tk}" was not found.` });
+      setNotice({
+        type: "error",
+        text: `Tracking Number "${tk}" was not found.`,
+      });
       setPhase("error");
       setShakeKey((k) => k + 1);
       setValue("");
@@ -57175,8 +57695,8 @@ function ScanCenterPage() {
               Scan Center
             </h1>
             <p className="text-sm text-ink-600/55">
-              Scan a TK, verify the package, and record the next confirmed
-              movement.
+              Scan a Tracking Number, verify the package, and record the next
+              confirmed movement.
             </p>
           </div>
         </div>
@@ -57204,7 +57724,7 @@ function ScanCenterPage() {
                   Scan Package
                 </h2>
                 <p className="text-xs text-ink-600/50 mt-0.5">
-                  Use a barcode scanner or type a TK manually.
+                  Use a barcode scanner or type a Tracking Number manually.
                 </p>
               </div>
               <span
@@ -57269,7 +57789,7 @@ function ScanCenterPage() {
             </form>
             {!canScan && (
               <p className="text-xs text-signal-red mt-2">
-                You do not have permission to scan TKs.
+                You do not have permission to scan Tracking Numbers.
               </p>
             )}
           </div>
@@ -57281,8 +57801,8 @@ function ScanCenterPage() {
                   Package Information
                 </h2>
                 <p className="text-xs text-ink-600/50 mt-0.5">
-                  The package record is identified by TK — no customer phone
-                  entry is required.
+                  The package record is identified by Tracking Number — no
+                  customer phone entry is required.
                 </p>
               </div>
               {selected && (
@@ -57295,7 +57815,7 @@ function ScanCenterPage() {
               <div className="px-5 py-14 text-center text-ink-600/40">
                 <Package size={28} className="mx-auto mb-2 opacity-50" />
                 <p className="text-sm font-medium">
-                  Scan a TK to load package details
+                  Scan a Tracking Number to load package details
                 </p>
               </div>
             ) : (
@@ -57347,7 +57867,7 @@ function ScanCenterPage() {
                     Recent Activity
                   </h2>
                   <p className="text-xs text-ink-600/50 mt-0.5">
-                    Latest status events recorded for this TK.
+                    Latest status events recorded for this Tracking Number.
                   </p>
                 </div>
                 <Icons.History size={17} className="text-ink-600/35" />
@@ -57392,7 +57912,7 @@ function ScanCenterPage() {
           <div className="px-5 py-4 border-b border-mist-200">
             <h2 className="text-sm font-semibold text-ink-900">Next Action</h2>
             <p className="text-xs text-ink-600/50 mt-0.5">
-              Confirm only after the physical TK scan is verified.
+              Confirm only after the physical Tracking Number scan is verified.
             </p>
           </div>
           <div className="p-5">
@@ -57403,7 +57923,7 @@ function ScanCenterPage() {
                   className="mx-auto text-ink-600/20 mb-3"
                 />
                 <p className="text-sm font-medium text-ink-600/55">
-                  Waiting for TK scan
+                  Waiting for Tracking Number scan
                 </p>
               </div>
             ) : (
@@ -57423,7 +57943,7 @@ function ScanCenterPage() {
                 </div>
                 <div className="space-y-2 text-sm">
                   <div className="flex justify-between gap-3">
-                    <span className="text-ink-600/50">TK</span>
+                    <span className="text-ink-600/50">Tracking Number</span>
                     <span className="font-semibold text-ink-900">
                       {selected.tk}
                     </span>
@@ -57486,7 +58006,7 @@ function ScanCenterPage() {
 const EXCEPTION_TYPES = [
   "Missing Package",
   "Damaged Package",
-  "Wrong TK",
+  "Wrong Tracking Number",
   "Wrong Container",
   "Weight Difference",
   "CBM Difference",
@@ -57559,12 +58079,14 @@ function ExceptionCenterPage() {
     if (!canManage) return;
     const tk = String(form.tk || "").trim();
     if (!tk) {
-      setNotice("Enter a TK number.");
+      setNotice("Enter a Tracking Number number.");
       return;
     }
     const pkg = findPackage(tk);
     if (!pkg) {
-      setNotice(`TK "${tk}" was not found in Packages / TK.`);
+      setNotice(
+        `Tracking Number "${tk}" was not found in Packages / Tracking Number.`,
+      );
       return;
     }
     if (!form.description.trim()) {
@@ -57726,7 +58248,7 @@ function ExceptionCenterPage() {
               <tr className="bg-mist-50 text-left text-[11px] uppercase tracking-wide text-ink-600/50">
                 {[
                   "Exception",
-                  "TK / Package",
+                  "Tracking Number / Package",
                   "Type",
                   "Priority",
                   "Status",
@@ -57822,7 +58344,7 @@ function ExceptionCenterPage() {
                   {selected.id}
                 </div>
                 <div className="text-sm text-ink-600/55 mt-1">
-                  TK {selected.tk}
+                  Tracking Number {selected.tk}
                 </div>
               </div>
               <button
@@ -57954,7 +58476,7 @@ function ExceptionCenterPage() {
               <div>
                 <h2 className="font-bold text-ink-900">Create Exception</h2>
                 <p className="text-xs text-ink-600/50 mt-1">
-                  Link the issue to an existing TK / package.
+                  Link the issue to an existing Tracking Number / package.
                 </p>
               </div>
               <button type="button" onClick={() => setShowCreate(false)}>
@@ -57964,7 +58486,7 @@ function ExceptionCenterPage() {
             <div className="p-5 space-y-4">
               <div>
                 <label className="text-xs font-semibold text-ink-600/55">
-                  TK Number
+                  Tracking Number
                 </label>
                 <input
                   autoFocus
@@ -58056,8 +58578,8 @@ function Placeholder({ title }) {
       </div>
       <h2 className="font-display font-bold text-ink-900">{title}</h2>
       <p className="text-sm text-ink-600/55 mt-1 max-w-xs">
-        Module នេះកំពុងត្រូវបានអភិវឌ្ឍ។ Layout និង Dashboard
-        ត្រូវបានបញ្ចប់ជាPreviousសិន។
+        This module is under development. Layout and Dashboard are being
+        completed first.
       </p>
     </div>
   );
@@ -60151,7 +60673,7 @@ function AirStatusUpdateModal({ open, row, onClose, onSaved }) {
     e.preventDefault();
     if (!next) return setError("This AIR Order has no next status.");
     if (needsTk && !tk.trim())
-      return setError("TK is required before In Transit.");
+      return setError("Tracking Number is required before In Transit.");
     setBusy(true);
     setError("");
     try {
@@ -60235,7 +60757,7 @@ function AirStatusUpdateModal({ open, row, onClose, onSaved }) {
           </div>
           {needsTk && (
             <div>
-              <label className={LABEL_CLS}>Shop TK *</label>
+              <label className={LABEL_CLS}>Shop Tracking Number *</label>
               <input
                 autoFocus
                 className={INPUT_CLS}
@@ -60247,7 +60769,7 @@ function AirStatusUpdateModal({ open, row, onClose, onSaved }) {
           )}
           {!needsTk && (
             <div>
-              <label className={LABEL_CLS}>TK</label>
+              <label className={LABEL_CLS}>Tracking Number</label>
               <input
                 className={INPUT_CLS}
                 value={tk}
@@ -60746,7 +61268,7 @@ function AirShipmentsPage() {
               value={q}
               onChange={(e) => setQ(e.target.value)}
               className={`${INPUT_CLS} pl-9`}
-              placeholder="Search Order ID, TK, Customer, Shop…"
+              placeholder="Search Order ID, Tracking Number, Customer, Shop…"
             />
           </div>
           <select
@@ -60767,7 +61289,7 @@ function AirShipmentsPage() {
                 {[
                   "Shop Order ID",
                   "Customer",
-                  "TK",
+                  "Tracking Number",
                   "Shop",
                   "Status",
                   "Updated",
@@ -61005,7 +61527,8 @@ function AirShipmentDetailPage() {
               {row.order_id}
             </h1>
             <p className="text-sm text-slate-500 mt-0.5">
-              {row.customer || "—"} {row.tk ? `· TK ${row.tk}` : ""}
+              {row.customer || "—"}{" "}
+              {row.tk ? `· Tracking Number ${row.tk}` : ""}
             </p>
           </div>
         </div>
@@ -61134,7 +61657,7 @@ function AirShipmentDetailPage() {
             items={[
               { label: "Shop Order ID", value: row.order_id },
               { label: "Customer", value: row.customer || "—", span: true },
-              { label: "TK", value: row.tk || "—" },
+              { label: "Tracking Number", value: row.tk || "—" },
               { label: "Shop / Platform", value: row.shop_name || "—" },
               { label: "Product", value: row.product_name || "—", span: true },
               { label: "Variant / Color", value: row.variant || "—" },
@@ -61553,7 +62076,7 @@ function cnAdvanceBlocker(row, parcels = []) {
   const next = cnNextStatus(row.status);
   if (!next) return "This order has no next status.";
   if (CN_AUTO_STAGES.has(next))
-    return "Updated automatically from the linked TK (physical shipment workflow).";
+    return "Updated automatically from the linked Tracking Number (physical shipment workflow).";
   if (
     next === "Complete Order" &&
     cnNormalizeStatus(row.status) !== "Inbound Warehouse"
@@ -62227,7 +62750,7 @@ function CustomerWarehouseCard({
   const b = (branches || []).find(
     (x) => String(x.code || "").toUpperCase() === c.toUpperCase(),
   );
-  const name = b?.name || c || tr("Not assigned yet", "មិនទាន់កំណត់");
+  const name = b?.name || c || tr("Not assigned yet", "Not set yet");
   const sub = [b?.district, b?.province].filter(Boolean).join(", ");
   return (
     <Card className="p-5 relative overflow-hidden">
@@ -64024,7 +64547,7 @@ function CnStatusUpdateModal({ open, row, parcels = [], onClose, onSaved }) {
         if (linkedTksError) throw linkedTksError;
         if (!linkedTks?.length) {
           throw new Error(
-            "No TK is linked to this CN Order. Link its China tracking number to a TK before completing the order.",
+            "No Tracking Number is linked to this CN Order. Link its China tracking number to a Tracking Number before completing the order.",
           );
         }
         const alreadyCompleted = (linkedTks || []).filter(
@@ -64038,7 +64561,7 @@ function CnStatusUpdateModal({ open, row, parcels = [], onClose, onSaved }) {
         );
         if (notReady.length) {
           throw new Error(
-            `All linked TKs must reach Inbound Warehouse first. Not ready: ${notReady
+            `All linked Tracking Numbers must reach Inbound Warehouse first. Not ready: ${notReady
               .map((p) => `${p.tk} (${p.status || "No status"})`)
               .join(", ")}`,
           );
@@ -64069,7 +64592,7 @@ function CnStatusUpdateModal({ open, row, parcels = [], onClose, onSaved }) {
               completedTks.length !== needsCompletion.length
             ) {
               throw new Error(
-                "Some linked TKs could not be updated. Check TK permissions/RLS and try again.",
+                "Some linked Tracking Numbers could not be updated. Check Tracking Number permissions/RLS and try again.",
               );
             }
             changedTks = completedTks;
@@ -64128,7 +64651,7 @@ function CnStatusUpdateModal({ open, row, parcels = [], onClose, onSaved }) {
               );
             if (tkHistoryError) {
               console.error(
-                "[CN Complete Order] TK history insert failed",
+                "[CN Complete Order] Tracking Number history insert failed",
                 tkHistoryError,
               );
             }
@@ -64151,7 +64674,7 @@ function CnStatusUpdateModal({ open, row, parcels = [], onClose, onSaved }) {
               .eq("status", "Completed");
             if (rollbackTksError) {
               console.error(
-                "[CN Complete Order] TK rollback failed",
+                "[CN Complete Order] Tracking Number rollback failed",
                 rollbackTksError,
               );
             }
@@ -65075,9 +65598,9 @@ function CnShipMethodModal({ open, row, onClose, onSaved }) {
         <ShipMethodSelect value={m} onChange={setM} />
       </div>
       <p className="text-xs text-slate-500">
-        Land / Sea: freight by Size S/M/L or CBM. Air: freight by KG. If a TK
-        already has a freight fee, open Adjust Size / Weight on that TK to
-        recalculate it.
+        Land / Sea: freight by Size S/M/L or CBM. Air: freight by KG. If a
+        Tracking Number already has a freight fee, open Adjust Size / Weight on
+        that Tracking Number to recalculate it.
       </p>
     </CnModalShell>
   );
@@ -65160,7 +65683,7 @@ function PackageShipMethodModal({
       <p className="text-xs text-slate-500">
         Land / Sea: freight by Size S/M/L or CBM. Air: freight by KG.
         {hasFee &&
-          " This TK already has a freight fee — it is not changed automatically. Use Adjust Size / Weight at Arrive to recalculate it."}
+          " This Tracking Number already has a freight fee — it is not changed automatically. Use Adjust Size / Weight at Arrive to recalculate it."}
       </p>
     </CnModalShell>
   );
@@ -65385,7 +65908,7 @@ function CnHistoryModal({ history, onClose, timeline = null, status = null }) {
               // stage (within 2 min) are one step: keep the staff one.
               if (
                 h.event !== "status" ||
-                !/^Synced from TK/i.test(h.note || "")
+                !/^Synced from Tracking Number/i.test(h.note || "")
               )
                 return true;
               const label = cnStageLabel(h.status);
@@ -65394,7 +65917,7 @@ function CnHistoryModal({ history, onClose, timeline = null, status = null }) {
                 (o) =>
                   o !== h &&
                   o.event === "status" &&
-                  !/^Synced from TK/i.test(o.note || "") &&
+                  !/^Synced from Tracking Number/i.test(o.note || "") &&
                   cnStageLabel(o.status) === label &&
                   Math.abs(new Date(o.created_at).getTime() - t) <= 120000,
               );
@@ -65580,7 +66103,10 @@ function CnStatusTimeline({
   // Show the staff member's email instead of their display name.
   const processorOf = (s) => {
     // Drop any "— TK 123…" suffix; only the person is shown.
-    const r = String(processorRaw(s) || "").replace(/\s+—\s+TK\s+\S+\s*$/i, "");
+    const r = String(processorRaw(s) || "").replace(
+      /\s+—\s+Tracking Number\s+\S+\s*$/i,
+      "",
+    );
     if (!r) return r;
     // Users table not loaded yet: hide the plain name instead of flashing it.
     if (!r.includes("@") && !_staffEmailReady()) return "";
@@ -66295,7 +66821,7 @@ const CN_STAT_ICONS = {
   "Ready to Purchase": "PackageCheck",
   "In China": "Globe",
   "To Cambodia": "Truck",
-  "Linked TKs": "Package",
+  "Linked Tracking Numbers": "Package",
   "Inbound Warehouse": "Warehouse",
   Completed: "CheckCircle2",
   "Other Status": "CircleDot",
@@ -66545,7 +67071,7 @@ function CnOrdersPage() {
       { cap: CN_ORDERS_LIMIT },
     );
     if (error) {
-      setTkError(error.message || "Unable to load TK list.");
+      setTkError(error.message || "Unable to load Tracking Number list.");
       setTkRows([]);
     } else {
       setTkRows(data || []);
@@ -67005,7 +67531,7 @@ function CnOrdersPage() {
   const totalPreFreightNet = totalPreFreightProfit - totalPreFreightLoss;
   const anyMarginPending = marginPendingCount > 0;
   const tkStats = [
-    ["Linked TKs", tkRows.length, "text-ink-900"],
+    ["Linked Tracking Numbers", tkRows.length, "text-ink-900"],
     [
       "Inbound Warehouse",
       tkRows.filter((p) => p.status === "Inbound Warehouse").length,
@@ -67341,7 +67867,10 @@ function CnOrdersPage() {
             label: "Tracking Numbers",
             csv: (x) => (tkMap.get(x.id) || []).join(" | "),
           },
-          { label: "Linked TKs", csv: (x) => linkedMap.get(x.id) || 0 },
+          {
+            label: "Linked Tracking Numbers",
+            csv: (x) => linkedMap.get(x.id) || 0,
+          },
           {
             label: "Shipping Method",
             csv: (x) => normShipMethod(x.shipping_method) || "Land",
@@ -67447,7 +67976,7 @@ function CnOrdersPage() {
   };
   const tabs = [
     { id: "orders", label: "CN Orders", icon: Icons.ShoppingCart },
-    { id: "tks", label: "TK List", icon: Icons.Package },
+    { id: "tks", label: "Tracking Number List", icon: Icons.Package },
     { id: "finance", label: "Purchase & Finance", icon: Icons.Wallet },
   ];
 
@@ -67789,28 +68318,8 @@ function CnOrdersPage() {
     },
     {
       key: "tracking",
-      label: "Tracking / TKs",
-      render: (r) => {
-        const linked = linkedTkCount.get(r.id) || 0;
-        return (
-          <div className="space-y-1">
-            <CnTrackingCell tks={tkNumbersByOrder.get(r.id)} />
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab("tks");
-                setQField("order");
-                setQ(r.order_id);
-                setTkStatus("");
-                setDateRange(EMPTY_DATE_RANGE);
-              }}
-              className="block text-xs text-signal-blue hover:underline font-semibold"
-            >
-              {linked} TK{linked === 1 ? "" : "s"}
-            </button>
-          </div>
-        );
-      },
+      label: "Tracking Number",
+      render: (r) => <CnTrackingCell tks={tkNumbersByOrder.get(r.id)} />,
     },
     {
       key: "customer",
@@ -67907,7 +68416,8 @@ function CnOrdersPage() {
             CN Purchase Orders
           </h1>
           <p className="text-sm text-ink-600/55 mt-0.5">
-            Orders, linked TK tracking and purchase costs in one workspace.
+            Orders, linked Tracking Number tracking and purchase costs in one
+            workspace.
           </p>
         </div>
         {activeTab === "orders" && canCreate && (
@@ -67927,7 +68437,7 @@ function CnOrdersPage() {
       )}
       {loadError && (
         <div className="rounded-xl bg-red-50 text-red-700 px-3 py-2 text-sm flex items-center justify-between gap-3">
-          <span>មិនអាចផ្ទុកទិន្នន័យបានទេ៖ {loadError}</span>
+          <span>Could not load data: {loadError}</span>
           <button
             type="button"
             onClick={load}
@@ -67939,10 +68449,10 @@ function CnOrdersPage() {
       )}
       {!serverMode && !loadError && !loading && rowsMeta.truncated && (
         <div className="rounded-xl bg-amber-50 text-amber-800 px-3 py-2 text-sm">
-          បង្ហាញ {rows.length.toLocaleString("en-US")} ក្នុងចំណោម{" "}
-          {Number(rowsMeta.total).toLocaleString("en-US")} Order — លើសកម្រិតដែល
-          load បាន។ Order ចាស់ៗមិនទាន់បង្ហាញ ហើយតួលេខ stat និង Download
-          អាចមិនពេញលេញ។
+          Showing {rows.length.toLocaleString("en-US")} of{" "}
+          {Number(rowsMeta.total).toLocaleString("en-US")} Orders — exceeds the
+          loadable limit. Older Orders are not shown, and stats and Download may
+          be incomplete.
         </div>
       )}
       <div className="cbx-kpi-strip">
@@ -67991,9 +68501,9 @@ function CnOrdersPage() {
       </div>
       {activeTab === "finance" && filtered.length !== rows.length && (
         <p className="text-xs text-ink-600/60 -mt-1">
-          តួលេខខាងលើគិតតែ {filtered.length.toLocaleString("en-US")} ក្នុងចំណោម{" "}
-          {rows.length.toLocaleString("en-US")} Order ដែលត្រូវនឹង filter
-          បច្ចុប្បន្ន។
+          The figures above count only {filtered.length.toLocaleString("en-US")}{" "}
+          of {rows.length.toLocaleString("en-US")} Orders matching the current
+          filter.
         </p>
       )}
       <div
@@ -68099,7 +68609,7 @@ function CnOrdersPage() {
             <FilterDropdown
               value={tkStatus}
               onChange={setTkStatus}
-              allLabel="All TK Statuses"
+              allLabel="All Tracking Number Statuses"
               options={Array.from(
                 new Set(tkRows.map((p) => p.status).filter(Boolean)),
               ).sort()}
@@ -68211,7 +68721,7 @@ function CnOrdersPage() {
 
         {activeTab === "tks" && (
           <DataTable
-            caption="TKs linked to CN orders"
+            caption="Tracking Numbers linked to CN orders"
             columns={cnTkCols}
             rows={pagedTks}
             rowKey={(p) => p.id || p.tk}
@@ -68222,7 +68732,7 @@ function CnOrdersPage() {
             }
             error={tkError ? { title: tkError } : null}
             onRetry={loadTks}
-            emptyTitle="No TKs linked to CN Orders found."
+            emptyTitle="No Tracking Numbers linked to CN Orders found."
           />
         )}
 
@@ -68353,7 +68863,7 @@ function CnPrintLabelModalLoader({ row, tk, onClose }) {
         .maybeSingle();
       if (!alive) return;
       if (error || !data) {
-        emitCBToast("err", "Print Label", "Cannot load TK " + tk);
+        emitCBToast("err", "Print Label", "Cannot load Tracking Number " + tk);
         return onClose();
       }
       // Label shows the CN order no (company ID) as the Order ID.
@@ -68724,7 +69234,7 @@ function CnOrderDetailPage() {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [shipOpen, setShipOpen] = useState(false);
-  const [changeTkTarget, setChangeTkTarget] = useState(null); // TK being changed
+  const [changeTkTarget, setChangeTkTarget] = useState(null); // Tracking Number being changed
   const [pickTkOpen, setPickTkOpen] = useState(false);
   // Edit Package (size / weight / dimensions) of a TK of this order — same
   // modal as the Shipment page, available from Inbound Origin onward.
@@ -68738,7 +69248,7 @@ function CnOrderDetailPage() {
   const [reqModal, setReqModal] = useState(null); // { tk, fee, cancel }
   const [reqError, setReqError] = useState("");
   const reqErrRef = useRef("");
-  const [cancelShipTk, setCancelShipTk] = useState(null); // TK to cancel request
+  const [cancelShipTk, setCancelShipTk] = useState(null); // Tracking Number to cancel request
   const [custBal, setCustBal] = useState(null);
   const { rows: cnWarehouses } = useWarehouses();
   const [cnWhOpen, setCnWhOpen] = useState(false);
@@ -68850,7 +69360,7 @@ function CnOrderDetailPage() {
   const [cnViewer, setCnViewer] = useState(-1);
   const [cnImgOpen, setCnImgOpen] = useState(false);
   const [cnMenuOpen, setCnMenuOpen] = useState(false);
-  const [labelTk, setLabelTk] = useState(null); // TK whose label is being printed
+  const [labelTk, setLabelTk] = useState(null); // Tracking Number whose label is being printed
   const canPay =
       (hasPermission(user, "cn_order.pay_wallet") ||
         hasPermission(user, "cn_order.pay_manual")) &&
@@ -69072,7 +69582,11 @@ function CnOrderDetailPage() {
       .select("id,tk,status")
       .eq("cn_order_id", row.id);
     if (linkedErr) {
-      emitCBToast("err", "Cannot inspect linked TKs", linkedErr.message);
+      emitCBToast(
+        "err",
+        "Cannot inspect linked Tracking Numbers",
+        linkedErr.message,
+      );
       return;
     }
     const linkedTks = [
@@ -69084,8 +69598,8 @@ function CnOrderDetailPage() {
     ];
     const ok = await confirmDialog({
       title: "Delete CN Order and Linked Shipment Records?",
-      message: `${row.order_id} will be permanently deleted with its linked ${linkedTks.length} TK/package record(s). Those TKs will be removed from Packages/TK, Shipment Lookup, customer shipment tracking, sorting and pending delivery items. Active container entries will be marked Removed; unrelated TKs in the same container/delivery will remain. CN Order parcels, history and images will also be deleted. This cannot be undone.`,
-      confirmText: "Delete Order + Linked TKs",
+      message: `${row.order_id} will be permanently deleted with its linked ${linkedTks.length} Tracking Number/package record(s). Those Tracking Numbers will be removed from Packages/Tracking Number, Shipment Lookup, customer shipment tracking, sorting and pending delivery items. Active container entries will be marked Removed; unrelated Tracking Numbers in the same container/delivery will remain. CN Order parcels, history and images will also be deleted. This cannot be undone.`,
+      confirmText: "Delete Order + Linked Tracking Numbers",
     });
     if (!ok) return;
 
@@ -69111,13 +69625,16 @@ function CnOrderDetailPage() {
           .select("storage_path")
           .in("tk", linkedTks);
         if (error)
-          console.warn("[CN delete] cannot list TK photo paths", error);
+          console.warn(
+            "[CN delete] cannot list Tracking Number photo paths",
+            error,
+          );
         else
           cargoPhotoPaths = (data || [])
             .map((x) => x.storage_path)
             .filter(Boolean);
       } catch (e) {
-        console.warn("[CN delete] cannot list TK photo paths", e);
+        console.warn("[CN delete] cannot list Tracking Number photo paths", e);
       }
     }
 
@@ -69173,7 +69690,7 @@ function CnOrderDetailPage() {
         await removeInBatches("cargo-photos", cargoPhotoPaths);
     } catch (e) {
       storageCleanupWarnings.push(
-        `TK photos: ${e?.message || "cleanup failed"}`,
+        `Tracking Number photos: ${e?.message || "cleanup failed"}`,
       );
     }
 
@@ -69181,7 +69698,7 @@ function CnOrderDetailPage() {
     try {
       forgetDeletedTks?.(linkedTks);
     } catch (e) {
-      console.warn("[CN delete] local TK cache cleanup failed", e);
+      console.warn("[CN delete] local Tracking Number cache cleanup failed", e);
     }
     try {
       await refetchPackages?.();
@@ -69191,14 +69708,14 @@ function CnOrderDetailPage() {
     if (storageCleanupWarnings.length) {
       emitCBToast(
         "warn",
-        "CN Order and linked TKs deleted",
+        "CN Order and linked Tracking Numbers deleted",
         `${row.order_id}. Some image files may need storage cleanup.`,
       );
     } else {
       emitCBToast(
         "ok",
-        "CN Order and linked TKs deleted",
-        `${row.order_id} · ${linkedTks.length} linked TK/package record(s) removed.`,
+        "CN Order and linked Tracking Numbers deleted",
+        `${row.order_id} · ${linkedTks.length} linked Tracking Number/package record(s) removed.`,
       );
     }
     navigate("/cn-orders");
@@ -69439,7 +69956,7 @@ function CnOrderDetailPage() {
                       to={`/packages/${encodeURIComponent(p.tk)}`}
                       className="text-xs font-semibold text-signal-blue hover:underline"
                     >
-                      View TK {p.tk}
+                      View Tracking Number {p.tk}
                     </Link>
                   )}
                   {p.tk && cnTkLabelReady(p.tk_status || p.status) && (
@@ -69499,7 +70016,7 @@ function CnOrderDetailPage() {
         {parcels.some((x) => x.tk) && (
           <div className="mt-2 flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-700">
             <Icons.Info size={15} className="shrink-0" />
-            Status updates automatically from the linked TK.
+            Status updates automatically from the linked Tracking Number.
           </div>
         )}
         {canEdit && !terminal && (
@@ -70670,7 +71187,7 @@ function CnOrderDetailPage() {
       {pickTkOpen && (
         <CnModalShell
           title="Change Tracking Number"
-          subtitle="This order has several TKs. Which one has the wrong number?"
+          subtitle="This order has several Tracking Numbers. Which one has the wrong number?"
           onClose={() => setPickTkOpen(false)}
           onSubmit={(e) => e.preventDefault()}
           submitLabel="Close"
@@ -70699,7 +71216,7 @@ function CnOrderDetailPage() {
       {pickEditOpen && (
         <CnModalShell
           title="Edit Package"
-          subtitle="This order has several TKs. Which one do you want to edit?"
+          subtitle="This order has several Tracking Numbers. Which one do you want to edit?"
           onClose={() => setPickEditOpen(false)}
           onSubmit={(e) => e.preventDefault()}
           submitLabel="Close"
@@ -71124,7 +71641,7 @@ function RollbackGroupCard({ group, user, onDone }) {
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 p-5">
         <div>
           <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-            {isCn ? "Parse Link · CN Order" : "Shipment · TK"}
+            {isCn ? "Parse Link · CN Order" : "Shipment · Tracking Number"}
           </div>
           <div className="mt-0.5 text-lg font-bold text-slate-900">
             {isCn ? group.order.order_id : first?.tk}
@@ -71332,7 +71849,7 @@ function RollbackCompletedPage() {
                   <input
                     value={tracking}
                     onChange={(e) => setTracking(e.target.value)}
-                    placeholder="Enter TK or China tracking number"
+                    placeholder="Enter Tracking Number or China tracking number"
                     autoFocus
                     className="h-10 w-full rounded-xl border border-slate-200 pl-9 pr-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
                   />
@@ -74470,7 +74987,7 @@ function NotificationCenterPage() {
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search TK or message"
+            placeholder="Search Tracking Number or message"
             className="h-9 w-56 rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-blue-500"
           />
         </div>
@@ -75709,7 +76226,7 @@ function SettingsPage() {
                 ],
                 [
                   "Package on Label",
-                  "Shipment details and codes printed for each TK.",
+                  "Shipment details and codes printed for each Tracking Number.",
                   [
                     ["showBarcode", "Barcode"],
                     ["showQr", "QR Code"],
@@ -75799,7 +76316,10 @@ const REPORT_GROUPS = [
     bar: "bg-purple-600",
     items: [
       ["warehouse", "Shipments where the warehouse has not updated in time."],
-      ["container", "Containers, seals, TK counts, departure and ETA."],
+      [
+        "container",
+        "Containers, seals, Tracking Number counts, departure and ETA.",
+      ],
     ],
   },
   {
@@ -76122,7 +76642,7 @@ function rpColumns(key) {
         { key: "dest", label: "Destination", v: (r) => r.dest || "—" },
         rpDateCol("dep", "Departure", (r) => r.departure),
         rpDateCol("eta", "ETA", (r) => r.eta),
-        { key: "tks", label: "TKs", v: (r) => r.tkCount },
+        { key: "tks", label: "Tracking Numbers", v: (r) => r.tkCount },
         { key: "customers", label: "Customers", v: (r) => r.customerNames },
         { key: "status", label: "Status", v: (r) => r.status || "—" },
       ];
@@ -77620,7 +78140,7 @@ function airInvoiceHtml({ company, customer, rows, issuedBy, when }) {
 </div>
 <table>
   <colgroup><col style="width:7%"><col style="width:28%"><col style="width:27%"><col style="width:16%"><col style="width:22%"></colgroup>
-  <tr><th>#</th><th>Shop Order ID</th><th>Customer</th><th>Price</th><th>TK</th></tr>
+  <tr><th>#</th><th>Shop Order ID</th><th>Customer</th><th>Price</th><th>Tracking Number</th></tr>
   ${rows
     .map(
       (r, i) =>
@@ -77871,7 +78391,8 @@ function AirInvoiceModal({ row, onClose }) {
                   <div className="flex-1 min-w-0">
                     <b className="text-sm block truncate">{o.order_id}</b>
                     <span className="text-xs text-slate-500">
-                      TK {o.tk || "—"} · {canonicalAirStatus(o.status)}
+                      Tracking Number {o.tk || "—"} ·{" "}
+                      {canonicalAirStatus(o.status)}
                     </span>
                   </div>
                   <b className="text-sm">
@@ -78038,7 +78559,7 @@ function cnInvoiceHtml({
   const cols = [
     ["#", 5],
     ["CN Order ID", 14],
-    hasTk && ["TK", 15],
+    hasTk && ["Tracking Number", 15],
     ["Product / Variant", 19],
     ["Qty", 6],
     showGoods && ["Unit Price (USD)", 10],
@@ -78428,7 +78949,7 @@ function RequestShipPayModal({
             {pkgType(pkg)}
           </span>,
         )}
-        {row("TK", pkg.tk)}
+        {row("Tracking Number", pkg.tk)}
         {row("Order ID", pkg.order_no || pkg.order || "—")}
         {row(
           "Name",
@@ -78721,7 +79242,7 @@ function PayShippingCard({ pkg, stage }) {
       `${pkg.tk} shipping fee marked as paid.`,
     );
     setTick((t) => t + 1);
-    window.dispatchEvent(new Event("focus")); // makes the detail page re-read the TK
+    window.dispatchEvent(new Event("focus")); // makes the detail page re-read the Tracking Number
   }
 
   const feeState = !pending
@@ -79240,8 +79761,10 @@ function CustomerAddressCreateModal({ customer, warehouses, onClose, onDone }) {
     e.preventDefault();
     if (!canSave || busy) return;
     setError("");
-    if (!String(form.label).trim()) return setError("Location Name ត្រូវការ");
-    if (!form.kh_branch_code) return setError("សូមជ្រើស Cambodia Branch");
+    if (!String(form.label).trim())
+      return setError("Location Name is required");
+    if (!form.kh_branch_code)
+      return setError("Please select a Cambodia Branch");
     setBusy(true);
     const row = {
       customer_id: customer.id,
@@ -79286,11 +79809,11 @@ function CustomerAddressCreateModal({ customer, warehouses, onClose, onDone }) {
       );
       onDone(data);
     } catch (err) {
-      setError(err?.message || "មិនអាចបង្កើត Location បានទេ");
+      setError(err?.message || "Could not create the Location");
       emitCBToast(
         "err",
         "Create failed",
-        err?.message || "មិនអាចបង្កើត Location បានទេ",
+        err?.message || "Could not create the Location",
       );
     } finally {
       setBusy(false);
@@ -79466,8 +79989,10 @@ function CustomerAddressEditModal({
     e.preventDefault();
     if (!address?.id || busy) return;
     setError("");
-    if (!String(form.label).trim()) return setError("Location Name ត្រូវការ");
-    if (!form.kh_branch_code) return setError("សូមជ្រើស Cambodia Branch");
+    if (!String(form.label).trim())
+      return setError("Location Name is required");
+    if (!form.kh_branch_code)
+      return setError("Please select a Cambodia Branch");
     setBusy(true);
     try {
       if (form.is_default) {
@@ -79511,11 +80036,11 @@ function CustomerAddressEditModal({
       );
       onDone(data);
     } catch (err) {
-      setError(err?.message || "មិនអាច Update Location បានទេ");
+      setError(err?.message || "Could not update the Location");
       emitCBToast(
         "err",
         "Update failed",
-        err?.message || "មិនអាច Update Location បានទេ",
+        err?.message || "Could not update the Location",
       );
     } finally {
       setBusy(false);
@@ -79685,7 +80210,7 @@ function CustomerWarehouseRouteModal({
         default_kh_branch: kh || null,
       });
     } catch (err) {
-      setError(err?.message || "មិនអាច Update Warehouse Route បានទេ");
+      setError(err?.message || "Could not update the Warehouse Route");
     } finally {
       setBusy(false);
     }
@@ -79742,8 +80267,8 @@ async function setStaffDisabled(row, updateRow) {
   const ok = await confirmDialog({
     title: disable ? "Disable account" : "Enable account",
     message: disable
-      ? `${row.name} (${row.email}) នឹងត្រូវ Logout ភ្លាមៗ ហើយមិនអាចចូលប្រើបានទៀតទេ រហូតដល់ Enable វិញ។`
-      : `${row.name} (${row.email}) នឹងអាចចូលប្រើប្រព័ន្ធបានវិញ។`,
+      ? `${row.name} (${row.email}) will be logged out immediately and cannot sign in again until re-enabled.`
+      : `${row.name} (${row.email}) can sign in to the system again.`,
     confirmText: disable ? "Disable" : "Enable",
     cancelText: "Cancel",
   });
@@ -79767,11 +80292,11 @@ async function setStaffDisabled(row, updateRow) {
     emitCBToast(
       "ok",
       disable ? "Account disabled" : "Account enabled",
-      `${row.name} ${disable ? "ត្រូវបានបិទ" : "ត្រូវបានបើកវិញ"}។`,
+      `${row.name} ${disable ? "was disabled" : "was re-enabled"}.`,
     );
     return true;
   } catch (err) {
-    const msg = await edgeFnErrorMessage(err, "មិនអាចប្តូរស្ថានភាពបានទេ");
+    const msg = await edgeFnErrorMessage(err, "Could not change the status");
     emitCBToast("err", "Failed", msg);
     return false;
   }
@@ -79870,7 +80395,7 @@ function StaffDetailPage() {
           <Icons.ArrowLeft size={16} /> Back to Users
         </Link>
         <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-10 text-center text-slate-500">
-          រកមិនឃើញ Staff នេះទេ (Staff not found)។
+          Staff not found.
         </div>
       </div>
     );
@@ -79906,7 +80431,7 @@ function StaffDetailPage() {
   async function save() {
     if (!dirty || saving) return;
     if (!String(form.name).trim())
-      return emitCBToast("err", "Update failed", "សូមបញ្ចូលឈ្មោះ។");
+      return emitCBToast("err", "Update failed", "Please enter a name.");
     setSaving(true);
     try {
       if (!canEdit) throw new Error(NO_PERM_MSG);
@@ -79917,11 +80442,7 @@ function StaffDetailPage() {
       emitCBToast("ok", "Updated", `${form.name} was updated.`);
       await load();
     } catch (err) {
-      emitCBToast(
-        "err",
-        "Update failed",
-        err?.message || "មិនអាច Update បានទេ",
-      );
+      emitCBToast("err", "Update failed", err?.message || "Could not update");
     } finally {
       setSaving(false);
     }
@@ -79930,7 +80451,7 @@ function StaffDetailPage() {
   const fmt = (v) => (v ? new Date(v).toLocaleString() : "");
   const menuItem =
     "flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm font-semibold rounded-lg hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent";
-  const selfNote = isSelf ? "មិនអាចធ្វើលើគណនីខ្លួនឯង" : undefined;
+  const selfNote = isSelf ? "Cannot be done on your own account" : undefined;
 
   return (
     <div className="max-w-5xl mx-auto p-4 lg:p-6">
@@ -80077,8 +80598,8 @@ function StaffDetailPage() {
                   )}
                   {isSelf && (
                     <div className="px-3 pt-1.5 pb-1 text-[11px] text-slate-400">
-                      នេះជាគណនីរបស់អ្នក — Reset / Disable / Delete
-                      មិនអាចប្រើបានទេ (ប្រើ Profile → Change Password)
+                      This is your own account — Reset / Disable / Delete are
+                      not available (use Profile → Change Password)
                     </div>
                   )}
                 </div>
@@ -80090,8 +80611,8 @@ function StaffDetailPage() {
 
       {disabled && (
         <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          គណនីនេះត្រូវបានបិទ — Staff មិនអាចចូលប្រើប្រព័ន្ធបានទេ រហូតដល់ Enable
-          វិញ។
+          This account is disabled — the Staff member cannot sign in until it is
+          re-enabled .
         </div>
       )}
 
@@ -80901,7 +81422,7 @@ function CustomerDetailPage() {
     },
     {
       key: "tk",
-      label: "TK",
+      label: "Tracking Number",
       render: (r) => {
         // shipping payments store the TK in `reference`
         const tk =
@@ -81028,7 +81549,7 @@ function CustomerDetailPage() {
   // are not listed again. Shipment: one row per package with no CN order.
   const visibleCnOrders = canViewCnOrders ? cnOrderRows : [];
   const cnIdSet = new Set(visibleCnOrders.map((r) => String(r.id)));
-  const cnTksById = {}; // cn order id -> its TKs (search only)
+  const cnTksById = {}; // cn order id -> its Tracking Numbers (search only)
   packages.forEach((p) => {
     if (p.cn_order_id)
       (cnTksById[String(p.cn_order_id)] ||= []).push(p.tk || "");
@@ -81409,7 +81930,10 @@ function CustomerDetailPage() {
                 </div>
               </div>
               <div className="flex flex-wrap items-stretch gap-y-3">
-                <CdMetric label="Total TK" value={packages.length} />
+                <CdMetric
+                  label="Total Tracking Number"
+                  value={packages.length}
+                />
                 {canViewAir && (
                   <CdMetric
                     label="AIR Orders"
@@ -82463,7 +82987,7 @@ function LoyaltyRewardModal({ row, onClose, onDone }) {
             className={field}
             value={f.name_km}
             onChange={set("name_km")}
-            placeholder="ឧ. ដបទឹក"
+            placeholder="e.g. Water bottle"
           />
         </label>
         <label className="block text-xs font-bold uppercase tracking-wide text-slate-500">
@@ -87065,7 +87589,7 @@ function ServiceChargeRequestModal({ onClose, onDone }) {
               style={WTU_NO_RING}
               value={tracking}
               onChange={(e) => setTracking(e.target.value)}
-              placeholder="TK numbers or a note (one per line)"
+              placeholder="Tracking Number numbers or a note (one per line)"
             />
           </div>
           {err && (
@@ -88895,7 +89419,7 @@ function RequestDeliveryDrawer({ open, onClose, activeTks, onSubmit }) {
   async function submit() {
     setErr("");
     if (!found) return setErr("Please search for a customer first");
-    if (!chosen.length) return setErr("Select at least 1 TK");
+    if (!chosen.length) return setErr("Select at least 1 Tracking Number");
     if (!addr) return setErr("Select a delivery address");
     setSaving(true);
     try {
@@ -89147,15 +89671,17 @@ function RequestDeliveryDrawer({ open, onClose, activeTks, onSubmit }) {
                                         In delivery
                                       </span>
                                     ) : f.state === "due" ? (
-                                      <span className="font-semibold text-[#B87415]">
-                                        Due {money(f.due)}
+                                      <span className="font-bold text-[#DC2626]">
+                                        Unpaid {money(f.due)}
                                       </span>
                                     ) : f.state === "paid" ? (
-                                      <span className="text-signal-teal">
+                                      <span className="font-bold text-[#16A34A]">
                                         Paid
                                       </span>
                                     ) : (
-                                      <span className="text-ink-600/40">—</span>
+                                      <span className="inline-flex whitespace-nowrap rounded-lg border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-[#DC2626]">
+                                        Needs check
+                                      </span>
                                     )}
                                   </div>
                                 </label>
@@ -89219,7 +89745,7 @@ function RequestDeliveryDrawer({ open, onClose, activeTks, onSubmit }) {
         {found && (
           <footer className="space-y-3 border-t border-slate-200 bg-white px-5 py-4">
             <div className="flex justify-between text-sm">
-              <span className="text-ink-600/70">Selected TKs</span>
+              <span className="text-ink-600/70">Selected Tracking Numbers</span>
               <span className="font-medium">{chosen.length}</span>
             </div>
             <div className="flex justify-between text-sm">
@@ -90298,7 +90824,7 @@ function DeliverySummaryCard({ s, waiting }) {
             {waiting}
           </div>
           <div className="text-xs text-ink-600/55 mt-0.5">
-            TKs waiting to be requested
+            Tracking Numbers waiting to be requested
           </div>
         </div>
       </div>
@@ -90812,12 +91338,12 @@ const DELIVERY_SEARCH_FIELDS = [
   {
     key: "all",
     label: "All fields",
-    ph: "Search delivery / customer / phone / TK",
+    ph: "Search delivery / customer / phone / Tracking Number",
   },
   { key: "delivery", label: "Delivery ID", ph: "Search Delivery ID" },
   { key: "customer", label: "Customer", ph: "Search customer name or ID" },
   { key: "phone", label: "Phone Number", ph: "Search phone number" },
-  { key: "tk", label: "TK", ph: "Search TK number" },
+  { key: "tk", label: "Tracking Number", ph: "Search Tracking Number" },
   { key: "address", label: "Address", ph: "Search address" },
 ];
 
@@ -91052,7 +91578,7 @@ function DeliveryPage() {
     emitCBToast(
       "ok",
       "Delivery requested",
-      `${created.delivery_no} · ${items.length} TK`,
+      `${created.delivery_no} · ${items.length} Tracking Number`,
     );
     // a fresh request starts as Pending → jump straight to it
     setTab("Pending");
@@ -91148,7 +91674,11 @@ function DeliveryPage() {
         </div>
       ),
     },
-    { key: "tks", label: "TKs", render: (r) => (r.items || []).length },
+    {
+      key: "tks",
+      label: "Tracking Numbers",
+      render: (r) => (r.items || []).length,
+    },
     {
       key: "payment",
       label: "Payment",
@@ -91235,8 +91765,8 @@ function DeliveryPage() {
         }
         message={
           confirm?.kind === "done"
-            ? `Confirm that ${confirm?.row?.delivery_no} has been delivered? All its TKs will be set to Completed.`
-            : `Cancel ${confirm?.row?.delivery_no}? Its TKs can be requested again.`
+            ? `Confirm that ${confirm?.row?.delivery_no} has been delivered? All its Tracking Numbers will be set to Completed.`
+            : `Cancel ${confirm?.row?.delivery_no}? Its Tracking Numbers can be requested again.`
         }
         confirmLabel={
           confirm?.kind === "done" ? "Delivered" : "Cancel Delivery"
@@ -91988,7 +92518,7 @@ function CustomerRecoveryDetail({ row, user, onClose, onChanged }) {
                 <span className={caption}>Preserved records</span>
                 <div className="grid grid-cols-2 gap-3 text-center sm:grid-cols-4">
                   {[
-                    ["TK / Packages", counts?.tk],
+                    ["Tracking Number / Packages", counts?.tk],
                     ["CN Orders", counts?.cn],
                     ["Wallet tx", counts?.wallet],
                     ["Addresses", counts?.addr],
@@ -92615,7 +93145,7 @@ function DeletedAccountsPage() {
     },
   ];
   const tabs = [
-    ["packages", "Packages / TK (China)", packages.length],
+    ["packages", "Packages / Tracking Number (China)", packages.length],
     ...(canViewAir ? [["air", "AIR · Indonesia", air.length]] : []),
   ];
 
@@ -92632,7 +93162,7 @@ function DeletedAccountsPage() {
       </div>
       <div className="flex flex-wrap items-center gap-x-8 gap-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <CdStat label="Total Orders" value={packages.length + air.length} />
-        <CdStat label="China (TK)" value={packages.length} />
+        <CdStat label="China (Tracking Number)" value={packages.length} />
         {canViewAir && (
           <CdStat
             label="Indo (AIR)"
@@ -94107,7 +94637,7 @@ function OaMoreModal({ row, onClose, onUpdate }) {
         )}
         <div className="flex items-center justify-between rounded-b-2xl bg-slate-50 px-6 py-4 text-sm">
           <span className="text-slate-600">
-            {row.kind === "cn" ? "Order ID" : "TK"}: {row.ref}
+            {row.kind === "cn" ? "Order ID" : "Tracking Number"}: {row.ref}
           </span>
           <Link
             to={row.link}
@@ -94133,7 +94663,7 @@ function OaTkUpdateModal({ row, onClose, onSaved }) {
   async function save(ev) {
     ev.preventDefault();
     if (busy) return;
-    if (!next) return setErr("This TK has no next status.");
+    if (!next) return setErr("This Tracking Number has no next status.");
     setBusy(true);
     setErr("");
     try {
@@ -94144,10 +94674,10 @@ function OaTkUpdateModal({ row, onClose, onSaved }) {
           tk: row.ref,
           outboundAt: new Date().toISOString(),
         });
-      emitCBToast("ok", "TK updated", `${row.ref} → ${next}`);
+      emitCBToast("ok", "Tracking Number updated", `${row.ref} → ${next}`);
       onSaved();
     } catch (e) {
-      setErr(e.message || "Unable to update TK.");
+      setErr(e.message || "Unable to update Tracking Number.");
     } finally {
       setBusy(false);
     }
@@ -100406,13 +100936,11 @@ function AdminApp() {
               <Route path="/cn-orders/:id" element={<CnOrderDetailPage />} />
               <Route path="/packages/:tk" element={<PackageDetail />} />
               <Route path="/shipment-lookup" element={<ShipmentLookup />} />
-              <Route path="/scan-center" element={<ScanCenterPage />} />
-              <Route
-                path="/process-tracking"
-                element={<ProcessTrackingPage />}
-              />
-              <Route path="/exceptions" element={<ExceptionCenterPage />} />
               <Route path="/wh-arrived" element={<WHArrivedPage />} />
+              <Route
+                path="/shipping-to-branch"
+                element={<ShippingToBranchPage />}
+              />
               <Route path="/delivery" element={<DeliveryPage />} />
               <Route path="/delivery/:id" element={<DeliveryPage />} />
               <Route path="/sorting" element={<SortingPage />} />
@@ -100499,6 +101027,7 @@ function AdminApp() {
                     "/process-tracking",
                     "/exceptions",
                     "/wh-arrived",
+                    "/shipping-to-branch",
                     "/wh-received",
                     "/sorting",
                     "/warehouses",
