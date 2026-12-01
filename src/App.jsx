@@ -1290,6 +1290,15 @@ function BannerManagementPage() {
   const { dark } = useAdminPrefs();
   const canManage = hasPermission(user, "banner.manage");
   const { rows, loading, error, refresh } = useJzBanners(true);
+  const [bSpin, setBSpin] = useState(false);
+  const bRefresh = async () => {
+    setBSpin(true);
+    try {
+      await Promise.all([refresh?.(), new Promise((r) => setTimeout(r, 650))]);
+    } finally {
+      setBSpin(false);
+    }
+  };
   const [editor, setEditor] = useState(null),
     [preview, setPreview] = useState(null),
     [remove, setRemove] = useState(null);
@@ -1551,8 +1560,15 @@ function BannerManagementPage() {
         <div className="jzb-heading">
           <span className="jzb-muted">Drag and drop to reorder banners.</span>
           <div className="jzb-actions">
-            <button className="jzb-btn" disabled={busy} onClick={refresh}>
-              <Icons.RefreshCw size={16} />
+            <button
+              className="jzb-btn"
+              disabled={busy || bSpin}
+              onClick={bRefresh}
+            >
+              <Icons.RefreshCw
+                size={16}
+                className={bSpin ? "animate-spin" : ""}
+              />
               Refresh
             </button>
             {canManage && (
@@ -1793,6 +1809,43 @@ if (
   el.id = "cb-skeleton-css";
   el.textContent = SKELETON_CSS;
   document.head.appendChild(el);
+}
+
+// Dialog exit animation, for every modal at once: React removes a closed dialog from <body>
+// instantly, so we put that same (detached) node back for ~0.18s with a fade-out class.
+// It is display-only (pointer-events: none) and removes itself.
+if (
+  typeof document !== "undefined" &&
+  typeof MutationObserver !== "undefined" &&
+  !window.__cbGhostExit
+) {
+  window.__cbGhostExit = true;
+  const reduce = () =>
+    window.matchMedia &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const isDialogNode = (n) =>
+    n.nodeType === 1 &&
+    !n.classList.contains("cb-ghost-out") &&
+    (n.matches('[role="dialog"],[role="alertdialog"],.cb-modal-backdrop') ||
+      !!n.querySelector(
+        '[role="dialog"],[role="alertdialog"],.cb-modal-backdrop',
+      ));
+  new MutationObserver((records) => {
+    if (reduce()) return;
+    for (const r of records) {
+      r.removedNodes.forEach((n) => {
+        try {
+          if (r.target !== document.body || !isDialogNode(n)) return;
+          n.classList.add("cb-ghost-out");
+          n.setAttribute("aria-hidden", "true");
+          document.body.appendChild(n);
+          setTimeout(() => n.parentNode && n.parentNode.removeChild(n), 220);
+        } catch {
+          /* purely cosmetic */
+        }
+      });
+    }
+  }).observe(document.body, { childList: true });
 }
 
 // ------------------------------------------------------------
@@ -2121,18 +2174,33 @@ html.cb-admin-dark .cbx-act.is-on{ background:rgba(74,222,128,.14); border-color
   position:fixed; inset:0; z-index:120; min-height:100dvh;
   display:flex; align-items:center; justify-content:center; padding:16px;
   background:var(--cbx-overlay);
-  -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px);
+  -webkit-backdrop-filter:blur(5px); backdrop-filter:blur(5px);
 }
 .cbx-modal{
   width:100%; max-height:90dvh; display:flex; flex-direction:column; overflow:hidden;
   background:var(--cbx-card); color:var(--cbx-text);
   border:1px solid var(--cbx-border); border-radius:var(--cbx-radius-lg);
   box-shadow:var(--cbx-modal-shadow);
-  animation:cbx-modal-in .16s ease-out;
+  animation:cbx-modal-in .24s cubic-bezier(.22,1,.36,1) both;
+  will-change:transform,opacity;
+}
+@keyframes cbx-backdrop-in{ from{ opacity:0; } to{ opacity:1; } }
+@keyframes cbx-backdrop-out{ from{ opacity:1; } to{ opacity:0; } }
+@keyframes cbx-modal-out{ from{ opacity:1; transform:none; } to{ opacity:0; transform:translate3d(0,8px,0) scale(.985); } }
+.cb-modal-backdrop{ animation:cbx-backdrop-in .2s ease-out both; }
+.cb-modal-panel{ animation:cbx-modal-in .24s cubic-bezier(.22,1,.36,1) both; will-change:transform,opacity; }
+/* A closed dialog is kept on screen for ~0.18s as a "ghost" so it fades out instead of vanishing. */
+.cb-ghost-out{ animation:cbx-backdrop-out .18s ease-in forwards !important; pointer-events:none !important; }
+.cb-ghost-out > *{ animation:cbx-modal-out .18s ease-in forwards !important; }
+@keyframes cbx-side-out{ from{ opacity:1; transform:none; } to{ opacity:0; transform:translate3d(28px,0,0); } }
+.cb-ghost-out > aside, .cb-ghost-out > .cb-drawer-panel, .cb-ghost-out > .cb-th-panel{ animation:cbx-side-out .2s ease-in forwards !important; }
+@media (prefers-reduced-motion: reduce){
+  .cb-modal-backdrop, .cbx-modal, .cb-modal-panel{ animation:none !important; }
+  .cb-ghost-out, .cb-ghost-out > *{ animation:none !important; }
 }
 @keyframes cbx-result-in{ from{ opacity:0; transform:translateY(8px); } to{ opacity:1; transform:none; } }
 .cbx-result-in{ animation:cbx-result-in .38s cubic-bezier(.22,.61,.36,1) both; }
-@keyframes cbx-modal-in{ from{ opacity:0; transform:translateY(6px) scale(.985); } to{ opacity:1; transform:none; } }
+@keyframes cbx-modal-in{ from{ opacity:0; transform:translate3d(0,12px,0) scale(.98); } to{ opacity:1; transform:none; } }
 .cbx-modal-head{
   display:flex; align-items:flex-start; justify-content:space-between; gap:12px;
   padding:16px 20px; border-bottom:1px solid var(--cbx-border); flex-shrink:0;
@@ -12822,7 +12890,10 @@ function UsersFilterBar({
         onClick={async () => {
           setSpin(true);
           try {
-            await onRefresh?.();
+            await Promise.all([
+              onRefresh?.(),
+              new Promise((r) => setTimeout(r, 700)),
+            ]);
           } finally {
             setSpin(false);
           }
@@ -13469,7 +13540,7 @@ function WHArrivedListing({
 
   return (
     <div className="space-y-4">
-      {loading ? (
+      {loading || spin ? (
         <ArrivedListingSkeleton />
       ) : (
         <>
@@ -13537,7 +13608,10 @@ function WHArrivedListing({
             onClick={async () => {
               setSpin(true);
               try {
-                await onRefresh?.();
+                await jzSoftRefresh("pkg", onRefresh, [
+                  "packages",
+                  "status_history",
+                ]);
               } finally {
                 setSpin(false);
               }
@@ -15213,6 +15287,7 @@ function KhAddrFormModal({
 }
 
 function AddressManagementPage() {
+  const [aSpin, setASpin] = useState(false);
   const { user } = useAuth();
   const canManage = hasPermission(user, "warehouse.manage");
   const ad = useKhAddress();
@@ -15384,10 +15459,25 @@ function AddressManagementPage() {
         <div className="flex items-center gap-2 flex-wrap">
           <button
             type="button"
-            onClick={ad.refetch}
+            disabled={aSpin}
+            onClick={async () => {
+              setASpin(true);
+              try {
+                await Promise.all([
+                  ad.refetch?.(),
+                  new Promise((r) => setTimeout(r, 650)),
+                ]);
+              } finally {
+                setASpin(false);
+              }
+            }}
             className="flex items-center gap-1.5 bg-white border border-mist-200 text-ink-800 text-sm font-medium px-3.5 py-2 rounded-md hover:bg-mist-50"
           >
-            <Icon name="RefreshCw" size={14} />
+            <Icon
+              name="RefreshCw"
+              size={14}
+              className={aSpin ? "animate-spin" : ""}
+            />
             Refresh
           </button>
           {canManage && ad.tableReady && (
@@ -15526,7 +15616,7 @@ function AddressManagementPage() {
           columns={columns}
           rows={rows}
           rowKey={(r) => `${tab}:${r.code}`}
-          loading={ad.loading && !ad.data.provinces.length}
+          loading={aSpin || (ad.loading && !ad.data.provinces.length)}
           skeletonRows={6}
           emptyTitle="No address data"
           emptyHint={
@@ -16624,7 +16714,10 @@ function WHReceivedPage() {
                 onClick={async () => {
                   setSpin(true);
                   try {
-                    await refetch?.();
+                    await jzSoftRefresh("pkg", refetch, [
+                      "packages",
+                      "status_history",
+                    ]);
                   } finally {
                     setSpin(false);
                   }
@@ -16642,7 +16735,7 @@ function WHReceivedPage() {
           <DataTable
             columns={columns}
             rows={filtered}
-            loading={enter || !ready || (loading && !rows.length)}
+            loading={enter || !ready || spin || (loading && !rows.length)}
             skeletonRows={6}
             onRowClick={(r) =>
               window.open(pkgRowHref(r), "_blank", "noopener,noreferrer")
@@ -17919,6 +18012,105 @@ async function jzDeviceInfo() {
     /* optional */
   }
   return { model, os, os_version: ver, app_version: mode, user_agent: ua };
+}
+
+const JZ_FETCHED = {};
+const JZ_DIRTY = {};
+let JZ_RT_STARTED = false;
+const JZ_RT_TABLES = [
+  "packages",
+  "status_history",
+  "deliveries",
+  "delivery_items",
+  "cn_orders",
+  "cn_order_items",
+  "cn_order_images",
+  "cn_order_parcels",
+  "sorting_records",
+];
+// One shared realtime channel: any change in these tables marks them "dirty",
+// so Refresh buttons only go back to the server when something really changed.
+function jzEnsureRealtime() {
+  if (JZ_RT_STARTED || !supabase) return;
+  JZ_RT_STARTED = true;
+  try {
+    let ch = supabase.channel("jz-dirty-tables");
+    JZ_RT_TABLES.forEach((t) => {
+      ch = ch.on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: t },
+        () => {
+          JZ_DIRTY[t] = Date.now();
+        },
+      );
+    });
+    ch.subscribe();
+  } catch {
+    /* realtime is best-effort: the TTL below still refreshes eventually */
+  }
+}
+// True when the cached data is older than `ttl` or one of `tables` changed since.
+function jzNeedsFetch(key, tables = [], ttl = 120000) {
+  jzEnsureRealtime();
+  const at = JZ_FETCHED[key] || 0;
+  if (Date.now() - at > ttl) return true;
+  return tables.some((t) => (JZ_DIRTY[t] || 0) > at);
+}
+function jzMarkFetched(key) {
+  JZ_FETCHED[key] = Date.now();
+}
+// Refresh button helper: short skeleton, cached rows; hits the server only when needed.
+async function jzSoftRefresh(key, fn, tables = [], ttl = 120000) {
+  if (jzNeedsFetch(key, tables, ttl)) {
+    jzMarkFetched(key);
+    await fn?.();
+  }
+  await new Promise((r) => setTimeout(r, 650));
+}
+
+// Refresh-button hook: skeleton + spin for a short moment, and only bump the
+// page's reload counter when the cache is older than `ttl` (0 = always refetch).
+function useSoftReload(setReload, key, ttl = 0, tables = []) {
+  const [spin, setSpin] = useState(false);
+  const click = async () => {
+    setSpin(true);
+    if (jzNeedsFetch(key, tables, ttl)) {
+      jzMarkFetched(key);
+      setReload((n) => n + 1);
+    }
+    await new Promise((r) => setTimeout(r, 650));
+    setSpin(false);
+  };
+  return [spin, click];
+}
+
+// Infinite scroll for the customer Shop lists: when this block scrolls into view
+// it loads the next page and shows a small spinner meanwhile (replaces "Load more").
+function ShopMoreSentinel({ onMore, busy }) {
+  const ref = useRef(null);
+  const cb = useRef(onMore);
+  cb.current = onMore;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || busy || typeof IntersectionObserver === "undefined")
+      return undefined;
+    const io = new IntersectionObserver(
+      (es) => {
+        if (es[0].isIntersecting) cb.current();
+      },
+      { rootMargin: "240px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [busy]);
+  return (
+    <div
+      ref={ref}
+      className="flex h-14 items-center justify-center gap-2 text-[13px] font-semibold text-slate-400"
+    >
+      <Icons.Loader2 size={18} className="animate-spin" />
+    </div>
+  );
 }
 
 function DataTable({
@@ -22629,14 +22821,14 @@ function CreateStaffUserModal({ open, existingRows, onClose, onCreated }) {
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[3px]"
+      className="cb-modal-backdrop fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[3px]"
       role="dialog"
       aria-modal="true"
       aria-label="New User"
     >
       <form
         onSubmit={handleSubmit}
-        className="flex max-h-[92vh] w-full max-w-[640px] flex-col rounded-2xl bg-white shadow-2xl"
+        className="cb-modal-panel flex max-h-[92vh] w-full max-w-[640px] flex-col rounded-2xl bg-white shadow-2xl"
       >
         <div className="flex items-center justify-between border-b border-slate-200 px-7 py-5">
           <h3 className="text-xl font-bold text-slate-950">New User</h3>
@@ -25585,7 +25777,8 @@ function ListPage({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [liveSearchOn, path, search, searchField, dataVer]);
-  const listLoading =
+  const [refSpin, setRefSpin] = useState(false);
+  const listLoadingBase =
     liveSearchOn && searchLoading
       ? true
       : pkgServerMode
@@ -25595,6 +25788,7 @@ function ListPage({
           : isExceptionsModule
             ? !packagesReady
             : !tableReady;
+  const listLoading = listLoadingBase || refSpin;
   const visiblePackages = packages.filter(
     (p) =>
       user?.role !== "Customer" ||
@@ -25946,7 +26140,14 @@ function ListPage({
             onClear={clearAllFilters}
             canCreate={!!primaryAction && canCreate}
             onCreate={() => setShowCreate(true)}
-            onRefresh={() => refetch()}
+            onRefresh={async () => {
+              setRefSpin(true);
+              try {
+                await jzSoftRefresh("users", () => refetch());
+              } finally {
+                setRefSpin(false);
+              }
+            }}
           />
         ) : (
           <div className="flex items-center gap-3 px-4 lg:px-5 py-4 border-b border-mist-200 flex-wrap">
@@ -26258,12 +26459,27 @@ function ListPage({
             {isLinkedTk && (
               <button
                 type="button"
-                onClick={() => (pkgServerMode ? refreshPkgPage() : refetch())}
+                disabled={refSpin}
+                onClick={async () => {
+                  setRefSpin(true);
+                  try {
+                    await jzSoftRefresh(
+                      "list:" + path,
+                      () => (pkgServerMode ? refreshPkgPage() : refetch()),
+                      ["packages", "status_history"],
+                    );
+                  } finally {
+                    setRefSpin(false);
+                  }
+                }}
                 className="cbx-chip"
                 title="Refresh"
                 aria-label="Refresh"
               >
-                <Icons.RefreshCw size={16} />
+                <Icons.RefreshCw
+                  size={16}
+                  className={refSpin ? "animate-spin" : ""}
+                />
               </button>
             )}
           </div>
@@ -29070,7 +29286,10 @@ function FinancialDashboard({ showChina, onRefresh, refreshing }) {
             className="cbx-btn"
             onClick={async () => {
               await load();
-              await onRefresh?.();
+              await Promise.all([
+                onRefresh?.(),
+                new Promise((r) => setTimeout(r, 700)),
+              ]);
             }}
             disabled={loading || refreshing}
           >
@@ -53389,6 +53608,7 @@ const CustomerApp = (() => {
       try {
         const entry = shopCache.catalog.get(catKey());
         if (sort === "for_you") {
+          await new Promise((r) => setTimeout(r, 350));
           setItems(feedAll.current.slice(0, items.length + PAGE));
           if (entry) entry.shown = items.length + PAGE;
         } else {
@@ -53613,14 +53833,8 @@ const CustomerApp = (() => {
               </Link>
             ))}
           </div>
-          {items.length < total && (
-            <button
-              onClick={loadMore}
-              disabled={more}
-              className="cb-shop-press w-full h-12 rounded-xl border border-slate-200 bg-white text-[14px] font-semibold text-blue-700 disabled:opacity-60 active:bg-blue-50"
-            >
-              {more ? "…" : tr("Load more", "មើលបន្ថែម")}
-            </button>
+          {items.length < total && !err && (
+            <ShopMoreSentinel onMore={loadMore} busy={more} />
           )}
         </div>
       </>
@@ -55002,14 +55216,8 @@ const CustomerApp = (() => {
               </Card>
             </Link>
           ))}
-          {rows.length < total && (
-            <button
-              onClick={loadMore}
-              disabled={more}
-              className="cb-shop-press w-full h-12 rounded-xl border border-slate-200 bg-white text-[14px] font-semibold text-blue-700 disabled:opacity-60 active:bg-blue-50"
-            >
-              {more ? "…" : tr("Load more", "មើលបន្ថែម")}
-            </button>
+          {rows.length < total && !err && (
+            <ShopMoreSentinel onMore={loadMore} busy={more} />
           )}
         </div>
       </>
@@ -67895,7 +68103,7 @@ function CnOrdersPage() {
       },
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pageIdKey, activeTab]);
+  }, [pageIdKey, activeTab, serverNonce]);
 
   const dateActive = !!(dateRange.preset || dateRange.from || dateRange.to);
   const hasFilters = !!(
@@ -67917,24 +68125,33 @@ function CnOrdersPage() {
       : activeTab === "orders" && serverMode
         ? pageTotal
         : shownOrders.length;
-  const refreshBusy = serverMode
-    ? pageLoading
-    : liveOn
-      ? liveLoading
-      : loading || tkLoading;
+  const [softSpin, setSoftSpin] = useState(false);
+  const [cnViewer, setCnViewer] = useState(null);
+  const refreshBusy =
+    softSpin ||
+    (serverMode ? pageLoading : liveOn ? liveLoading : loading || tkLoading);
+  const refreshSoft = async () => {
+    setSoftSpin(true);
+    try {
+      await jzSoftRefresh("cn_orders", () => refreshAll(), [
+        "cn_orders",
+        "cn_order_items",
+        "cn_order_parcels",
+        "packages",
+      ]);
+    } finally {
+      setSoftSpin(false);
+    }
+  };
   const refreshAll = () => {
     if (serverMode) {
       // Re-fetch the current page + counts; the full cache (if any) is stale.
       fullLoadedRef.current = false;
-      coverCache.current.clear();
-      coverTried.current.clear();
       setServerNonce((n) => n + 1);
       return;
     }
     if (liveOn) {
       CN_SEARCH_CACHE.clear();
-      coverCache.current.clear();
-      coverTried.current.clear();
       setServerNonce((n) => n + 1);
       return;
     }
@@ -68526,13 +68743,41 @@ function CnOrdersPage() {
         const its = Array.isArray(r.cn_order_items) ? r.cn_order_items : [];
         return (
           <div className="flex items-center gap-3 text-ink-700">
-            <AirImg
-              src={r.cover_url}
-              alt={r.product_name || r.order_id}
-              className="w-10 h-10 rounded-lg border border-mist-200"
-              fallbackSize={16}
-              FallbackIcon={Icons.ShoppingCart}
-            />
+            <div className="relative shrink-0">
+              <AirImg
+                src={r.cover_url}
+                alt={r.product_name || r.order_id}
+                onClick={async (e) => {
+                  e?.stopPropagation?.();
+                  const imgs = await loadCnImages(r.id);
+                  const list = imgs
+                    .filter((i) => i.url)
+                    .map((i) => ({
+                      url: i.url,
+                      caption: r.product_name || r.order_id,
+                    }));
+                  setCnViewer({
+                    images: list.length
+                      ? list
+                      : [
+                          {
+                            url: r.cover_url,
+                            caption: r.product_name || r.order_id,
+                          },
+                        ],
+                    start: 0,
+                  });
+                }}
+                className="h-14 w-14 rounded-xl border border-slate-200 bg-white"
+                fallbackSize={20}
+                FallbackIcon={Icons.ShoppingCart}
+              />
+              {Number(r.image_count) > 1 && (
+                <span className="absolute -bottom-1.5 -right-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-blue-600 px-1.5 text-[10px] font-bold text-white ring-2 ring-white">
+                  +{Number(r.image_count) - 1}
+                </span>
+              )}
+            </div>
             <div className="min-w-0">
               <span className="block truncate max-w-[180px]">
                 {r.product_name || its[0]?.product_name || r.product_url || "—"}
@@ -68857,7 +69102,7 @@ function CnOrdersPage() {
             }
             <button
               type="button"
-              onClick={refreshAll}
+              onClick={refreshSoft}
               disabled={refreshBusy}
               title="Refresh"
               aria-label="Refresh"
@@ -68878,7 +69123,10 @@ function CnOrdersPage() {
             columns={cnOrderCols}
             rows={pagedOrders}
             rowKey={(r) => r.id}
-            loading={serverMode ? pageLoading : liveOn ? liveLoading : loading}
+            loading={
+              softSpin ||
+              (serverMode ? pageLoading : liveOn ? liveLoading : loading)
+            }
             skeletonRows={Math.min(pageSize, 8)}
             onRowClick={(r, e) =>
               openRow(
@@ -69001,6 +69249,13 @@ function CnOrdersPage() {
           </>
         )}
       </div>
+      {cnViewer && (
+        <AirImageViewer
+          images={cnViewer.images}
+          start={cnViewer.start}
+          onClose={() => setCnViewer(null)}
+        />
+      )}
       {createOpen && (
         <CnOrderCreateModal
           open={createOpen}
@@ -81013,23 +81268,23 @@ function CustomerQuickView({ row, onClose }) {
 
   return createPortal(
     <div className="fixed inset-0 z-[90]" role="dialog" aria-modal="true">
-      <style>{`@keyframes cbQvIn{from{transform:translateX(24px);opacity:0}to{transform:none;opacity:1}}@keyframes cbQvFade{from{opacity:0}to{opacity:1}}`}</style>
+      <style>{`@keyframes cbQvIn{from{transform:translateX(32px);opacity:0}to{transform:none;opacity:1}}@keyframes cbQvFade{from{opacity:0}to{opacity:1}}@keyframes cbQvUp{from{opacity:0;transform:translate3d(0,10px,0)}to{opacity:1;transform:none}}.cb-qv-item{animation:cbQvUp .38s cubic-bezier(.22,1,.36,1) both}@media (prefers-reduced-motion:reduce){.cb-qv-item{animation:none}}`}</style>
       <div
-        className="absolute inset-0 bg-slate-900/30"
-        style={{ animation: "cbQvFade .18s ease-out both" }}
+        className="absolute inset-0 bg-slate-900/40"
+        style={{ animation: "cbQvFade .2s ease-out both" }}
         onClick={onClose}
       />
       <aside
-        className="absolute right-0 top-0 flex h-full w-full max-w-[440px] flex-col bg-white shadow-2xl"
-        style={{ animation: "cbQvIn .22s cubic-bezier(.2,.8,.2,1) both" }}
+        className="absolute right-0 top-0 flex h-full w-full max-w-[520px] flex-col bg-white shadow-2xl sm:rounded-l-2xl"
+        style={{ animation: "cbQvIn .26s cubic-bezier(.22,1,.36,1) both" }}
       >
-        <header className="flex items-start gap-3 border-b border-slate-200 px-5 py-4">
-          <span className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-slate-100 text-[13px] font-semibold leading-none text-slate-600 whitespace-nowrap">
+        <header className="flex items-start gap-3.5 border-b border-slate-200 px-6 py-5">
+          <span className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-slate-100 text-[14px] font-semibold leading-none text-slate-600 whitespace-nowrap">
             <UserAvatar url={row.avatar_url} initials={nameInitials(name)} />
           </span>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="truncate text-[15px] font-bold text-slate-900">
+              <h2 className="truncate text-xl font-bold text-slate-900">
                 {name}
               </h2>
               <span
@@ -81049,14 +81304,17 @@ function CustomerQuickView({ row, onClose }) {
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+            className="grid h-9 w-9 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800"
           >
-            <Icons.X size={18} />
+            <Icons.X size={20} />
           </button>
         </header>
 
-        <div className="flex-1 space-y-5 overflow-y-auto bg-slate-50 px-5 py-5">
-          <section className="rounded-xl border border-slate-200 bg-white p-4">
+        <div className="flex-1 space-y-5 overflow-y-auto bg-slate-50 px-6 py-6">
+          <section
+            className="cb-qv-item rounded-xl border border-slate-200 bg-white p-4"
+            style={{ animationDelay: "60ms" }}
+          >
             <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
               Current Balance
             </div>
@@ -81087,7 +81345,7 @@ function CustomerQuickView({ row, onClose }) {
             </div>
           </section>
 
-          <section>
+          <section className="cb-qv-item" style={{ animationDelay: "120ms" }}>
             <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
               Contact
             </h3>
@@ -81115,7 +81373,7 @@ function CustomerQuickView({ row, onClose }) {
           </section>
 
           {canViewCn && (
-            <section>
+            <section className="cb-qv-item" style={{ animationDelay: "180ms" }}>
               <div className="mb-2 flex items-center justify-between">
                 <h3 className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                   Recent Orders · {loading ? "…" : orders.length}
@@ -81159,7 +81417,7 @@ function CustomerQuickView({ row, onClose }) {
           )}
         </div>
 
-        <footer className="flex items-center justify-between gap-3 border-t border-slate-200 bg-white px-5 py-3">
+        <footer className="flex items-center justify-between gap-3 border-t border-slate-200 bg-white px-6 py-4 sm:rounded-bl-2xl">
           <button
             type="button"
             onClick={() => {
@@ -83551,6 +83809,7 @@ function LoyaltyPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
+  const [rSpin, rClick] = useSoftReload(setReload, "loyalty", 0);
   const [settings, setSettings] = useState(null);
   const [rewards, setRewards] = useState([]);
   const [redemptions, setRedemptions] = useState([]);
@@ -83706,7 +83965,7 @@ function LoyaltyPage() {
     return (
       <tr>
         <td colSpan={cols} className="px-4 py-14">
-          {loading ? (
+          {loading || rSpin ? (
             <div className="text-center text-sm text-slate-400">Loading…</div>
           ) : (
             <div className="flex flex-col items-center text-center">
@@ -83760,13 +84019,13 @@ function LoyaltyPage() {
           )}
           <button
             type="button"
-            onClick={refresh}
+            onClick={rClick}
             title="Refresh"
             className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
           >
             <Icons.RefreshCw
               size={15}
-              className={loading ? "animate-spin" : ""}
+              className={rSpin || loading ? "animate-spin" : ""}
             />
           </button>
         </div>
@@ -85354,6 +85613,7 @@ function PaymentGatewayPage() {
     to: "",
   });
   const [reload, setReload] = useState(0);
+  const [rSpin, rClick] = useSoftReload(setReload, "pgw", 0);
 
   // overview
   const [stats, setStats] = useState(null);
@@ -86019,13 +86279,13 @@ function PaymentGatewayPage() {
         )}
         <button
           type="button"
-          onClick={() => setReload((n) => n + 1)}
+          onClick={rClick}
           title="Refresh"
           className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
         >
           <Icons.RefreshCw
             size={15}
-            className={loading || statsLoading ? "animate-spin" : ""}
+            className={rSpin || loading || statsLoading ? "animate-spin" : ""}
           />
         </button>
       </div>
@@ -86266,7 +86526,7 @@ function PaymentGatewayPage() {
                 rowClassName={(r) =>
                   r.overall_status === "needs_review" ? "bg-red-50/60" : ""
                 }
-                loading={loading}
+                loading={rSpin || loading}
                 skeletonRows={Math.min(pageSize, 8)}
                 minWidth={980}
                 onRowClick={(r) => navigate(`/payment-gateway/${r.id}`)}
@@ -87081,6 +87341,7 @@ function PaymentsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
+  const [rSpin, rClick] = useSoftReload(setReload, "payments", 0);
   const [tab, setTab] = useState("All");
   const [search, setSearch] = useState("");
   const [dq, setDq] = useState(""); // debounced search text
@@ -87509,13 +87770,13 @@ function PaymentsPage() {
           )}
           <button
             type="button"
-            onClick={() => setReload((n) => n + 1)}
+            onClick={rClick}
             title="Refresh"
             className="ml-auto flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
           >
             <Icons.RefreshCw
               size={15}
-              className={loading ? "animate-spin" : ""}
+              className={rSpin || loading ? "animate-spin" : ""}
             />
           </button>
         </div>
@@ -87548,7 +87809,7 @@ function PaymentsPage() {
               if (e && (e.metaKey || e.ctrlKey)) window.open(to, "_blank");
               else navigate(to);
             }}
-            loading={loading}
+            loading={rSpin || loading}
             skeletonRows={Math.min(pageSize, 8)}
             minWidth={1000}
             error={error ? { title: error } : null}
@@ -87656,6 +87917,7 @@ function ServiceChargePage() {
   const [create, setCreate] = useState(false);
   const [action, setAction] = useState(null); // { row, mode }
   const [reload, setReload] = useState(0);
+  const [rSpin, rClick] = useSoftReload(setReload, "svc", 0);
 
   useEffect(() => {
     let alive = true;
@@ -87879,13 +88141,13 @@ function ServiceChargePage() {
             )}
             <button
               type="button"
-              onClick={() => setReload((n) => n + 1)}
+              onClick={rClick}
               title="Refresh"
               className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
             >
               <Icons.RefreshCw
                 size={15}
-                className={loading ? "animate-spin" : ""}
+                className={rSpin || loading ? "animate-spin" : ""}
               />
             </button>
           </div>
@@ -87897,7 +88159,7 @@ function ServiceChargePage() {
             columns={cols}
             rows={shown}
             rowKey={(r) => r.id}
-            loading={loading && rows.length === 0}
+            loading={rSpin || (loading && rows.length === 0)}
             skeletonRows={6}
             minWidth={860}
             onRowClick={(r) =>
@@ -88537,6 +88799,7 @@ function WalletTopUpPage() {
   const [reverse, setReverse] = useState(null);
   const [debtors, setDebtors] = useState([]);
   const [reload, setReload] = useState(0);
+  const [rSpin, rClick] = useSoftReload(setReload, "topup", 0);
 
   useEffect(() => {
     let alive = true;
@@ -88835,13 +89098,13 @@ function WalletTopUpPage() {
             )}
             <button
               type="button"
-              onClick={() => setReload((n) => n + 1)}
+              onClick={rClick}
               title="Refresh"
               className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
             >
               <Icons.RefreshCw
                 size={15}
-                className={loading ? "animate-spin" : ""}
+                className={rSpin || loading ? "animate-spin" : ""}
               />
             </button>
           </div>
@@ -88865,7 +89128,7 @@ function WalletTopUpPage() {
             rows={shown}
             rowKey={(r) => r.id}
             rowClassName={walletTxRowCls(sel)}
-            loading={loading && rows.length === 0}
+            loading={rSpin || (loading && rows.length === 0)}
             skeletonRows={6}
             minWidth={820}
             onRowClick={(r) =>
@@ -90212,31 +90475,29 @@ function RequestDeliveryDrawer({ open, onClose, activeTks, onSubmit }) {
 
   return createPortal(
     <div className="fixed inset-0 z-[90]" role="dialog" aria-modal="true">
-      <style>{`@keyframes cbQvIn{from{transform:translateX(24px);opacity:0}to{transform:none;opacity:1}}@keyframes cbQvFade{from{opacity:0}to{opacity:1}}`}</style>
+      <style>{`@keyframes cbQvIn{from{transform:translateX(32px);opacity:0}to{transform:none;opacity:1}}@keyframes cbQvFade{from{opacity:0}to{opacity:1}}@keyframes cbQvUp{from{opacity:0;transform:translate3d(0,10px,0)}to{opacity:1;transform:none}}.cb-qv-stagger>*{animation:cbQvUp .38s cubic-bezier(.22,1,.36,1) both}.cb-qv-stagger>*:nth-child(1){animation-delay:60ms}.cb-qv-stagger>*:nth-child(2){animation-delay:120ms}.cb-qv-stagger>*:nth-child(3){animation-delay:180ms}@media (prefers-reduced-motion:reduce){.cb-qv-stagger>*{animation:none}}`}</style>
       <div
-        className="absolute inset-0 bg-slate-900/30"
-        style={{ animation: "cbQvFade .18s ease-out both" }}
+        className="absolute inset-0 bg-slate-900/40"
+        style={{ animation: "cbQvFade .2s ease-out both" }}
         onClick={onClose}
       />
       <aside
-        className="absolute right-0 top-0 flex h-full w-full max-w-xl flex-col bg-white shadow-2xl"
-        style={{ animation: "cbQvIn .22s cubic-bezier(.2,.8,.2,1) both" }}
+        className="absolute right-0 top-0 flex h-full w-full max-w-xl flex-col bg-white shadow-2xl sm:rounded-l-2xl"
+        style={{ animation: "cbQvIn .26s cubic-bezier(.22,1,.36,1) both" }}
       >
-        <header className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
-          <h2 className="text-[15px] font-bold text-slate-900">
-            Request Delivery
-          </h2>
+        <header className="flex items-center justify-between gap-3 border-b border-slate-200 px-6 py-5">
+          <h2 className="text-xl font-bold text-slate-900">Request Delivery</h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+            className="grid h-9 w-9 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800"
           >
-            <X size={18} />
+            <X size={20} />
           </button>
         </header>
 
-        <div className="flex-1 space-y-5 overflow-y-auto bg-slate-50 px-5 py-5">
+        <div className="cb-qv-stagger flex-1 space-y-5 overflow-y-auto bg-slate-50 px-6 py-6">
           <section className="rounded-xl border border-slate-200 bg-white p-4">
             <label className={LABEL_CLS}>Customer ID / Phone</label>
             <div className="flex gap-2">
@@ -90489,7 +90750,7 @@ function RequestDeliveryDrawer({ open, onClose, activeTks, onSubmit }) {
         </div>
 
         {found && (
-          <footer className="space-y-3 border-t border-slate-200 bg-white px-5 py-4">
+          <footer className="space-y-3 border-t border-slate-200 bg-white px-6 py-4 sm:rounded-bl-2xl">
             <div className="flex justify-between text-sm">
               <span className="text-ink-600/70">Selected Tracking Numbers</span>
               <span className="font-medium">{chosen.length}</span>
@@ -92206,6 +92467,18 @@ function DeliveryPage() {
   const { user } = useAuth();
   const { packages, upsertPackage, logStatus } = usePackageTracking();
   const { rows, loading, error, reload, create, patch } = useDeliveries();
+  const [refSpin, setRefSpin] = useState(false);
+  const doRefresh = async () => {
+    setRefSpin(true);
+    try {
+      await jzSoftRefresh("deliveries", reload, [
+        "deliveries",
+        "delivery_items",
+      ]);
+    } finally {
+      setRefSpin(false);
+    }
+  };
   const [tab, setTab] = useState("All");
   const [search, setSearch] = useState("");
   const [drawer, setDrawer] = useState(false);
@@ -92582,11 +92855,15 @@ function DeliveryPage() {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={reload}
+            onClick={doRefresh}
+            disabled={refSpin}
             title="Refresh"
             className="p-2 rounded-md text-ink-600/60 hover:bg-mist-100 hover:text-ink-900"
           >
-            <Icons.RefreshCw size={15} />
+            <Icons.RefreshCw
+              size={15}
+              className={refSpin || loading ? "animate-spin" : ""}
+            />
           </button>
           {canCreate && (
             <button
@@ -92730,7 +93007,7 @@ function DeliveryPage() {
           <DataTable
             columns={columns}
             rows={shown}
-            loading={loading}
+            loading={loading || refSpin}
             rowActions={actions}
             rowKey={(r) => r.id}
             onRowClick={(r) =>
@@ -95497,10 +95774,18 @@ function OrderAuditingPage() {
     let alive = true;
     if (OA_CACHE) {
       setData(OA_CACHE);
-      setLoading(false);
+      setLoading(reload > 0);
     } else setLoading(true);
-    oaFetchAll()
-      .then((d) => {
+    const oaNeed =
+      reload === 0 ||
+      !OA_CACHE ||
+      jzNeedsFetch("oa", ["packages", "cn_orders", "status_history"]);
+    if (oaNeed) jzMarkFetched("oa");
+    Promise.all([
+      oaNeed ? oaFetchAll() : Promise.resolve(OA_CACHE),
+      new Promise((r) => setTimeout(r, reload > 0 ? 650 : 0)),
+    ])
+      .then(([d]) => {
         if (!alive) return;
         OA_CACHE = d;
         setData(d);
@@ -95763,7 +96048,7 @@ function OrderAuditingPage() {
         <DataTable
           columns={columns}
           rows={rows}
-          loading={loading && !data}
+          loading={loading}
           error={error}
           onRetry={() => setReload((n) => n + 1)}
           rowKey={(r) => r.key}
@@ -95865,6 +96150,7 @@ function ShopProductsPage() {
   const [error, setError] = useState("");
   const [edit, setEdit] = useState(null);
   const [reload, setReload] = useState(0);
+  const [rSpin, rClick] = useSoftReload(setReload, "shop_products", 30000);
   const [viewer, setViewer] = useState(null);
 
   useEffect(() => {
@@ -96046,11 +96332,11 @@ function ShopProductsPage() {
                 aria-label="Refresh"
                 className="cbx-chip justify-center"
                 style={{ width: 44, padding: 0 }}
-                onClick={() => setReload((n) => n + 1)}
+                onClick={rClick}
               >
                 <Icons.RefreshCw
                   size={16}
-                  className={loading ? "animate-spin" : ""}
+                  className={rSpin || loading ? "animate-spin" : ""}
                 />
               </button>
             </div>
@@ -96066,7 +96352,7 @@ function ShopProductsPage() {
                 "Status",
                 "",
               ]}
-              loading={loading && rows.length === 0}
+              loading={rSpin || (loading && rows.length === 0)}
               error={error}
               empty={!loading && rows.length === 0 ? "No products found." : ""}
               minW={900}
@@ -97234,6 +97520,7 @@ function ShopInventoryPage() {
   const [hist, setHist] = useState(null);
   const [thr, setThr] = useState(null);
   const [reload, setReload] = useState(0);
+  const [rSpin, rClick] = useSoftReload(setReload, "shop_inv", 30000);
   const fullMode = !!(search.trim() || stockF);
 
   // Stats + categories + default threshold: small, no joins.
@@ -97531,11 +97818,11 @@ function ShopInventoryPage() {
                 aria-label="Refresh"
                 className="cbx-chip justify-center"
                 style={{ width: 44, padding: 0 }}
-                onClick={() => setReload((n) => n + 1)}
+                onClick={rClick}
               >
                 <Icons.RefreshCw
                   size={16}
-                  className={loading ? "animate-spin" : ""}
+                  className={rSpin || loading ? "animate-spin" : ""}
                 />
               </button>
             </div>
@@ -97552,7 +97839,7 @@ function ShopInventoryPage() {
                 "Level",
                 "",
               ]}
-              loading={loading && pageRows.length === 0}
+              loading={rSpin || (loading && pageRows.length === 0)}
               error={error}
               empty={!loading && total === 0 ? "No inventory found." : ""}
               minW={980}
@@ -97941,6 +98228,7 @@ function ShopOrdersPage() {
   const [error, setError] = useState("");
   const [counts, setCounts] = useState({});
   const [reload, setReload] = useState(0);
+  const [rSpin, rClick] = useSoftReload(setReload, "shop_orders", 30000);
   const [pageSize, setPageSize] = useState(15);
   const PAGE = pageSize;
   const s = useShopDebounced(search);
@@ -98201,14 +98489,10 @@ function ShopOrdersPage() {
               value={staff}
               onChange={(e) => setStaff(e.target.value)}
             />
-            <button
-              type="button"
-              className={SHOP_BTN_GHOST}
-              onClick={() => setReload((n) => n + 1)}
-            >
+            <button type="button" className={SHOP_BTN_GHOST} onClick={rClick}>
               <Icons.RefreshCw
                 size={15}
-                className={loading ? "animate-spin" : ""}
+                className={rSpin || loading ? "animate-spin" : ""}
               />
             </button>
           </div>
@@ -98223,7 +98507,7 @@ function ShopOrdersPage() {
               "Status",
               "Created",
             ]}
-            loading={loading && rows.length === 0}
+            loading={rSpin || (loading && rows.length === 0)}
             error={error}
             empty={rows.length === 0 ? "No orders found." : ""}
             minW={1000}
@@ -100879,6 +101163,7 @@ function ShopDashboardPage() {
   const [err, setErr] = useState("");
   const [loading, setLoading] = useState(true);
   const [reload, setReload] = useState(0);
+  const [rSpin, rClick] = useSoftReload(setReload, "shop_dash", 30000);
   useEffect(() => {
     let alive = true;
     if (!canReport) {
@@ -101062,11 +101347,11 @@ function ShopDashboardPage() {
               type="button"
               className={`${SHOP_BTN_GHOST} sd-refresh`}
               disabled={loading}
-              onClick={() => setReload((n) => n + 1)}
+              onClick={rClick}
             >
               <Icons.RefreshCw
                 size={15}
-                className={loading ? "animate-spin" : ""}
+                className={rSpin || loading ? "animate-spin" : ""}
               />
               Refresh
             </button>
@@ -101141,7 +101426,7 @@ function ShopDashboardPage() {
         <ShopDashboardChart
           rows={days}
           dates={dates}
-          loading={loading}
+          loading={rSpin || loading}
           error={err}
           onDates={setDates}
         />
