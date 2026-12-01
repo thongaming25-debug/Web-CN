@@ -102694,7 +102694,9 @@ html.cb-admin-dark .cb-app :is(.cb-card,.cb-surface,.cbx-card){background:var(--
 .jz-customer.cb-cust-dark .cb-sk{background-color:#262626;}
 .jz-customer.cb-cust-dark .cb-field-input:-webkit-autofill,.jz-customer.cb-cust-dark .cb-field-input:-webkit-autofill:focus{-webkit-box-shadow:0 0 0 1000px #0f0f0f inset!important;-webkit-text-fill-color:#f5f5f5;}
 .jz-customer.cb-cust-dark .bg-white.rounded-2xl{box-shadow:inset 0 0 0 1px rgba(255,255,255,.06);}
-.jz-customer.cb-cust-dark header.bg-blue-600{background:linear-gradient(180deg,#1c1c1c,#121212);box-shadow:inset 0 -1px 0 rgba(255,255,255,.06);border-radius:0 0 28px 28px;}
+.jz-customer.cb-cust-dark header.bg-blue-600{position:sticky;top:0;z-index:30;background:#161616;box-shadow:inset 0 -1px 0 rgba(255,255,255,.08),0 8px 18px -10px rgba(0,0,0,.6);border-radius:0;padding-bottom:.875rem;}
+.jz-customer.cb-cust-dark header.bg-blue-600 h1{color:#f1f5f9;font-weight:800;}
+.jz-customer.cb-cust-dark header.bg-blue-600 button.bg-white{background:#f47c20;color:#fff;}
 .jz-customer.cb-cust-dark header.bg-blue-600 .bg-white\\/15{background-color:rgba(255,255,255,.08);}
 .jz-customer.cb-cust-dark .jz-brand-j{fill:#f5f5f5;}.jz-customer.cb-cust-dark .jz-brand-text{color:#f5f5f5;}
 .jz-customer.cb-cust-dark .jz-toast{background:#262626!important;color:#f5f5f5!important;border-color:rgba(255,255,255,.14)!important;}
