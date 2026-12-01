@@ -3159,6 +3159,7 @@ const NAV_SECTIONS = [
     label: "Customers",
     items: [
       { label: "Customers", icon: "Users", path: "/customers" },
+      { label: "Devices", icon: "Smartphone", path: "/devices" },
       {
         label: "Customer Accounts",
         icon: "UserCog",
@@ -3499,6 +3500,12 @@ const PERMISSION_GROUPS = [
         "Payment Gateway: recheck payment status with ABA",
       ],
       ["payment_gateway.logs", "Payment Gateway: view callback & audit logs"],
+      [
+        "payment_gateway.credentials",
+        "Payment Gateway: save Merchant ID / API Key (write-only)",
+      ],
+      ["devices.view", "Devices: view customer devices (menu & list)"],
+      ["devices.manage", "Devices: revoke / grant / remove a customer device"],
       ["points.view", "View Customer Points, Rewards & Redemptions"],
       [
         "points.manage",
@@ -3586,6 +3593,7 @@ const PATH_VIEW = {
   "/wallet-top-up": "payment.manage",
   "/payments": "payment.view",
   "/payment-gateway": "payment_gateway.view",
+  "/devices": "devices.view",
   "/service-charge": "service_charge.view",
   "/loyalty": "points.view",
   "/shop/dashboard": "shop.report",
@@ -17838,6 +17846,79 @@ function colAlignClass(col) {
   if (col.align === "right") return "text-right";
   if (col.align === "center") return "text-center";
   return "text-left";
+}
+
+// ---------------------------------------------------------------------------
+// Customer device identity (used to register / remotely sign out a device)
+// ---------------------------------------------------------------------------
+function jzDeviceId() {
+  try {
+    let id = localStorage.getItem("jz_device_id");
+    if (!id || id.length < 8) {
+      id =
+        typeof crypto !== "undefined" && crypto.randomUUID
+          ? crypto.randomUUID().toUpperCase()
+          : "WEB-" +
+            Math.random().toString(36).slice(2, 12) +
+            Date.now().toString(36);
+      localStorage.setItem("jz_device_id", id);
+    }
+    return id;
+  } catch {
+    return (
+      "WEB-" + Math.random().toString(36).slice(2, 12) + Date.now().toString(36)
+    );
+  }
+}
+async function jzDeviceInfo() {
+  const ua = (typeof navigator !== "undefined" && navigator.userAgent) || "";
+  let os = "Web";
+  let ver = "";
+  let model = "Browser";
+  if (/iPhone|iPad|iPod/.test(ua)) {
+    os = "iOS";
+    const m = ua.match(/OS (\d+)[_.](\d+)(?:[_.](\d+))?/);
+    ver = m ? [m[1], m[2], m[3]].filter(Boolean).join(".") : "";
+    model = /iPad/.test(ua) ? "iPad" : "iPhone";
+  } else if (/Android/.test(ua)) {
+    os = "Android";
+    const m = ua.match(/Android (\d+(?:\.\d+)*)/);
+    ver = m ? m[1] : "";
+    const mm = ua.match(/Android[^;]*;\s*([^;)]+?)(?:\s+Build|\))/);
+    model = mm && mm[1] && mm[1] !== "K" ? mm[1].trim() : "Android";
+  } else if (/Windows/.test(ua)) {
+    os = "Windows";
+    model = "Computer";
+  } else if (/Mac OS X/.test(ua)) {
+    os = "macOS";
+    model = "Computer";
+  } else if (/Linux/.test(ua)) {
+    os = "Linux";
+    model = "Computer";
+  }
+  try {
+    const uad = navigator.userAgentData;
+    if (uad && uad.getHighEntropyValues) {
+      const h = await uad.getHighEntropyValues(["model", "platformVersion"]);
+      if (h.model) model = h.model;
+      if (os === "Android" && h.platformVersion)
+        ver = String(h.platformVersion).replace(/(\.0)+$/, "") || ver;
+    }
+  } catch {
+    /* optional */
+  }
+  let mode = "Web";
+  try {
+    if (
+      navigator.standalone ||
+      (window.matchMedia &&
+        window.matchMedia("(display-mode: standalone)").matches)
+    )
+      mode = "PWA";
+  } catch {
+    /* optional */
+  }
+  return { model, os, os_version: ver, app_version: mode, user_agent: ua };
 }
 
 function DataTable({
@@ -42202,6 +42283,95 @@ const CustomerApp = (() => {
       // password change, which hand us a new session object for the same user).
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [session === undefined ? "pending" : session ? session.user.id : "out"]);
+
+    // ----- Device registration + remote sign-out (Admin → Devices → Revoke) -----
+    // Registers this phone/browser for the signed-in customer, then signs the
+    // customer out as soon as an admin revokes it (live event, with a 30 s +
+    // on-focus check as a safety net). Never blocks the app if the SQL is
+    // missing or the network drops.
+    const devMeId = me?.id || null;
+    useEffect(() => {
+      if (!supabase || !devMeId) return;
+      let done = false;
+      const devId = jzDeviceId();
+      const kick = async () => {
+        if (done) return;
+        done = true;
+        try {
+          await supabase.auth.signOut();
+        } catch {
+          /* ignore */
+        }
+        say(
+          tr(
+            "This device was signed out by the admin.",
+            "ឧបករណ៍នេះត្រូវបាន Admin ចាកចេញពីគណនី។",
+          ),
+        );
+      };
+      const register = async () => {
+        const info = await jzDeviceInfo();
+        const { data, error } = await supabase.rpc("customer_device_register", {
+          p_device_id: devId,
+          p_model: info.model,
+          p_os: info.os,
+          p_os_version: info.os_version,
+          p_app_version: info.app_version,
+          p_user_agent: info.user_agent,
+        });
+        if (!error && data?.revoked) kick();
+      };
+      register().catch(() => {});
+      const ping = async () => {
+        if (done || document.visibilityState === "hidden") return;
+        try {
+          const { data, error } = await supabase.rpc("customer_device_ping", {
+            p_device_id: devId,
+          });
+          if (error) return;
+          if (data?.revoked) kick();
+          else if (data && data.known === false) register().catch(() => {});
+        } catch {
+          /* offline — try again next tick */
+        }
+      };
+      const iv = setInterval(ping, 30000);
+      const onVis = () => ping();
+      document.addEventListener("visibilitychange", onVis);
+      let ch = null;
+      try {
+        ch = supabase
+          .channel("jz-dev-" + devId)
+          .on(
+            "postgres_changes",
+            {
+              event: "UPDATE",
+              schema: "public",
+              table: "customer_devices",
+              filter: `device_id=eq.${devId}`,
+            },
+            (p) => {
+              if (p?.new?.revoked_at) kick();
+            },
+          )
+          .subscribe();
+      } catch {
+        /* realtime optional */
+      }
+      return () => {
+        done = true;
+        clearInterval(iv);
+        document.removeEventListener("visibilitychange", onVis);
+        if (ch) {
+          try {
+            supabase.removeChannel(ch);
+          } catch {
+            /* ignore */
+          }
+        }
+      };
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [devMeId]);
 
     const login = async (phone, pw) => {
       if (!supabase)
@@ -84591,12 +84761,561 @@ function pgIsoRange(range) {
 
 const pgDateTime = (v) => (v ? `${cdDate(v)} ${cdTime(v)}` : "—");
 
+// Merchant ID / API Key form. The API key is write-only: it goes to Supabase Vault through a
+// permission-checked database function and is never returned to the browser.
+function PgCredentialsCard({ activeEnv, canEdit }) {
+  const [envSel, setEnvSel] = useState(
+    activeEnv === "production" ? "production" : "sandbox",
+  );
+  const [status, setStatus] = useState({});
+  const [merchantId, setMerchantId] = useState("");
+  const [referer, setReferer] = useState("");
+  const [apiKey, setApiKey] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testRes, setTestRes] = useState(null);
+  const [err, setErr] = useState("");
+
+  const loadStatus = React.useCallback(async () => {
+    const { data, error } = await supabase.rpc("payment_credentials_status");
+    if (error) {
+      setErr("Could not load saved credentials.");
+      return;
+    }
+    setStatus(data || {});
+  }, []);
+  useEffect(() => {
+    loadStatus();
+  }, [loadStatus]);
+  useEffect(() => {
+    const cur = status[envSel];
+    setMerchantId(cur?.merchant_id || "");
+    setReferer(
+      cur?.referer ||
+        (typeof window !== "undefined" ? window.location.origin : ""),
+    );
+    setApiKey("");
+    setTestRes(null);
+    setErr("");
+  }, [envSel, status]);
+
+  const cur = status[envSel];
+  const isActive = envSel === activeEnv;
+
+  async function save() {
+    setErr("");
+    if (!merchantId.trim()) return setErr("Merchant ID is required.");
+    if (!cur?.has_api_key && !apiKey.trim())
+      return setErr("API Key is required.");
+    if (
+      envSel === "production" &&
+      !window.confirm(
+        "Save PRODUCTION credentials? Production stays locked until it is enabled on the server.",
+      )
+    )
+      return;
+    setSaving(true);
+    try {
+      const { error } = await supabase.rpc("payment_set_credentials", {
+        p_env: envSel,
+        p_merchant_id: merchantId.trim(),
+        p_api_key: apiKey.trim() || null,
+        p_referer: referer.trim(),
+      });
+      if (error)
+        throw new Error(
+          error.message?.includes("forbidden")
+            ? "You do not have permission to save credentials."
+            : "Could not save credentials.",
+        );
+      setApiKey("");
+      emitCBToast(
+        "ok",
+        "Credentials saved",
+        `${envSel === "production" ? "Production" : "Sandbox"} Merchant ID / API Key saved securely.`,
+      );
+      await loadStatus();
+    } catch (e) {
+      setErr(String(e.message || e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function testConn() {
+    setTesting(true);
+    setTestRes(null);
+    try {
+      setTestRes(await pgCall("admin-test-connection"));
+    } catch (e) {
+      setTestRes({ reached: false, reason: pgErrText(e) });
+    } finally {
+      setTesting(false);
+    }
+  }
+
+  const inp =
+    "h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 disabled:bg-slate-50";
+  return (
+    <div className="mt-5 rounded-2xl border border-slate-200 bg-white p-5">
+      <div className="mb-1 text-base font-bold text-slate-900">
+        Merchant ID &amp; API Key
+      </div>
+      <p className="mb-4 text-xs text-slate-500">
+        Stored encrypted in Supabase Vault. The API Key can be replaced but
+        never viewed again.
+      </p>
+      <div className="mb-4 inline-flex rounded-xl bg-slate-100 p-1">
+        {["sandbox", "production"].map((e) => (
+          <button
+            key={e}
+            type="button"
+            onClick={() => setEnvSel(e)}
+            className={`rounded-lg px-4 py-1.5 text-sm font-semibold ${envSel === e ? "bg-white text-blue-700 shadow-sm" : "text-slate-500"}`}
+          >
+            {e === "production" ? "Production" : "Sandbox"}
+          </button>
+        ))}
+      </div>
+      {!isActive && (
+        <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+          The gateway is currently running in {activeEnv}. These {envSel}{" "}
+          credentials are saved but not used until that environment is enabled
+          on the server.
+        </p>
+      )}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-slate-500">
+            Merchant ID
+          </label>
+          <input
+            className={inp}
+            value={merchantId}
+            onChange={(e) => setMerchantId(e.target.value)}
+            disabled={!canEdit}
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </div>
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-slate-500">
+            Referer (your website domain)
+          </label>
+          <input
+            className={inp}
+            value={referer}
+            onChange={(e) => setReferer(e.target.value)}
+            disabled={!canEdit}
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </div>
+        <div className="sm:col-span-2">
+          <label className="mb-1 block text-xs font-semibold text-slate-500">
+            API Key
+          </label>
+          <input
+            className={inp}
+            type="password"
+            name="aba-api-key-field"
+            value={apiKey}
+            onChange={(e) => setApiKey(e.target.value)}
+            disabled={!canEdit}
+            autoComplete="new-password"
+            spellCheck={false}
+            placeholder={
+              cur?.has_api_key
+                ? "•••••••• saved — leave blank to keep, or type a new key to replace"
+                : "Paste the API Key from ABA"
+            }
+          />
+        </div>
+      </div>
+      {cur?.updated_at && (
+        <p className="mt-3 text-xs text-slate-400">
+          Last saved {pgDateTime(cur.updated_at)}
+          {cur.updated_by ? ` by ${cur.updated_by}` : ""}
+        </p>
+      )}
+      {err && (
+        <p className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">
+          {err}
+        </p>
+      )}
+      {testRes && (
+        <p
+          className={`mt-3 rounded-xl px-3 py-2 text-sm font-semibold ${testRes.reached ? "bg-blue-50 text-blue-800" : "bg-red-50 text-red-700"}`}
+        >
+          {testRes.reached
+            ? `ABA responded (${testRes.environment}, credentials from ${testRes.source}) — code ${testRes.aba_code ?? "n/a"}${testRes.aba_message ? `: ${testRes.aba_message}` : ""}. Test used a non-existent transaction ID.`
+            : `Could not reach ABA: ${testRes.reason || "unknown"}`}
+        </p>
+      )}
+      {canEdit ? (
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={save}
+            disabled={saving}
+            className="h-11 rounded-xl bg-blue-600 px-5 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-60"
+          >
+            {saving ? "Saving…" : "Save credentials"}
+          </button>
+          <button
+            type="button"
+            onClick={testConn}
+            disabled={testing}
+            className="h-11 rounded-xl border border-slate-200 bg-white px-5 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+          >
+            {testing ? "Testing…" : "Test connection"}
+          </button>
+        </div>
+      ) : (
+        <p className="mt-4 text-xs text-slate-400">
+          You can view this section but need the “save Merchant ID / API Key”
+          permission to change it.
+        </p>
+      )}
+    </div>
+  );
+}
+
+// ===========================================================================
+// DEVICES (Admin) — /devices : every phone/browser a customer has signed in on.
+// Revoke signs that device out of the customer app right away; Grant allows it
+// again. Customer ID, model, OS and OS version come from the device itself.
+// ===========================================================================
+function DevicesPage() {
+  const { user } = useAuth();
+  const canManage = hasPermission(user, "devices.manage");
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [reload, setReload] = useState(0);
+  const [field, setField] = useState("customer");
+  const [q, setQ] = useState("");
+  const [statusF, setStatusF] = useState("");
+  const [osF, setOsF] = useState("");
+  const [busyId, setBusyId] = useState(null);
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(15);
+
+  useEffect(() => {
+    let alive = true;
+    if (!supabase) {
+      setLoading(false);
+      setError("Supabase is not configured.");
+      return;
+    }
+    (async () => {
+      const { data, error: e1 } = await supabase
+        .from("customer_devices")
+        .select("*, customers(customer_code,name,phone)")
+        .order("first_seen_at", { ascending: false })
+        .limit(3000);
+      if (!alive) return;
+      if (e1) {
+        setError(e1.message || "Could not load devices.");
+        setRows([]);
+      } else {
+        setError("");
+        setRows(data || []);
+      }
+      setLoading(false);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [reload]);
+
+  // keep the list fresh while the page is open
+  useEffect(() => {
+    const iv = setInterval(() => setReload((n) => n + 1), 30000);
+    return () => clearInterval(iv);
+  }, []);
+
+  const filtered = useMemo(() => {
+    const term = q.trim().toLowerCase();
+    return rows.filter((r) => {
+      if (statusF === "active" && r.revoked_at) return false;
+      if (statusF === "revoked" && !r.revoked_at) return false;
+      if (osF && String(r.os || "").toLowerCase() !== osF) return false;
+      if (!term) return true;
+      const c = r.customers || {};
+      const hay =
+        field === "uid"
+          ? [r.ip_address]
+          : field === "model"
+            ? [r.model]
+            : [c.customer_code, c.name, c.phone];
+      return hay.some((v) =>
+        String(v || "")
+          .toLowerCase()
+          .includes(term),
+      );
+    });
+  }, [rows, q, field, statusF, osF]);
+
+  useEffect(() => {
+    setPage(0);
+  }, [q, field, statusF, osF, pageSize]);
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const view = filtered.slice(page * pageSize, page * pageSize + pageSize);
+
+  const setRevoked = async (r, revoked) => {
+    const c = r.customers || {};
+    const ok = await confirmDialog({
+      title: revoked ? "Revoke this device?" : "Grant this device?",
+      message: revoked
+        ? `${c.customer_code || "Customer"} (${r.model || "device"}) will be signed out of the app right away and cannot stay signed in on this device.`
+        : `${c.customer_code || "Customer"} (${r.model || "device"}) can sign in on this device again.`,
+      confirmText: revoked ? "Revoke" : "Grant",
+      cancelText: "Cancel",
+    });
+    if (!ok) return;
+    setBusyId(r.id);
+    const { error: e2 } = await supabase.rpc("admin_device_set_revoked", {
+      p_id: r.id,
+      p_revoked: revoked,
+    });
+    setBusyId(null);
+    if (e2) return emitCBToast("err", "Failed", e2.message);
+    emitCBToast("ok", revoked ? "Device revoked" : "Device granted", "");
+    setReload((n) => n + 1);
+  };
+  const removeDevice = async (r) => {
+    const ok = await confirmDialog({
+      title: "Remove this device record?",
+      message:
+        "The record is deleted. If the customer opens the app on it again, it is registered as a new device.",
+      confirmText: "Remove",
+      cancelText: "Cancel",
+    });
+    if (!ok) return;
+    setBusyId(r.id);
+    const { error: e2 } = await supabase.rpc("admin_device_delete", {
+      p_id: r.id,
+    });
+    setBusyId(null);
+    if (e2) return emitCBToast("err", "Failed", e2.message);
+    emitCBToast("ok", "Device removed", "");
+    setReload((n) => n + 1);
+  };
+
+  const cols = [
+    {
+      key: "first_seen_at",
+      label: "Created At",
+      render: (r) => (
+        <div>
+          <div className="font-semibold text-slate-900">
+            {pgDateTime(r.first_seen_at)}
+          </div>
+          <div className="text-xs text-slate-500">
+            {timeAgoLabel(r.first_seen_at)}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "customer",
+      label: "Customer ID",
+      render: (r) => {
+        const c = r.customers || {};
+        return (
+          <div>
+            <div className="font-bold text-slate-900">
+              {c.customer_code || "—"}
+            </div>
+            <div className="text-xs text-slate-500">{c.name || ""}</div>
+          </div>
+        );
+      },
+    },
+    { key: "model", label: "Model", render: (r) => r.model || "—" },
+    {
+      key: "ip_address",
+      label: "IP Address",
+      render: (r) =>
+        r.ip_address ? (
+          <HoverCopy value={r.ip_address} label="Copy IP">
+            <span
+              title={`Device ID: ${r.device_id}`}
+              className="font-mono text-sm text-slate-800"
+            >
+              {r.ip_address}
+            </span>
+          </HoverCopy>
+        ) : (
+          <span title={`Device ID: ${r.device_id}`} className="text-slate-400">
+            —
+          </span>
+        ),
+    },
+    { key: "os", label: "OS", render: (r) => r.os || "—" },
+    { key: "os_version", label: "Version", render: (r) => r.os_version || "—" },
+    {
+      key: "last_seen_at",
+      label: "Last Active",
+      render: (r) => (
+        <span className="text-slate-700">{timeAgoLabel(r.last_seen_at)}</span>
+      ),
+    },
+    {
+      key: "status",
+      label: "Status",
+      render: (r) =>
+        r.revoked_at ? (
+          <span className="rounded-full bg-red-50 px-2.5 py-1 text-xs font-bold text-red-700">
+            Revoked
+          </span>
+        ) : (
+          <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700">
+            Active
+          </span>
+        ),
+    },
+  ];
+
+  return (
+    <div className="w-full min-w-0">
+      <div className="mb-6 flex flex-wrap items-center gap-3">
+        <h1 className="cb-page-title text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
+          Devices
+        </h1>
+        <span className="rounded-full bg-slate-100 px-3 py-1 text-[11px] font-bold text-slate-600">
+          {filtered.length} device(s)
+        </span>
+      </div>
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <CbSelect
+            compact
+            className="w-[170px] shrink-0"
+            value={field}
+            onChange={(v) => setField(v || "customer")}
+            options={[
+              { value: "customer", label: "Customer" },
+              { value: "uid", label: "IP Address" },
+              { value: "model", label: "Model" },
+            ]}
+          />
+          <div className="h-10 w-64 overflow-hidden rounded-lg border border-slate-300 bg-white shadow-sm">
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search…"
+              className="cb-lookup-input h-10 w-full min-w-0 bg-transparent px-3 text-sm font-medium text-slate-900 outline-none"
+            />
+          </div>
+          <PgSelect
+            icon="Smartphone"
+            placeholder="OS"
+            clearLabel="All OS"
+            width="w-[150px]"
+            value={osF}
+            onChange={(v) => setOsF(v || "")}
+            options={[
+              { value: "ios", label: "iOS" },
+              { value: "android", label: "Android" },
+              { value: "web", label: "Web" },
+            ]}
+          />
+          <PgSelect
+            icon="CircleDot"
+            placeholder="Status"
+            clearLabel="All status"
+            width="w-[160px]"
+            value={statusF}
+            onChange={(v) => setStatusF(v || "")}
+            options={[
+              { value: "active", label: "Active" },
+              { value: "revoked", label: "Revoked" },
+            ]}
+          />
+          <button
+            type="button"
+            onClick={() => setReload((n) => n + 1)}
+            className="ml-auto h-10 rounded-lg border border-slate-300 px-4 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+          >
+            Refresh
+          </button>
+        </div>
+        <DataTable
+          caption="Customer devices"
+          columns={cols}
+          rows={view}
+          rowKey={(r) => r.id}
+          rowClassName={(r) => (r.revoked_at ? "bg-red-50/40" : "")}
+          loading={loading}
+          minWidth={1100}
+          error={error ? { title: error } : null}
+          onRetry={() => setReload((n) => n + 1)}
+          emptyTitle="No devices yet."
+          emptyHint="A device appears here after a customer signs in on the updated app."
+          rowActions={
+            canManage
+              ? (r) => (
+                  <div className="flex items-center justify-end gap-2">
+                    {r.revoked_at ? (
+                      <button
+                        type="button"
+                        disabled={busyId === r.id}
+                        onClick={() => setRevoked(r, false)}
+                        className="h-9 rounded-lg bg-emerald-50 px-4 text-sm font-bold text-emerald-700 hover:bg-emerald-100 disabled:opacity-40"
+                      >
+                        Grant
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={busyId === r.id}
+                        onClick={() => setRevoked(r, true)}
+                        className="h-9 rounded-lg border border-slate-300 bg-white px-4 text-sm font-bold text-slate-900 hover:bg-red-50 hover:text-red-700 disabled:opacity-40"
+                      >
+                        ✕ Revoke
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      title="Remove record"
+                      aria-label="Remove record"
+                      disabled={busyId === r.id}
+                      onClick={() => removeDevice(r)}
+                      className="flex h-9 w-9 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50 disabled:opacity-40"
+                    >
+                      <Icons.Trash2 size={16} />
+                    </button>
+                  </div>
+                )
+              : undefined
+          }
+        />
+        <PaginationBar
+          page={page}
+          pageCount={pageCount}
+          total={filtered.length}
+          shown={view.length}
+          onPage={setPage}
+          pageSize={pageSize}
+          onPageSize={(n) => {
+            setPageSize(n);
+            setPage(0);
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
 function PaymentGatewayPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { user } = useAuth();
   const canTx = hasPermission(user, "payment_gateway.transactions");
   const canRecon = hasPermission(user, "payment_gateway.reconcile");
+  const canCred = hasPermission(user, "payment_gateway.credentials");
   const initialTab = new URLSearchParams(location.search).get("tab");
   const [tab, setTab] = useState(
     initialTab === "transactions" && canTx
@@ -85659,11 +86378,15 @@ function PaymentGatewayPage() {
                   </button>
                 </div>
               </div>
+              <PgCredentialsCard
+                activeEnv={cfg.environment}
+                canEdit={canCred}
+              />
               <p className="mt-4 text-xs text-slate-400">
-                API keys are stored only as server secrets and are never shown
-                here. Switching to Production is not possible from this screen:
-                it needs business approval, ABA approval, separate credentials
-                and a security review.
+                API keys are stored encrypted (Supabase Vault) and are never
+                shown here. Switching to Production is not possible from this
+                screen: it needs business approval, ABA approval, separate
+                credentials and a security review.
               </p>
             </>
           ) : null}
@@ -100983,6 +101706,7 @@ function AdminApp() {
               <Route path="/wallet-top-up" element={<WalletTopUpPage />} />
               <Route path="/payments" element={<PaymentsPage />} />
               <Route path="/payment-gateway" element={<PaymentGatewayPage />} />
+              <Route path="/devices" element={<DevicesPage />} />
               <Route
                 path="/payment-gateway/:id"
                 element={<PaymentGatewayDetailPage />}
