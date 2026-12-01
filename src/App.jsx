@@ -26627,7 +26627,7 @@ async function hydrateProfile(authUser) {
   if (staffRow) {
     // Disabled staff can never sign in (or keep a restored session).
     if (isStaffDisabled(staffRow.status)) {
-      await supabase.auth.signOut();
+      await supabase.auth.signOut({ scope: "local" });
       return { __disabled: true };
     }
     if (!staffRow.auth_user_id) {
@@ -26823,7 +26823,7 @@ export function AuthProvider({ children }) {
     const kick = async () => {
       if (kicked) return;
       kicked = true;
-      await supabase.auth.signOut();
+      await supabase.auth.signOut({ scope: "local" });
       setUser(null);
       emitCBToast("err", "Account disabled", DISABLED_MSG);
     };
@@ -26942,7 +26942,7 @@ export function AuthProvider({ children }) {
   }
 
   async function logout() {
-    if (supabase) await supabase.auth.signOut();
+    if (supabase) await supabase.auth.signOut({ scope: "local" });
     localStorage.removeItem(MOCK_KEY);
     clearStaffCache();
     setUser(null);
@@ -42263,7 +42263,7 @@ const CustomerApp = (() => {
         const m = await loadMe(session.user.id);
         if (m && m.status === "archived") {
           // Archived account: RLS already hides all data; also end the session.
-          await supabase.auth.signOut();
+          await supabase.auth.signOut({ scope: "local" });
           setMe(null);
           setLoading(false);
           return;
@@ -42298,7 +42298,7 @@ const CustomerApp = (() => {
         if (done) return;
         done = true;
         try {
-          await supabase.auth.signOut();
+          await supabase.auth.signOut({ scope: "local" });
         } catch {
           /* ignore */
         }
@@ -42419,7 +42419,7 @@ const CustomerApp = (() => {
         .eq("auth_user_id", signed?.user?.id)
         .maybeSingle();
       if (acct?.status === "archived") {
-        await supabase.auth.signOut();
+        await supabase.auth.signOut({ scope: "local" });
         return tr(
           "This account is inactive. Please contact our team to recover it.",
           "គណនីនេះត្រូវបានផ្អាក។ សូមទាក់ទងក្រុមការងារដើម្បីស្តារឡើងវិញ។",
@@ -42475,7 +42475,7 @@ const CustomerApp = (() => {
         status: "active",
       });
       if (insErr) {
-        await supabase.auth.signOut();
+        await supabase.auth.signOut({ scope: "local" });
         return /duplicate|unique|23505/i.test(
           `${insErr.code || ""} ${insErr.message || ""}`,
         )
@@ -42490,7 +42490,7 @@ const CustomerApp = (() => {
       await Promise.all([loadShips(), loadAddrs()]);
       return null;
     };
-    const logout = () => supabase && supabase.auth.signOut();
+    const logout = () => supabase && supabase.auth.signOut({ scope: "local" });
     // Verify the CURRENT password on a throw-away client (no stored session),
     // so the live session / listeners are not disturbed, then set the new one.
     const changePassword = async (current, next) => {
@@ -46823,7 +46823,7 @@ const CustomerApp = (() => {
     "data:image/png;base64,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";
 
   function WalletOnlineTopUpPage() {
-    const { wallet, walletReady, refreshMoney, tr } = useApp();
+    const { wallet, walletReady, refreshMoney, tr, dark } = useApp();
     const nav = useNavigate();
     const LS_KEY = "jz_online_topup_pending";
     const SUGGEST = [5, 10, 20, 50, 100];
@@ -47224,15 +47224,30 @@ const CustomerApp = (() => {
             >
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-sm rounded-2xl bg-white p-5 text-center text-slate-900 shadow-xl"
+                className="w-full max-w-sm rounded-2xl p-5 text-center shadow-xl"
+                style={{
+                  background: dark ? "#151c2c" : "#fff",
+                  color: dark ? "#e8eef8" : "#0f172a",
+                  boxShadow: dark
+                    ? "inset 0 0 0 1px rgba(148,163,184,.16)"
+                    : undefined,
+                }}
               >
-                <div className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-amber-50 text-amber-500">
+                <div
+                  className="mx-auto grid h-16 w-16 place-items-center rounded-full text-amber-500"
+                  style={{
+                    background: dark ? "rgba(245,158,11,.16)" : "#fffbeb",
+                  }}
+                >
                   <WarnIcon size={30} />
                 </div>
                 <h3 className="mt-3 text-[15px] font-bold">
                   {tr("Payment", "ការបង់ប្រាក់")}
                 </h3>
-                <p className="mt-1 text-sm text-slate-600">
+                <p
+                  className="mt-1 text-sm"
+                  style={{ color: dark ? "#cbd5e1" : "#475569" }}
+                >
                   {tr(
                     "Are you sure you want to cancel this payment?",
                     "តើអ្នកប្រាកដថាចង់បោះបង់ការបង់ប្រាក់នេះមែនទេ?",
@@ -47249,7 +47264,12 @@ const CustomerApp = (() => {
                     type="button"
                     disabled={cancelBusy}
                     onClick={() => setCancelAsk(false)}
-                    className="rounded-xl border border-slate-200 bg-white py-3 text-sm font-semibold text-slate-700"
+                    className="rounded-xl border py-3 text-sm font-semibold"
+                    style={{
+                      background: dark ? "#1e2638" : "#fff",
+                      borderColor: dark ? "#2a3347" : "#e2e8f0",
+                      color: dark ? "#e8eef8" : "#334155",
+                    }}
                   >
                     {tr("Keep paying", "បន្តបង់")}
                   </button>
@@ -50521,7 +50541,7 @@ const CustomerApp = (() => {
 
   // Confirm dialog shown before signing out (Log out → "Sign Out" → OK).
   function SignOutConfirm({ open, onCancel, onConfirm }) {
-    const { tr } = useApp();
+    const { tr, dark } = useApp();
     const [row, setRow] = useState(open);
     const closing = !open && row;
     useEffect(() => {
@@ -50567,8 +50587,11 @@ const CustomerApp = (() => {
           aria-describedby="jzso-msg"
           className="w-full max-w-sm rounded-[28px] p-5 shadow-2xl"
           style={{
-            background: "var(--jz-c-card, #fff)",
-            color: "var(--jz-c-text, #14284b)",
+            background: dark ? "#151c2c" : "#fff",
+            color: dark ? "#e8eef8" : "#14284b",
+            boxShadow: dark
+              ? "inset 0 0 0 1px rgba(148,163,184,.16)"
+              : undefined,
             willChange: "transform, opacity",
             animation: closing
               ? "jzso-pop-out 170ms ease-in forwards"
@@ -50582,7 +50605,7 @@ const CustomerApp = (() => {
           <p
             id="jzso-msg"
             className="mt-1.5 text-[15px]"
-            style={{ color: "var(--jz-c-muted, #64748b)" }}
+            style={{ color: dark ? "#a1b1ca" : "#64748b" }}
           >
             {tr(
               "Are you sure you want to sign out?",
@@ -50595,8 +50618,8 @@ const CustomerApp = (() => {
               onClick={onCancel}
               className={btn}
               style={{
-                background: "var(--jz-c-border, #e2e8f0)",
-                color: "var(--jz-c-text, #14284b)",
+                background: dark ? "#2a3347" : "#e2e8f0",
+                color: dark ? "#e8eef8" : "#14284b",
               }}
             >
               {tr("No", "ទេ")}
