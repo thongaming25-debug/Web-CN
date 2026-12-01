@@ -34896,7 +34896,7 @@ function PackageDetail() {
                   <ChevronDown size={14} className="text-ink-600/50" />
                 </button>
                 {actionMenuOpen && (
-                  <div className="absolute right-0 mt-2 w-64 overflow-hidden bg-white border border-slate-200 rounded-xl shadow-xl py-1 z-50">
+                  <div className="absolute right-0 mt-2 w-max min-w-[16rem] max-w-[90vw] overflow-hidden bg-white border border-slate-200 rounded-xl shadow-xl py-1 z-50">
                     {canAdvanceStatus && (
                       <button
                         type="button"
@@ -34954,21 +34954,6 @@ function PackageDetail() {
                         Customer ID Transfer
                       </button>
                     )}
-                    {canChangeInternalWarehouse &&
-                      data.customer_id &&
-                      !isCompletedStage && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActionMenuOpen(false);
-                            setShowInternalWarehouse(true);
-                          }}
-                          className="w-full flex items-center gap-3 whitespace-nowrap px-4 py-3 text-sm font-semibold text-slate-900 hover:bg-slate-50 text-left"
-                        >
-                          <Icons.MapPin size={18} />
-                          Change Internal Warehouse
-                        </button>
-                      )}
                     {canChangeTk && (
                       <button
                         type="button"
@@ -85268,6 +85253,299 @@ function PgCredentialsCard({ activeEnv, canEdit }) {
 // Revoke signs that device out of the customer app right away; Grant allows it
 // again. Customer ID, model, OS and OS version come from the device itself.
 // ===========================================================================
+const AUDIT_KEY_LABELS = {
+  customer_id: "Customer",
+  customer_code: "Customer ID",
+  shipping_method: "Shipping Method",
+  status: "Status",
+  tk: "Tracking Number",
+  amount: "Amount",
+  type: "Type",
+  role: "Role",
+  name: "Name",
+  phone: "Phone",
+};
+const auditKeyLabel = (k) =>
+  AUDIT_KEY_LABELS[k] ||
+  String(k)
+    .replace(/_/g, " ")
+    .replace(/^./, (c) => c.toUpperCase());
+
+// ---- Audit Logs: Who / What / When, written by DB triggers (audit_row_change) ----
+function AuditLogsPage() {
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [reload, setReload] = useState(0);
+  const [rSpin, rClick] = useSoftReload(setReload, "audit", 0);
+  const [q, setQ] = useState("");
+  const [moduleF, setModuleF] = useState("");
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(15);
+
+  useEffect(() => {
+    let alive = true;
+    if (!supabase) {
+      setLoading(false);
+      setError("Supabase is not configured.");
+      return undefined;
+    }
+    (async () => {
+      const { data, error: e1 } = await supabase
+        .from("audit_logs")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(3000);
+      if (!alive) return;
+      if (e1) {
+        setError(e1.message || "Could not load audit logs.");
+        setRows([]);
+      } else {
+        setError("");
+        setRows(data || []);
+      }
+      setLoading(false);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [reload]);
+
+  // new entries appear on their own while the page is open
+  useEffect(() => {
+    const iv = setInterval(() => setReload((n) => n + 1), 30000);
+    return () => clearInterval(iv);
+  }, []);
+
+  const modules = useMemo(
+    () => [...new Set(rows.map((r) => r.module).filter(Boolean))].sort(),
+    [rows],
+  );
+  const filtered = useMemo(() => {
+    const term = q.trim().toLowerCase();
+    return rows.filter((r) => {
+      if (moduleF && r.module !== moduleF) return false;
+      if (!term) return true;
+      return [
+        r.action,
+        r.summary,
+        r.module,
+        r.target_id,
+        r.actor_name,
+        r.actor_email,
+        JSON.stringify(r.metadata || {}),
+      ].some((v) =>
+        String(v || "")
+          .toLowerCase()
+          .includes(term),
+      );
+    });
+  }, [rows, q, moduleF]);
+  useEffect(() => {
+    setPage(0);
+  }, [q, moduleF, pageSize]);
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const view = filtered.slice(page * pageSize, page * pageSize + pageSize);
+
+  const detail = (r) => {
+    const m = r.metadata || {};
+    if (m.changes) {
+      return Object.entries(m.changes)
+        .slice(0, 4)
+        .map(([k, v]) =>
+          v && typeof v === "object" ? (
+            <div key={k} className="break-words text-xs text-slate-600">
+              <b className="text-slate-800">{auditKeyLabel(k)}</b>:{" "}
+              {String(v.from ?? "—")} →{" "}
+              <b className="text-slate-900">{String(v.to ?? "—")}</b>
+            </div>
+          ) : (
+            <div key={k} className="break-words text-xs text-slate-600">
+              <b className="text-slate-800">{auditKeyLabel(k)}</b> changed
+            </div>
+          ),
+        );
+    }
+    const d = m.data || {};
+    const parts = Object.entries(d).slice(0, 6);
+    return parts.length ? (
+      <div className="space-y-0.5">
+        {parts.map(([k, v]) => (
+          <div key={k} className="break-words text-xs text-slate-600">
+            <b className="text-slate-800">{auditKeyLabel(k)}</b>: {String(v)}
+          </div>
+        ))}
+      </div>
+    ) : (
+      <span className="text-slate-400">—</span>
+    );
+  };
+
+  const cols = [
+    {
+      key: "created_at",
+      label: "Time",
+      render: (r) => (
+        <div>
+          <div className="font-semibold text-slate-900">
+            {new Date(r.created_at).toLocaleDateString("en-GB", {
+              timeZone: "Asia/Phnom_Penh",
+              weekday: "short",
+              day: "2-digit",
+              month: "short",
+              year: "numeric",
+            })}
+          </div>
+          <div className="text-sm text-slate-700">
+            {new Date(r.created_at).toLocaleTimeString("en-US", {
+              timeZone: "Asia/Phnom_Penh",
+              hour: "2-digit",
+              minute: "2-digit",
+              second: "2-digit",
+            })}{" "}
+            <span className="text-xs text-slate-400">(GMT+7)</span>
+          </div>
+          <div className="text-xs text-slate-500">
+            {timeAgoLabel(r.created_at)}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "action",
+      label: "Action",
+      render: (r) => {
+        const a = String(r.action || "");
+        const tone = /^(Create|Grant)/.test(a)
+          ? "bg-emerald-50 text-emerald-700"
+          : /^(Delete|Revoke)/.test(a)
+            ? "bg-red-50 text-red-700"
+            : "bg-blue-50 text-blue-700";
+        return (
+          <div className="min-w-0">
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${tone}`}
+            >
+              {r.module}
+            </span>
+            <div className="mt-1 font-semibold text-slate-900">
+              {r.summary || r.action}
+            </div>
+          </div>
+        );
+      },
+    },
+    {
+      key: "target_id",
+      label: "Reference",
+      render: (r) =>
+        r.target_id ? (
+          <HoverCopy value={r.target_id} label="Copy">
+            <span className="font-mono text-sm text-slate-800">
+              {r.target_id}
+            </span>
+          </HoverCopy>
+        ) : (
+          "—"
+        ),
+    },
+    {
+      key: "actor_name",
+      label: "By",
+      render: (r) => (
+        <div>
+          <div className="font-semibold text-slate-900">
+            {r.actor_name || "—"}
+          </div>
+          {r.actor_email && (
+            <div className="text-xs text-slate-500">{r.actor_email}</div>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: "detail",
+      label: "Details",
+      render: (r) => <div className="min-w-0">{detail(r)}</div>,
+    },
+  ];
+
+  return (
+    <div className="w-full min-w-0">
+      <div className="mb-6 flex flex-wrap items-center gap-3">
+        <h1 className="cb-page-title text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
+          Audit Logs
+        </h1>
+        <span className="rounded-full bg-slate-100 px-3 py-1 text-[11px] font-bold text-slate-600">
+          {filtered.length} log(s)
+        </span>
+      </div>
+      <p className="-mt-3 mb-5 text-sm text-slate-500">
+        Important activity logs — Who, What, When
+      </p>
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <div className="h-10 w-72 overflow-hidden rounded-lg border border-slate-300 bg-white shadow-sm">
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search tracking, action, user, email…"
+              className="cb-lookup-input h-10 w-full min-w-0 bg-transparent px-3 text-sm font-medium text-slate-900 outline-none"
+            />
+          </div>
+          <PgSelect
+            icon="Layers"
+            placeholder="Module"
+            clearLabel="All modules"
+            width="w-[200px]"
+            value={moduleF}
+            onChange={(v) => setModuleF(v || "")}
+            options={modules.map((m) => ({ value: m, label: m }))}
+          />
+          <button
+            type="button"
+            title="Refresh"
+            aria-label="Refresh"
+            disabled={rSpin}
+            onClick={rClick}
+            className="cbx-chip ml-auto justify-center"
+            style={{ width: 44, padding: 0 }}
+          >
+            <Icons.RefreshCw
+              size={16}
+              className={rSpin || loading ? "animate-spin" : ""}
+            />
+          </button>
+        </div>
+        <DataTable
+          caption="Audit logs"
+          columns={cols}
+          rows={view}
+          rowKey={(r) => r.id}
+          loading={rSpin || loading}
+          minWidth={1000}
+          error={error ? { title: error } : null}
+          onRetry={() => setReload((n) => n + 1)}
+          emptyTitle="No audit logs yet."
+          emptyHint="Changes to packages, orders, customers, users, wallets and devices are recorded here automatically."
+        />
+        <PaginationBar
+          page={page}
+          pageCount={pageCount}
+          total={filtered.length}
+          shown={view.length}
+          onPage={setPage}
+          pageSize={pageSize}
+          onPageSize={(n) => {
+            setPageSize(n);
+            setPage(0);
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
 function DevicesPage() {
   const { user } = useAuth();
   const canManage = hasPermission(user, "devices.manage");
@@ -102015,6 +102293,7 @@ function AdminApp() {
               <Route path="/payments" element={<PaymentsPage />} />
               <Route path="/payment-gateway" element={<PaymentGatewayPage />} />
               <Route path="/devices" element={<DevicesPage />} />
+              <Route path="/audit-logs" element={<AuditLogsPage />} />
               <Route
                 path="/payment-gateway/:id"
                 element={<PaymentGatewayDetailPage />}
