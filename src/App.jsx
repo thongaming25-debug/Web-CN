@@ -46896,6 +46896,7 @@ const CustomerApp = (() => {
     const [hideBal, setHideBal] = useState(false);
     useEffect(() => {
       refreshMoney();
+      if (feat("wallet_withdraw")) void wdLoadPending();
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
     // Running balance is rebuilt from the CURRENT balance, walking back through
@@ -47277,6 +47278,23 @@ const CustomerApp = (() => {
     "Other",
   ];
   const wdCache = { rows: null, at: 0 };
+  // Pending-withdrawal info is cached so the Withdraw page opens in its final
+  // layout (no late banner jump). WalletPage warms it before the page opens.
+  const wdPendingCache = { amount: 0, has: false, ready: false };
+  async function wdLoadPending() {
+    const { data, error } = await supabase
+      .from("withdrawal_requests")
+      .select("amount")
+      .eq("status", "Pending");
+    if (error) return wdPendingCache;
+    wdPendingCache.amount = (data || []).reduce(
+      (n, r) => n + Number(r.amount || 0),
+      0,
+    );
+    wdPendingCache.has = (data || []).length > 0;
+    wdPendingCache.ready = true;
+    return wdPendingCache;
+  }
   // Shrink a picked image to <=1280px JPEG so uploads stay small.
   const wdCompress = (file) =>
     new Promise((resolve, reject) => {
@@ -47320,16 +47338,16 @@ const CustomerApp = (() => {
     const [qr, setQr] = useState(null); // { blob, url }
     const [busy, setBusy] = useState(false);
     const [err, setErr] = useState("");
-    const [pending, setPending] = useState(0);
+    const [pending, setPending] = useState(wdPendingCache.amount);
+    const [hasPending, setHasPending] = useState(wdPendingCache.has);
+    const [pendingReady, setPendingReady] = useState(wdPendingCache.ready);
     useEffect(() => {
       refreshMoney();
-      (async () => {
-        const { data } = await supabase
-          .from("withdrawal_requests")
-          .select("amount")
-          .eq("status", "Pending");
-        setPending((data || []).reduce((n, r) => n + Number(r.amount || 0), 0));
-      })();
+      wdLoadPending().then((c) => {
+        setPending(c.amount);
+        setHasPending(c.has);
+        setPendingReady(c.ready);
+      });
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
     useEffect(() => () => qr?.url && URL.revokeObjectURL(qr.url), [qr]);
@@ -47349,8 +47367,29 @@ const CustomerApp = (() => {
         say(tr("Cannot read this image.", "មិនអាចអានរូបភាពនេះបានទេ។"));
       }
     };
+    // Amount box: digits + up to 2 decimals, and never above the balance.
+    const onAmount = (raw) => {
+      let v = raw.replace(/[^0-9.]/g, "");
+      const dot = v.indexOf(".");
+      if (dot >= 0)
+        v =
+          v.slice(0, dot + 1) +
+          v
+            .slice(dot + 1)
+            .replace(/\./g, "")
+            .slice(0, 2);
+      if (v !== "" && v !== "." && Number(v) > available) return;
+      setAmount(v);
+    };
     const submit = async () => {
       setErr("");
+      if (hasPending)
+        return setErr(
+          tr(
+            "You already have a pending request. Please wait until it is approved or rejected.",
+            "អ្នកមានសំណើកំពុងរង់ចាំរួចហើយ។ សូមរង់ចាំរហូតដល់វាត្រូវបានអនុម័ត ឬបដិសេធ។",
+          ),
+        );
       if (!bank)
         return setErr(tr("Please choose a bank.", "សូមជ្រើសរើសធនាគារ។"));
       if (!accName.trim())
@@ -47397,6 +47436,8 @@ const CustomerApp = (() => {
           throw error;
         }
         wdCache.rows = null;
+        wdPendingCache.has = true;
+        wdPendingCache.amount += amt;
         say(tr("Withdrawal request submitted.", "បានបញ្ជូនសំណើដកប្រាក់ហើយ។"));
         nav(P("/wallet/withdrawals"), { replace: true });
       } catch (e) {
@@ -47407,12 +47448,17 @@ const CustomerApp = (() => {
                 "Please enter your PIN first.",
                 "សូមបញ្ចូល PIN របស់អ្នកជាមុនសិន។",
               )
-            : /INSUFFICIENT_BALANCE/.test(m)
+            : /PENDING_EXISTS/.test(m)
               ? tr(
-                  "Your balance is not enough.",
-                  "សមតុល្យរបស់អ្នកមិនគ្រប់គ្រាន់ទេ។",
+                  "You already have a pending request. Please wait until it is approved or rejected.",
+                  "អ្នកមានសំណើកំពុងរង់ចាំរួចហើយ។ សូមរង់ចាំរហូតដល់វាត្រូវបានអនុម័ត ឬបដិសេធ។",
                 )
-              : m,
+              : /INSUFFICIENT_BALANCE/.test(m)
+                ? tr(
+                    "Your balance is not enough.",
+                    "សមតុល្យរបស់អ្នកមិនគ្រប់គ្រាន់ទេ។",
+                  )
+                : m,
         );
       } finally {
         setBusy(false);
@@ -47437,7 +47483,7 @@ const CustomerApp = (() => {
             <p className="text-[12px] text-slate-500">
               {tr("Available to withdraw", "ប្រាក់អាចដកបាន")}
             </p>
-            {walletReady ? (
+            {walletReady && pendingReady ? (
               <p className="text-2xl font-extrabold text-blue-600">
                 {moneyS(available)}
               </p>
@@ -47453,6 +47499,23 @@ const CustomerApp = (() => {
               </p>
             )}
           </Card>
+          {!pendingReady && (
+            <Skeleton className="block h-14 w-full rounded-2xl" />
+          )}
+          {pendingReady && hasPending && (
+            <Link
+              to={P("/wallet/withdrawals")}
+              className="flex items-start gap-3 rounded-2xl bg-amber-50 px-4 py-3 text-amber-800"
+            >
+              <Icons.Clock size={18} className="mt-0.5 shrink-0" />
+              <span className="text-[13px] font-semibold leading-snug">
+                {tr(
+                  "You have a pending withdrawal request. You can submit a new one after it is approved or rejected. Tap to view.",
+                  "អ្នកមានសំណើដកប្រាក់កំពុងរង់ចាំ។ អ្នកអាចស្នើថ្មីបានបន្ទាប់ពីវាត្រូវបានអនុម័ត ឬបដិសេធ។ ចុចដើម្បីមើល។",
+                )}
+              </span>
+            </Link>
+          )}
           <Card className="p-4 space-y-3.5">
             <label className="block">
               <span className="text-[13px] font-semibold text-slate-700 mb-1.5 block">
@@ -47487,9 +47550,13 @@ const CustomerApp = (() => {
             <Field
               label={tr("Amount (USD)", "ចំនួនទឹកប្រាក់ (USD)")}
               v={amount}
-              set={(x) => setAmount(x.replace(/[^0-9.]/g, ""))}
+              set={onAmount}
               ph="0.00"
               inputMode="decimal"
+              hint={tr(
+                `Maximum ${moneyS(available)}`,
+                `អតិបរមា ${moneyS(available)}`,
+              )}
             />
             <div>
               <span className="text-[13px] font-semibold text-slate-700 mb-1.5 block">
@@ -47537,7 +47604,11 @@ const CustomerApp = (() => {
                 {err}
               </p>
             )}
-            <Btn loading={busy} onClick={submit}>
+            <Btn
+              loading={busy}
+              disabled={hasPending || !pendingReady}
+              onClick={submit}
+            >
               {tr("Submit request", "បញ្ជូនសំណើ")}
             </Btn>
             <p className="text-[12px] text-slate-400 text-center">
@@ -92029,49 +92100,69 @@ function WithdrawalDetailPage() {
           onClose={() => setInvoice(null)}
         />
       )}
-      {rejecting &&
-        createPortal(
-          <div
-            className="fixed inset-0 z-[150] flex items-center justify-center bg-slate-900/45 p-4"
-            onClick={() => setRejecting(false)}
+      {rejecting && (
+        <CrModalShell
+          title={`Reject ${row?.ref_no || "Withdrawal"}`}
+          danger
+          maxW="max-w-[520px]"
+          onClose={() => !busy && setRejecting(false)}
+          busy={busy}
+          error={err}
+          footer={
+            <>
+              <button
+                type="submit"
+                form="reject-withdrawal-form"
+                disabled={busy || !reason.trim()}
+                className="inline-flex h-11 items-center gap-1.5 rounded-lg bg-red-600 px-7 text-sm font-bold text-white transition hover:bg-red-700 disabled:opacity-40"
+              >
+                {busy && <Icons.Loader2 size={15} className="animate-spin" />}
+                {busy ? "Rejecting..." : "Reject"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setRejecting(false)}
+                disabled={busy}
+                className={CR_BTN_GHOST}
+              >
+                <Icons.X size={14} />
+                Cancel
+              </button>
+            </>
+          }
+        >
+          <form
+            id="reject-withdrawal-form"
+            className="space-y-5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (reason.trim() && !busy) reject();
+            }}
           >
-            <div
-              className="w-full max-w-md space-y-3 rounded-2xl bg-white p-6 shadow-2xl"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <h2 className="text-lg font-extrabold text-slate-900">
-                Reject {row?.ref_no}
-              </h2>
+            <p className="text-[15px] leading-relaxed text-slate-700">
+              Are you sure you want to reject withdrawal{" "}
+              <b className="text-slate-900">{row?.ref_no}</b> of{" "}
+              <b className="text-slate-900">{money(row?.amount || 0)}</b>? The
+              customer will see the reason.
+            </p>
+            <div>
+              <label className={CR_LABEL} htmlFor="reject-wd-reason">
+                Reason <span className="text-red-500">*</span>
+              </label>
               <textarea
+                id="reject-wd-reason"
+                autoFocus
+                rows={4}
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
-                placeholder="Reject reason (shown to the customer)"
-                rows={4}
-                autoFocus
-                className="w-full rounded-xl border border-slate-300 p-3 text-sm outline-none focus:border-red-400"
+                placeholder="e.g. Account name does not match"
+                style={WTU_NO_RING}
+                className="w-full resize-none rounded-lg border border-slate-300 bg-white px-3.5 py-3 text-[15px] font-medium text-slate-900 shadow-sm transition placeholder:font-normal placeholder:text-slate-500 focus:border-slate-500"
               />
-              {err && <p className="text-sm font-medium text-red-600">{err}</p>}
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setRejecting(false)}
-                  className="h-10 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-600"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={reject}
-                  className="h-10 rounded-xl bg-red-600 px-5 text-sm font-bold text-white disabled:opacity-60"
-                >
-                  Confirm Reject
-                </button>
-              </div>
             </div>
-          </div>,
-          document.body,
-        )}
+          </form>
+        </CrModalShell>
+      )}
     </div>
   );
 }
