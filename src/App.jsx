@@ -56052,6 +56052,94 @@ const CustomerApp = (() => {
   }
 
   // ---------------- Order detail (Stage 2: pay with wallet) ----------------
+  // Customer "reason" dialog: icon, question, a required Reason box and
+  // Cancel / Submit. Follows the customer's theme (light / dark) and language.
+  function CustomerReasonDialog({
+    title,
+    placeholder,
+    emptyMsg,
+    cancelText,
+    submitText,
+    busy,
+    onClose,
+    onSubmit,
+  }) {
+    const { lang, dark } = useApp();
+    const [reason, setReason] = useState("");
+    const [bad, setBad] = useState(false);
+    const go = () => {
+      const r = reason.trim();
+      if (!r) return setBad(true);
+      onSubmit(r);
+    };
+    return createPortal(
+      <div
+        lang={lang}
+        className={`jz-customer ${lang === "km" ? "cb-km" : lang === "zh" ? "cb-zh cb-en" : "cb-en"}${dark ? " cb-cust-dark" : ""}`}
+        style={{ ...FONTS[lang], minHeight: 0, background: "transparent" }}
+      >
+        <div
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/55 p-5 text-slate-900 backdrop-blur-[3px]"
+          onClick={() => !busy && onClose()}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+            className="cb-fade-in w-full max-w-sm rounded-3xl bg-white px-6 pb-6 pt-7 shadow-[0_30px_70px_-20px_rgba(0,0,0,.5)]"
+          >
+            <div className="relative mx-auto mb-4 h-[72px] w-[72px]">
+              <span className="absolute right-0 top-0 h-[54px] w-[54px] rotate-[14deg] rounded-2xl bg-red-400" />
+              <span className="absolute bottom-0 left-0 grid h-[54px] w-[54px] place-items-center rounded-2xl bg-red-600 text-white shadow-lg">
+                <Icons.X size={26} strokeWidth={3} />
+              </span>
+            </div>
+            <h3 className="text-center text-[17px] font-bold leading-snug text-slate-900">
+              {title}
+            </h3>
+            <input
+              autoFocus
+              value={reason}
+              onChange={(e) => {
+                setReason(e.target.value);
+                setBad(false);
+              }}
+              onKeyDown={(e) => e.key === "Enter" && go()}
+              placeholder={placeholder}
+              maxLength={200}
+              className={`mt-5 h-12 w-full rounded-xl border bg-slate-50 px-4 text-[16px] text-slate-900 outline-none placeholder:text-slate-400 focus:bg-white focus:ring-4 ${bad ? "border-red-400 focus:ring-red-500/10" : "border-slate-200 focus:border-blue-500 focus:ring-blue-500/10"}`}
+            />
+            {bad && (
+              <p className="mt-1.5 text-[12px] font-medium text-red-500">
+                {emptyMsg}
+              </p>
+            )}
+            <div className="mt-5 grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onClose}
+                className="h-12 rounded-xl border border-slate-200 bg-white text-[15px] font-semibold text-slate-700 transition active:scale-[.98] active:bg-slate-50 disabled:opacity-60"
+              >
+                {cancelText}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={go}
+                className="flex h-12 items-center justify-center gap-2 rounded-xl bg-red-600 text-[15px] font-bold text-white shadow-[0_8px_20px_-8px_rgba(220,38,38,.7)] transition active:scale-[.98] disabled:opacity-60"
+              >
+                {busy && <AuthSpinner size={16} />}
+                {submitText}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>,
+      document.body,
+    );
+  }
+
   function ShopCOrderDetailPage() {
     useShopCss();
     const { id } = useParams();
@@ -56063,6 +56151,7 @@ const CustomerApp = (() => {
     const [busy, setBusy] = useState(false);
     const [msg, setMsg] = useState("");
     const [paidFlash, setPaidFlash] = useState(false);
+    const [cancelOpen, setCancelOpen] = useState(false);
     const load = async () => {
       const { data, error } = await supabase.rpc("shop_my_order", {
         p_order_id: id,
@@ -56127,24 +56216,19 @@ const CustomerApp = (() => {
       void refreshMoney();
       void load();
     }
-    async function cancel() {
+    function cancel() {
       if (busy) return;
-      const ok = await confirmDialog({
-        title: tr("Cancel this order?", "បោះបង់ការបញ្ជាទិញនេះ?"),
-        message: tr(
-          "You have not paid yet, nothing will be charged.",
-          "អ្នកមិនទាន់បានបង់ប្រាក់ទេ គ្មានការកាត់លុយឡើយ។",
-        ),
-        confirmText: tr("Cancel order", "បោះបង់ការបញ្ជាទិញ"),
-        cancelText: tr("Keep order", "រក្សាទុក"),
-      });
-      if (!ok) return;
+      setCancelOpen(true);
+    }
+    async function doCancel(reason) {
+      if (busy) return;
       setBusy(true);
       const { error } = await supabase.rpc("shop_cancel_order", {
         p_order_id: id,
-        p_reason: "Canceled by customer",
+        p_reason: reason,
       });
       setBusy(false);
+      setCancelOpen(false);
       if (error) setMsg(shopCErr(error, tr));
       void load();
     }
@@ -56176,6 +56260,21 @@ const CustomerApp = (() => {
     return (
       <>
         <Top title={o.order_no} back />
+        {cancelOpen && (
+          <CustomerReasonDialog
+            title={tr(
+              "Are you sure to cancel this order?",
+              "តើអ្នកប្រាកដថាចង់បោះបង់ការបញ្ជាទិញនេះមែនទេ?",
+            )}
+            placeholder={tr("Reason", "មូលហេតុ")}
+            emptyMsg={tr("Please enter a reason.", "សូមបញ្ចូលមូលហេតុ។")}
+            cancelText={tr("Cancel", "បោះបង់")}
+            submitText={tr("Submit", "បញ្ជូន")}
+            busy={busy}
+            onClose={() => setCancelOpen(false)}
+            onSubmit={doCancel}
+          />
+        )}
         <div className="px-4 pt-4 space-y-3 pb-4 cb-shop-fade">
           {paidFlash && (
             <div
@@ -60095,6 +60194,81 @@ function GlobalConfirmHost() {
           </div>
         </div>
       </div>
+    );
+  }
+  // Customer portal: same dialog, but phone-friendly and in the customer's
+  // theme (light / dark). It lives outside the portal's wrapper, so the
+  // wrapper classes (theme + font) are copied from the mounted customer root.
+  const custEl =
+    typeof document !== "undefined"
+      ? document.querySelector(".jz-customer")
+      : null;
+  if (custEl) {
+    return createPortal(
+      <div
+        className={custEl.className}
+        lang={custEl.getAttribute("lang") || undefined}
+        style={{
+          fontFamily: getComputedStyle(custEl).fontFamily,
+          minHeight: 0,
+          background: "transparent",
+        }}
+      >
+        <div
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/55 p-5 backdrop-blur-[3px] text-slate-900"
+          onClick={() => close(false)}
+          role="presentation"
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="cb-confirm-title"
+            onClick={(e) => e.stopPropagation()}
+            className="cb-fade-in w-full max-w-sm overflow-hidden rounded-3xl bg-white shadow-[0_30px_70px_-20px_rgba(0,0,0,.5)]"
+          >
+            <div className="px-6 pb-2 pt-6 text-center">
+              <span
+                className={`mx-auto mb-3 grid h-14 w-14 place-items-center rounded-full ${danger ? "bg-red-50 text-red-500" : "bg-blue-50 text-blue-600"}`}
+              >
+                {danger ? (
+                  <Icons.AlertTriangle size={26} />
+                ) : (
+                  <Icons.HelpCircle size={26} />
+                )}
+              </span>
+              <h3
+                id="cb-confirm-title"
+                className="text-lg font-bold leading-snug text-slate-900"
+              >
+                {req.title || "Are you sure?"}
+              </h3>
+              {req.message && (
+                <p className="mt-1.5 break-words text-[14px] leading-relaxed text-slate-500">
+                  {req.message}
+                </p>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-3 px-6 pb-6 pt-4">
+              <button
+                type="button"
+                autoFocus
+                onClick={() => close(false)}
+                className="h-12 rounded-xl border border-slate-200 bg-white text-[15px] font-semibold text-slate-700 transition active:scale-[.98] active:bg-slate-50"
+              >
+                {req.cancelText || "Cancel"}
+              </button>
+              <button
+                type="button"
+                onClick={() => close(true)}
+                className={`h-12 rounded-xl text-[15px] font-bold text-white transition active:scale-[.98] ${danger ? "bg-red-600 shadow-[0_8px_20px_-8px_rgba(220,38,38,.7)]" : "bg-blue-600 shadow-[0_8px_20px_-8px_rgba(37,99,235,.65)]"}`}
+              >
+                {req.confirmText || "Confirm"}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>,
+      document.body,
     );
   }
   return (
