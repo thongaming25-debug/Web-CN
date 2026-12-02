@@ -55734,7 +55734,9 @@ const CustomerApp = (() => {
       };
     }, [show]);
     if (!show) return null;
-    const bg = dark ? "#0f0f0f" : "#ffffff";
+    // The logo artwork has its own off-white (#fefefe) background, so the splash
+    // uses exactly that colour in light AND dark mode — no visible box around it.
+    const bg = "#fefefe";
     return createPortal(
       <div
         aria-hidden="true"
@@ -55761,9 +55763,8 @@ const CustomerApp = (() => {
             bottom: "-18%",
             height: "46%",
             borderRadius: "50%",
-            background: dark
-              ? "radial-gradient(closest-side,rgba(96,165,250,.14),transparent)"
-              : "radial-gradient(closest-side,rgba(20,40,75,.07),transparent)",
+            background:
+              "radial-gradient(closest-side,rgba(20,40,75,.06),transparent)",
           }}
         />
         <div
@@ -55784,8 +55785,7 @@ const CustomerApp = (() => {
               width: "min(66vw, 280px)",
               height: "auto",
               objectFit: "contain",
-              borderRadius: dark ? 28 : 0,
-              background: "#fff",
+              background: "#fefefe",
             }}
           />
         </div>
@@ -55798,7 +55798,7 @@ const CustomerApp = (() => {
             height: 3,
             borderRadius: 3,
             overflow: "hidden",
-            background: dark ? "rgba(255,255,255,.12)" : "rgba(20,40,75,.10)",
+            background: "rgba(20,40,75,.10)",
           }}
         >
           <i
