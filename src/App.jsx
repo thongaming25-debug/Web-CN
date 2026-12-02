@@ -34371,6 +34371,7 @@ html.cb-admin-dark .shipment-detail-page .shipment-card .text-slate-400,html.cb-
 
 function PackageDetail() {
   const { tk } = useParams();
+  const [showShipInvoice, setShowShipInvoice] = useState(false);
   const { user } = useAuth();
   const {
     getTimeline,
@@ -34941,6 +34942,12 @@ function PackageDetail() {
                 History
               </button>
               <RequestShipPayControl pkg={data} stage={currentStage} />
+              {showShipInvoice && (
+                <ShipmentInvoiceModal
+                  pkg={data}
+                  onClose={() => setShowShipInvoice(false)}
+                />
+              )}
               <div className="relative" ref={actionMenuRef}>
                 <button
                   type="button"
@@ -34994,6 +35001,19 @@ function PackageDetail() {
                       >
                         <Icons.Printer size={18} />
                         Print Label
+                      </button>
+                    )}
+                    {shippingFeeOf(data).state !== "none" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActionMenuOpen(false);
+                          setShowShipInvoice(true);
+                        }}
+                        className="w-full flex items-center gap-3 whitespace-nowrap px-4 py-3 text-sm font-semibold text-slate-900 hover:bg-slate-50 text-left"
+                      >
+                        <Icons.Printer size={18} />
+                        Invoice
                       </button>
                     )}
                     {canCustomerTransfer && !isCompletedStage && (
@@ -42357,6 +42377,7 @@ const CustomerApp = (() => {
             shop: shopOf[p.order_no] || p.cargo_type || "—",
             desc: p.product_name || "—",
             step: stepOf(p.status),
+            rawStatus: String(p.status || ""),
             createdAt: p.created_at,
             // The fee is SHOWN from Inbound on. It is only PAYABLE once staff
             // pressed "Request Shipping Payment", or the TK reached Arrived
@@ -45217,6 +45238,13 @@ const CustomerApp = (() => {
     const seaList = feat("tab_shipments") ? ships : [];
     const cnList = feat("tab_cn_orders") ? cnOrders : [];
     const cnt = (f) => seaList.filter((s) => f(s.step)).length;
+    // Dashboard buckets for a shipment. "Delivery" (step 3) covers both
+    // Shipping To Branch (still moving → Arrived) and Inbound Warehouse
+    // (in our warehouse → Ready for Pickup).
+    const shipOnTheWay = (s) =>
+      s.step === 3 && /^shipping to branch$/i.test(s.rawStatus || "");
+    const shipReady = (s) => s.step === 3 && !shipOnTheWay(s);
+    const cntShip = (f) => seaList.filter(f).length;
     // AIR shipments use their own status flow → map onto the same dashboard cards.
     const airCnt = (f) =>
       airShips.filter((s) =>
@@ -45255,7 +45283,7 @@ const CustomerApp = (() => {
       [
         "Arrived",
         "មកដល់",
-        cnt((n) => n === 2 || n === 3) +
+        cntShip((s) => s.step === 2 || shipOnTheWay(s)) +
           cnCnt(["Arrived", "Shipping to Branch"]),
         "bg-green-50 text-green-600",
         Check,
@@ -45263,7 +45291,7 @@ const CustomerApp = (() => {
       [
         "Ready for Pickup",
         "ត្រៀមយក",
-        cnt((n) => n === 4) +
+        cntShip(shipReady) +
           airCnt((i) => i === 4) +
           cnCnt(["Inbound Warehouse"]),
         "bg-orange-50 text-orange-500",
@@ -45272,7 +45300,7 @@ const CustomerApp = (() => {
       [
         "Completed",
         "បញ្ចប់",
-        cnt((n) => n === 5) +
+        cnt((n) => n === 4) +
           airCnt((i) => i === 5) +
           cnCnt(["Complete Order"]),
         "bg-violet-50 text-violet-600",
@@ -80479,7 +80507,7 @@ function shipmentInvoiceHtml({ company, customer, rows, issuedBy, when }) {
 table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:12px}th,td{border:1px solid #9aa3b5;padding:8px 5px;text-align:center;vertical-align:middle;overflow-wrap:anywhere}th{background:#f1f3f6;font-weight:700}.total{text-align:right;font-weight:700;padding-right:14px}.sum{font-weight:700}.sign{display:grid;grid-template-columns:repeat(3,1fr);text-align:center;margin-top:34px;font-size:14px;font-weight:600}.sign div{padding-bottom:48px}.line{border-top:1px solid #d5d9e0;margin-top:18px}
 </style></head><body><div class="top"><div class="logo">${logo ? `<img src="${e(logo)}" alt="">` : `<b>${e(company?.name || "")}</b>`}</div><h1>Shipment Invoice</h1><div class="meta"><div><b>Date:</b> ${e(when)}</div><div><b>Issued By:</b> ${e(issuedBy)}</div></div></div>
 <div class="cust"><div><b>Customer ID:</b> ${e(fmtCustomerId(customer.code))}</div><div><b>Customer Name:</b> ${e(customer.name)}</div><div><b>Phone Number:</b> ${e(customer.phone)}</div><div><b>Total Order:</b> ${rows.length}</div></div>
-<table><colgroup><col style="width:6%"><col style="width:20%"><col style="width:26%"><col style="width:10%"><col style="width:19%"><col style="width:19%"></colgroup><tr><th>#</th><th>Order ID</th><th>Tracking</th><th>Qty</th><th>Shipping Fee (USD)</th><th>Total (USD)</th></tr>
+<table><colgroup><col style="width:6%"><col style="width:20%"><col style="width:26%"><col style="width:10%"><col style="width:19%"><col style="width:19%"></colgroup><tr><th>#</th><th>Order ID</th><th>Tracking Number</th><th>Qty</th><th>Shipping Fee (USD)</th><th>Total (USD)</th></tr>
 ${body}<tr><td colspan="5" class="total">Total Amount</td><td class="sum">${usd(grand)}</td></tr></table><div class="sign"><div>Customer Signature</div><div>Employee Signature</div><div>Authorized Signature</div></div><div class="line"></div></body></html>`;
 }
 
@@ -81131,7 +81159,7 @@ function CnInvoiceModal({ row, onClose }) {
       if (!list.some((x) => x.id === row.id)) list = [row, ...list];
       if (!alive) return;
       setOrders(list);
-      setPicked(Object.fromEntries(list.map((x) => [x.id, true])));
+      setPicked({ [row.id]: true });
     })();
     return () => {
       alive = false;
@@ -81286,7 +81314,7 @@ function CnInvoiceModal({ row, onClose }) {
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg rounded-2xl bg-white shadow-2xl overflow-hidden"
+        className="w-full max-w-3xl rounded-2xl bg-white shadow-2xl overflow-hidden"
       >
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
           <div>
@@ -81299,16 +81327,17 @@ function CnInvoiceModal({ row, onClose }) {
             <Icons.X size={18} />
           </button>
         </div>
-        <div className="p-5 max-h-[60vh] overflow-y-auto">
+        <div className="p-5 max-h-[68vh] overflow-y-auto">
           {orders === null ? (
             <p className="text-sm text-slate-400 py-6 text-center">
               Loading customer orders…
             </p>
           ) : (
             <div className="space-y-2">
-              <label className="flex items-center gap-2 text-xs font-semibold text-slate-500">
+              <label className="flex items-center gap-2 text-sm font-semibold text-slate-600 px-1 pb-1">
                 <input
                   type="checkbox"
+                  className="h-[18px] w-[18px] cursor-pointer accent-blue-600"
                   checked={orders.length > 0 && chosen.length === orders.length}
                   onChange={(e) =>
                     setPicked(
@@ -81323,10 +81352,11 @@ function CnInvoiceModal({ row, onClose }) {
               {orders.map((o) => (
                 <label
                   key={o.id}
-                  className="flex items-center gap-3 rounded-xl border border-slate-200 px-3 py-2.5 cursor-pointer hover:bg-slate-50"
+                  className={`flex items-center gap-3 rounded-xl border px-4 py-3.5 cursor-pointer transition-colors ${picked[o.id] ? "border-blue-200 bg-blue-50/80 shadow-[inset_3px_0_0_#2563eb]" : "border-slate-200 hover:bg-slate-50"}`}
                 >
                   <input
                     type="checkbox"
+                    className="h-[18px] w-[18px] cursor-pointer accent-blue-600"
                     checked={!!picked[o.id]}
                     onChange={(e) =>
                       setPicked({ ...picked, [o.id]: e.target.checked })
@@ -81336,7 +81366,7 @@ function CnInvoiceModal({ row, onClose }) {
                     <b className="text-sm block truncate">{o.order_id}</b>
                     <span className="text-xs text-slate-500">
                       {o.product_name || o.shop_name || "CN Order"} ·{" "}
-                      {o.status || "—"}
+                      {o.status ? cnStageLabel(o.status) : "—"}
                     </span>
                   </div>
                   <b className="text-sm">{money(o.total_due_usd)}</b>
@@ -81668,6 +81698,195 @@ function ShipPayCancelMenuItem({ pkg, stage, onPicked }) {
       <Icons.Ban size={18} />
       Cancel Shipping Payment
     </button>
+  );
+}
+
+function ShipmentInvoiceModal({ pkg, onClose }) {
+  const { user } = useAuth();
+  const company = useSystemSettings()?.company;
+  const [list, setList] = useState(null);
+  const [picked, setPicked] = useState({ [pkg.tk]: true });
+  const [busy, setBusy] = useState(false);
+  const [previewHtml, setPreviewHtml] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      let rows = [];
+      if (supabase && pkg.customer_id) {
+        const { data, error } = await supabase
+          .from("packages")
+          .select(
+            "tk,order_no,customer_id,customer,package_count,freight_fee,paid_amount,status,cn_order_id,created_at",
+          )
+          .eq("customer_id", pkg.customer_id)
+          .order("created_at", { ascending: false });
+        if (error)
+          emitCBToast(
+            "err",
+            "Shipments failed to load",
+            error.message || "Please try again.",
+          );
+        rows = (data || []).filter(
+          (x) =>
+            x.tk === pkg.tk ||
+            (!x.cn_order_id && shippingFeeOf(x).state !== "none"),
+        );
+      }
+      if (!rows.some((x) => x.tk === pkg.tk)) rows = [pkg, ...rows];
+      if (alive) setList(rows);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [pkg.tk]);
+  const chosen = (list || []).filter((p) => picked[p.tk]);
+  const total = chosen.reduce(
+    (s, p) => s + (Number(shippingFeeOf(p).total) || 0),
+    0,
+  );
+  async function openPreview() {
+    if (!chosen.length) return;
+    setBusy(true);
+    try {
+      let cust = null;
+      if (supabase && pkg.customer_id) {
+        const { data } = await supabase
+          .from("customers")
+          .select("name, customer_code, phone")
+          .eq("id", pkg.customer_id)
+          .maybeSingle();
+        cust = data;
+      }
+      const customer = {
+        code: cust?.customer_code || pkg.customer_code || "—",
+        name: cust?.name || pkg.customer_name || "—",
+        phone: cust?.phone || "—",
+      };
+      setPreviewHtml(
+        shipmentInvoiceHtml({
+          company,
+          customer,
+          rows: chosen.map((p) => {
+            const f = Number(shippingFeeOf(p).total) || 0;
+            return {
+              orderId: p.order_no || p.order || "—",
+              tk: p.tk,
+              qty: Math.max(1, Math.floor(Number(p.package_count)) || 1),
+              fee: f,
+              total: f,
+            };
+          }),
+          issuedBy: user?.name || user?.email || "—",
+          when: invoiceStamp(),
+        }),
+      );
+    } catch (err) {
+      emitCBToast(
+        "err",
+        "Preview failed",
+        err.message || "Unable to prepare invoice.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (previewHtml)
+    return (
+      <InvoicePreviewModal
+        title="Shipment Invoice Preview"
+        html={previewHtml}
+        onClose={onClose}
+      />
+    );
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[80] bg-slate-950/40 backdrop-blur-sm flex items-center justify-center p-4"
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-3xl rounded-2xl bg-white shadow-2xl overflow-hidden"
+      >
+        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+          <div>
+            <h3 className="font-bold text-lg">Create Shipment Invoice</h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Select shipments for {pkg.customer || "this customer"}
+            </p>
+          </div>
+          <button type="button" onClick={onClose}>
+            <Icons.X size={18} />
+          </button>
+        </div>
+        <div className="p-5 max-h-[68vh] overflow-y-auto">
+          {list === null ? (
+            <p className="text-sm text-slate-400 py-6 text-center">
+              Loading customer shipments…
+            </p>
+          ) : (
+            <div className="space-y-2">
+              <label className="flex items-center gap-2 text-sm font-semibold text-slate-600 px-1 pb-1">
+                <input
+                  type="checkbox"
+                  className="h-[18px] w-[18px] cursor-pointer accent-blue-600"
+                  checked={list.length > 0 && chosen.length === list.length}
+                  onChange={(e) =>
+                    setPicked(
+                      Object.fromEntries(
+                        list.map((p) => [p.tk, e.target.checked]),
+                      ),
+                    )
+                  }
+                />{" "}
+                Select all ({list.length})
+              </label>
+              {list.map((p) => (
+                <label
+                  key={p.tk}
+                  className={`flex items-center gap-3 rounded-xl border px-4 py-3.5 cursor-pointer transition-colors ${picked[p.tk] ? "border-blue-200 bg-blue-50/80 shadow-[inset_3px_0_0_#2563eb]" : "border-slate-200 hover:bg-slate-50"}`}
+                >
+                  <input
+                    type="checkbox"
+                    className="h-[18px] w-[18px] cursor-pointer accent-blue-600"
+                    checked={!!picked[p.tk]}
+                    onChange={(e) =>
+                      setPicked({ ...picked, [p.tk]: e.target.checked })
+                    }
+                  />
+                  <div className="flex-1 min-w-0">
+                    <b className="text-sm block truncate">{p.tk}</b>
+                    <span className="text-xs text-slate-500">
+                      {p.order_no || "—"} · {p.status || "—"}
+                    </span>
+                  </div>
+                  <b className="text-sm">
+                    {money(shippingFeeOf(p).total || 0)}
+                  </b>
+                </label>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="px-5 py-4 border-t border-slate-200 flex items-center justify-between gap-3">
+          <div className="text-sm">
+            <span className="text-slate-500">Selected:</span>{" "}
+            <b>{chosen.length}</b>
+            <span className="text-slate-500 ml-3">Total:</span>{" "}
+            <b>{money(total)}</b>
+          </div>
+          <button
+            type="button"
+            disabled={busy || !chosen.length || list === null}
+            onClick={openPreview}
+            className="h-10 px-5 rounded-xl bg-blue-600 text-white text-sm font-bold disabled:opacity-50 inline-flex items-center gap-2"
+          >
+            <Icons.Printer size={15} />
+            {busy ? "Preparing…" : "Preview Invoice"}
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
   );
 }
 
