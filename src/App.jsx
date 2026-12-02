@@ -53515,6 +53515,10 @@ const CustomerApp = (() => {
       shopCache.ui.cat = cat;
       shopCache.ui.sort = sort;
     }, [q, cat, sort]);
+    // Warm the picture cache for the products on screen (and the next few).
+    useEffect(() => {
+      items.slice(0, 40).forEach((p) => jzKeepImg(p.image));
+    }, [items]);
     // Back from a product: return to the same scroll position.
     const shopNavType = useNavigationType();
     useLayoutEffect(() => {
@@ -55320,16 +55324,8 @@ const CustomerApp = (() => {
     }, [id]);
     async function pay() {
       if (busy) return;
-      const ok = await confirmDialog({
-        title: tr("Pay with Wallet?", "បង់ប្រាក់ពីកាបូប?"),
-        message: tr(
-          `${money(o.total_amount)} will be deducted from your wallet.`,
-          `${money(o.total_amount)} នឹងត្រូវកាត់ចេញពីកាបូបរបស់អ្នក។`,
-        ),
-        confirmText: tr("Pay", "បង់ប្រាក់"),
-        cancelText: tr("Cancel", "បោះបង់"),
-      });
-      if (!ok) return;
+      // The PIN keypad shows the amount and has a Cancel button, so it is the
+      // confirmation step (same as Shipments / CN Orders) - no extra dialog.
       if (!(await requestPin(o.total_amount))) return;
       setBusy(true);
       setMsg("");
@@ -55338,7 +55334,14 @@ const CustomerApp = (() => {
       });
       setBusy(false);
       if (error) {
-        setMsg(shopCErr(error, tr));
+        setMsg(
+          /pin_required/i.test(error.message || "")
+            ? tr(
+                "Please enter your PIN to pay.",
+                "សូមបញ្ចូល PIN របស់អ្នកដើម្បីបង់ប្រាក់។",
+              )
+            : shopCErr(error, tr),
+        );
         return load();
       }
       say(tr("Payment successful", "បង់ប្រាក់បានជោគជ័យ"));
@@ -59766,6 +59769,24 @@ function airCacheSave(key, map) {
 }
 const AIR_URL_CACHE = airCacheLoad("cb_air_urls");
 const AIR_IMG_LOADED = new Set(); // urls already painted once this session
+// Holding an Image object per URL keeps the decoded bitmap in the browser's
+// memory cache, so coming back to a list shows pictures at once (no blank flash).
+const AIR_IMG_KEEP = new Map();
+function jzKeepImg(src) {
+  if (!src || AIR_IMG_KEEP.has(src)) return;
+  try {
+    const im = new Image();
+    im.decoding = "async";
+    im.src = src;
+    AIR_IMG_KEEP.set(src, im);
+    if (AIR_IMG_KEEP.size > 400) {
+      const first = AIR_IMG_KEEP.keys().next().value;
+      AIR_IMG_KEEP.delete(first);
+    }
+  } catch {
+    /* ignore */
+  }
+}
 const AIR_IMAGES_CACHE = airCacheLoad("cb_air_imgs"); // shipment id -> images
 function cachedAirImages(id) {
   const c = id ? AIR_IMAGES_CACHE.get(id) : null;
@@ -60018,10 +60039,12 @@ function AirImg({
         <img
           src={src}
           alt={alt}
-          loading="lazy"
+          loading={AIR_IMG_LOADED.has(src) ? "eager" : "lazy"}
+          decoding={AIR_IMG_LOADED.has(src) ? "sync" : "async"}
           draggable={false}
           onLoad={() => {
             AIR_IMG_LOADED.add(src);
+            jzKeepImg(src);
             setState("ok");
           }}
           onError={() => setState("error")}
