@@ -45524,14 +45524,61 @@ const CustomerApp = (() => {
     );
   }
 
+  // Opening My Shipments / CN Orders refreshes quietly in the background (the
+  // cached list stays on screen, no skeleton) - at most once every 20 s.
+  const jzOpenRefresh = { at: 0 };
+  function useQuietRefreshOnOpen(refreshMoney) {
+    useEffect(() => {
+      if (!refreshMoney || Date.now() - jzOpenRefresh.at < 20000) return;
+      jzOpenRefresh.at = Date.now();
+      void Promise.resolve(refreshMoney()).catch(() => {});
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+  }
+
+  // Tapping a status tab loads that tab from the server (like My Shop Orders):
+  // the first visit of a tab shows a skeleton while it loads; later visits show
+  // the remembered list at once and refresh quietly (at most every 10 s).
+  const jzTabSeen = new Set();
+  function useTabFetch(page, tab, refreshFn) {
+    const [busy, setBusy] = useState(false);
+    const first = useRef(true);
+    useLayoutEffect(() => {
+      const key = `${page}|${tab}`;
+      if (first.current) {
+        first.current = false;
+        jzTabSeen.add(key);
+        return undefined;
+      }
+      const seen = jzTabSeen.has(key);
+      jzTabSeen.add(key);
+      if (seen && Date.now() - jzOpenRefresh.at < 10000) return undefined;
+      jzOpenRefresh.at = Date.now();
+      let alive = true;
+      if (!seen) setBusy(true);
+      Promise.all([
+        Promise.resolve(refreshFn && refreshFn()).catch(() => {}),
+        seen ? null : new Promise((r) => setTimeout(r, 550)),
+      ]).finally(() => alive && setBusy(false));
+      return () => {
+        alive = false;
+      };
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [tab]);
+    return busy;
+  }
+
   // ---------- Shipments list ----------
   function Shipments() {
-    const { ships, airShips, tr, shipsReady } = useApp();
+    const { ships, airShips, tr, shipsReady, refreshMoney } = useApp();
+    useQuietRefreshOnOpen(refreshMoney);
+    const [shipRefreshing, setShipRefreshing] = useState(false);
     const [t, setT] = useState("All");
+    const tabBusy = useTabFetch("ships", t, refreshMoney);
     // Customer shipment filters use the same customer-facing status names as
     // CN Order Table / TK tracking. The underlying numeric TK step stays intact.
     const tabs = {
-      All: () => true,
+      All: (n) => n < 4, // finished shipments only show under "Completed"
       "Inbound Origin": (n) => n === 0,
       "Outbound Origin": (n) => n === 1,
       "Arrive Destination": (n) => n === 2,
@@ -45544,6 +45591,7 @@ const CustomerApp = (() => {
       Completed: (n) => n === 4,
     };
     const list = ships.filter((s) => tabs[t](s.step, s));
+    const toPayN = ships.filter((s) => tabs["To Pay"](s.step, s)).length;
     const [covers, setCovers] = useState(() =>
       peekCustomerTkCovers(list.map((x) => x.tk)),
     );
@@ -45585,23 +45633,69 @@ const CustomerApp = (() => {
                 className={`shrink-0 px-4 h-9 rounded-full text-[13px] font-semibold whitespace-nowrap ${t === k ? "bg-blue-600 text-white" : "bg-white text-slate-600"}`}
               >
                 {tr(...TAB_TX[k])}
+                {k === "To Pay" && toPayN > 0 && (
+                  <span className="ml-2 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[11px] font-bold leading-none align-middle">
+                    {toPayN}
+                  </span>
+                )}
               </button>
             ))}
           </div>
-          {!shipsReady && <ShipRowSkeleton />}
+          {(!shipsReady || shipRefreshing || tabBusy) && <ShipRowSkeleton />}
           {shipsReady &&
+            !shipRefreshing &&
+            !tabBusy &&
             list.map((s) => (
               <div key={s.tk} className="cb-sk-in">
                 <Row s={s} cover={covers[s.tk]} coverLoading={!coversReady} />
               </div>
             ))}
-          {shipsReady && !list.length && (
-            <p className="text-center text-sm text-slate-400 py-10">
-              {tr(
-                "No shipments in this status.",
-                "គ្មានការដឹកជញ្ជូនក្នុងស្ថានភាពនេះទេ។",
-              )}
-            </p>
+          {shipsReady && !shipRefreshing && !tabBusy && !list.length && (
+            <Card className="p-6 text-center cb-fade-in">
+              <CnEmptyIllustration />
+              <p className="font-semibold mt-4 text-slate-900">
+                {tr("No Data Available", "មិនមានទិន្នន័យទេ")}
+              </p>
+              <p className="text-sm text-slate-400 mt-1">
+                {!ships.length
+                  ? tr(
+                      "Your shipments will appear here.",
+                      "ការដឹកជញ្ជូនរបស់អ្នកនឹងបង្ហាញនៅទីនេះ",
+                    )
+                  : t === "All"
+                    ? tr(
+                        "No active shipments. Completed ones are under the Completed tab.",
+                        "គ្មានការដឹកជញ្ជូនកំពុងដំណើរការទេ។ ការដឹកជញ្ជូនដែលបានបញ្ចប់នៅក្នុង Tab Completed។",
+                      )
+                    : tr(
+                        "No shipments in this status.",
+                        "គ្មានការដឹកជញ្ជូនក្នុងស្ថានភាពនេះទេ។",
+                      )}
+              </p>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (shipRefreshing) return;
+                  setShipRefreshing(true);
+                  await Promise.all([
+                    Promise.resolve(refreshMoney && refreshMoney()),
+                    new Promise((r) => setTimeout(r, 700)),
+                  ]);
+                  setShipRefreshing(false);
+                }}
+                disabled={shipRefreshing}
+                aria-busy={shipRefreshing}
+                className="mt-6 w-full h-12 rounded-xl text-white font-semibold flex items-center justify-center gap-2 bg-gradient-to-b from-blue-500 to-blue-700 shadow-[0_8px_20px_-8px_rgba(37,99,235,.7)] disabled:opacity-80"
+              >
+                <Icons.RefreshCw
+                  size={18}
+                  className={shipRefreshing ? "animate-spin" : ""}
+                />
+                {shipRefreshing
+                  ? tr("Refreshing…", "កំពុងផ្ទុក…")
+                  : tr("Refresh", "ផ្ទុកឡើងវិញ")}
+              </button>
+            </Card>
           )}
         </div>
       </>
@@ -51506,6 +51600,8 @@ const CustomerApp = (() => {
   // or inserts a status into the Order Detail timeline.
   const CN_TABS = [
     ["All", "All", "ទាំងអស់", null],
+    // Unpaid orders (customer must pay from Wallet) - shown with a red count.
+    ["Waiting Payment", "Waiting Payment", "រង់ចាំបង់ប្រាក់", "pay"],
     // Waiting Order Payment and Approve Purchase remain Staff/Admin workflow
     // tabs only. Customer tabs begin at Purchased to match the customer-facing
     // Shipment tracking vocabulary and avoid showing internal payment actions.
@@ -51606,9 +51702,17 @@ const CustomerApp = (() => {
     // Rows come from the app-level store (loaded once + auto-refreshed every
     // minute), exactly like My Shipments — so re-opening this page shows the
     // data instantly. The skeleton only appears until the FIRST load is done.
-    const { tr, cnOrders: rows, cnReady, loadCnOrders } = useApp();
+    const {
+      tr,
+      cnOrders: rows,
+      cnReady,
+      loadCnOrders,
+      refreshMoney,
+    } = useApp();
+    useQuietRefreshOnOpen(refreshMoney);
     const nav = useNavigate();
     const [tab, setTab] = useState("All");
+    const tabBusy = useTabFetch("cn", tab, refreshMoney);
     const [refreshing, setRefreshing] = useState(false);
     const cnTabsScroller = React.useRef(null);
     const loading = !cnReady;
@@ -51655,7 +51759,13 @@ const CustomerApp = (() => {
       (r) => !CN_ORDER_TERMINAL_STATUSES.has(cnNormalizeStatus(r.status)),
     ).length;
     const inTab = (r, names) => {
-      if (!names) return true;
+      if (names === "pay") return cnNeedsCustomerWalletPayment(r);
+      // "All" = orders still in progress; finished / refunded ones are only
+      // listed under their own status tab.
+      if (!names) {
+        const ts = cnOrderTableStatus(r);
+        return ts !== "Completed" && ts !== "Refund Order";
+      }
       const tableStatus = cnOrderTableStatus(r);
       return Array.isArray(names) && names.includes(tableStatus);
     };
@@ -51663,27 +51773,9 @@ const CustomerApp = (() => {
     const list = rows.filter((r) => inTab(r, curTab[3]));
 
     return (
-      <div className="min-h-screen bg-slate-50 px-4 pt-5 pb-8">
-        <div className="max-w-md mx-auto space-y-4">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => nav(P())}
-              className="w-10 h-10 rounded-xl bg-[#eef2fa] text-[#14284b] grid place-items-center"
-              aria-label={tr("Back", "ត្រឡប់")}
-            >
-              <ChevronLeft size={20} />
-            </button>
-            <div className="min-w-0">
-              <h1 className="font-extrabold text-xl text-[color:var(--jz-c-text,#14284b)]">
-                {tr("CN Purchase Orders", "ការបញ្ជាទិញពីចិន")}
-              </h1>
-              <p className="text-xs text-slate-500">
-                {active} {tr("active order(s)", "ការបញ្ជាទិញកំពុងដំណើរការ")}
-              </p>
-            </div>
-          </div>
-
+      <>
+        <Top title={tr("My CN Orders", "ការបញ្ជាទិញពីចិនរបស់ខ្ញុំ")} />
+        <div className="px-4 pt-4 space-y-3">
           {
             <div
               ref={cnTabsScroller}
@@ -51702,20 +51794,34 @@ const CustomerApp = (() => {
                     className={`shrink-0 px-4 h-9 rounded-full text-[13px] font-semibold whitespace-nowrap ${tab === k ? "bg-blue-600 text-white" : "bg-white text-slate-600"}`}
                   >
                     {tr(en, km)}
-                    {k !== "All" && n > 0 ? ` (${n})` : ""}
+                    {k === "Waiting Payment"
+                      ? n > 0 && (
+                          <span className="ml-2 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[11px] font-bold leading-none align-middle">
+                            {n}
+                          </span>
+                        )
+                      : k !== "All" && n > 0
+                        ? ` (${n})`
+                        : ""}
                   </button>
                 );
               })}
             </div>
           }
 
-          {loading && !refreshing ? (
+          {loading || refreshing || tabBusy ? (
             <div className="space-y-3">
               {Array.from({ length: 4 }).map((_, i) => (
-                <Card key={i} className="p-4">
-                  <Skeleton className="h-4 w-32" />
-                  <Skeleton className="h-3 w-48 mt-3" />
-                  <Skeleton className="h-8 w-24 mt-4" />
+                <Card
+                  key={i}
+                  className="p-3.5 flex items-center gap-3 min-h-[76px]"
+                >
+                  <Skeleton className="w-14 h-14 rounded-xl" delay={i * 80} />
+                  <div className="flex-1 space-y-2">
+                    <Skeleton className="h-4 w-1/2 rounded" delay={i * 80} />
+                    <Skeleton className="h-3 w-4/5 rounded" delay={i * 80} />
+                    <Skeleton className="h-3 w-2/5 rounded" delay={i * 80} />
+                  </div>
                 </Card>
               ))}
             </div>
@@ -51731,10 +51837,15 @@ const CustomerApp = (() => {
                       "Your China purchase orders will appear here.",
                       "ការបញ្ជាទិញពីចិនរបស់អ្នកនឹងបង្ហាញនៅទីនេះ",
                     )
-                  : tr(
-                      "No orders in this status.",
-                      "គ្មានការបញ្ជាទិញក្នុងស្ថានភាពនេះទេ។",
-                    )}
+                  : tab === "All"
+                    ? tr(
+                        "No active orders. Completed and refunded orders are under their own tabs.",
+                        "គ្មានការបញ្ជាទិញកំពុងដំណើរការទេ។ ការបញ្ជាទិញដែលបានបញ្ចប់ ឬសងប្រាក់ នៅក្នុង Tab របស់វា។",
+                      )
+                    : tr(
+                        "No orders in this status.",
+                        "គ្មានការបញ្ជាទិញក្នុងស្ថានភាពនេះទេ។",
+                      )}
               </p>
               <button
                 type="button"
@@ -51810,7 +51921,7 @@ const CustomerApp = (() => {
             </div>
           )}
         </div>
-      </div>
+      </>
     );
   }
 
@@ -55158,15 +55269,43 @@ const CustomerApp = (() => {
     "Rejected & Refunded",
     "Canceled",
   ];
+  // Remembers the last orders seen (list per status tab, and each opened
+  // order) so coming back shows them at once; the page then refreshes quietly
+  // in the background. The skeleton only shows when there is nothing cached.
+  const shopOrdCache = { lists: new Map(), detail: new Map(), wait: 0 };
   function ShopCOrdersPage() {
     useShopCss();
     const { tr } = useApp();
     const [status, setStatus] = useState("");
-    const [rows, setRows] = useState([]);
-    const [total, setTotal] = useState(0);
-    const [loading, setLoading] = useState(true);
+    const [rows, setRows] = useState(
+      () => shopOrdCache.lists.get("all")?.rows || [],
+    );
+    const [total, setTotal] = useState(
+      () => shopOrdCache.lists.get("all")?.total || 0,
+    );
+    const [loading, setLoading] = useState(
+      () => !shopOrdCache.lists.has("all"),
+    );
     const [err, setErr] = useState("");
     const [more, setMore] = useState(false);
+    const [refreshing, setRefreshing] = useState(false);
+    const [waitN, setWaitN] = useState(shopOrdCache.wait); // unpaid orders → red badge
+    const loadWaitN = () =>
+      supabase
+        .rpc("shop_my_orders", {
+          p_limit: 1,
+          p_offset: 0,
+          p_status: "Waiting Payment",
+        })
+        .then(({ data }) => {
+          shopOrdCache.wait = Number(data?.total) || 0;
+          setWaitN(shopOrdCache.wait);
+        })
+        .catch(() => {});
+    useEffect(() => {
+      void loadWaitN();
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [status]);
     const fetchPage = async (offset) => {
       const { data, error } = await supabase.rpc("shop_my_orders", {
         p_limit: 20,
@@ -55178,22 +55317,66 @@ const CustomerApp = (() => {
     };
     useEffect(() => {
       let alive = true;
-      setLoading(true);
+      const key = status || "all";
+      const hit = shopOrdCache.lists.get(key);
+      if (hit) {
+        // Show what we already have, refresh quietly (no skeleton).
+        setRows(hit.rows);
+        setTotal(hit.total);
+        setLoading(false);
+      } else {
+        setRows([]);
+        setTotal(0);
+        setLoading(true);
+      }
       fetchPage(0)
-        .then((d) => alive && (setRows(d.items), setTotal(d.total), setErr("")))
-        .catch((e) => alive && setErr(shopCErr(e, tr)))
+        .then((d) => {
+          shopOrdCache.lists.set(key, { rows: d.items, total: d.total });
+          if (alive) {
+            setRows(d.items);
+            setTotal(d.total);
+            setErr("");
+          }
+        })
+        .catch((e) => alive && !hit && setErr(shopCErr(e, tr)))
         .finally(() => alive && setLoading(false));
       return () => {
         alive = false;
       };
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [status]);
+    // Refresh button (empty state): skeleton while the server is asked again.
+    async function refreshNow() {
+      if (refreshing) return;
+      setRefreshing(true);
+      try {
+        const [d] = await Promise.all([
+          fetchPage(0),
+          loadWaitN(),
+          new Promise((r) => setTimeout(r, 700)),
+        ]);
+        shopOrdCache.lists.set(status || "all", {
+          rows: d.items,
+          total: d.total,
+        });
+        setRows(d.items);
+        setTotal(d.total);
+        setErr("");
+      } catch (e) {
+        setErr(shopCErr(e, tr));
+      }
+      setRefreshing(false);
+    }
     async function loadMore() {
       if (more) return;
       setMore(true);
       try {
         const d = await fetchPage(rows.length);
-        setRows((c) => [...c, ...d.items]);
+        setRows((c) => {
+          const next = [...c, ...d.items];
+          shopOrdCache.lists.set(status || "all", { rows: next, total });
+          return next;
+        });
       } catch (e) {
         setErr(shopCErr(e, tr));
       }
@@ -55217,6 +55400,11 @@ const CustomerApp = (() => {
                 {s
                   ? tr(SHOP_C_STATUS[s][0], SHOP_C_STATUS[s][1])
                   : tr("All", "ទាំងអស់")}
+                {s === "Waiting Payment" && waitN > 0 && (
+                  <span className="ml-2 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[11px] font-bold leading-none align-middle">
+                    {waitN}
+                  </span>
+                )}
               </button>
             ))}
           </div>
@@ -55228,16 +55416,53 @@ const CustomerApp = (() => {
               {err}
             </p>
           )}
-          {loading && rows.length === 0 && (
+          {((loading && rows.length === 0) || refreshing) && (
             <div className="space-y-3" aria-hidden="true">
-              <Skeleton className="h-20 rounded-2xl" />
-              <Skeleton className="h-20 rounded-2xl" delay={90} />
-              <Skeleton className="h-20 rounded-2xl" delay={180} />
+              {[0, 1, 2, 3].map((i) => (
+                <Card
+                  key={i}
+                  className="p-3.5 flex items-center gap-3 min-h-[76px]"
+                >
+                  <Skeleton className="w-14 h-14 rounded-xl" delay={i * 80} />
+                  <div className="flex-1 space-y-2">
+                    <Skeleton className="h-4 w-1/2 rounded" delay={i * 80} />
+                    <Skeleton className="h-3 w-4/5 rounded" delay={i * 80} />
+                    <Skeleton className="h-3 w-2/5 rounded" delay={i * 80} />
+                  </div>
+                </Card>
+              ))}
             </div>
           )}
-          {!loading && !err && rows.length === 0 && (
-            <Card className="p-8 text-center text-slate-500 text-sm">
-              {tr("No orders yet.", "មិនទាន់មានការបញ្ជាទិញទេ។")}
+          {!loading && !refreshing && !err && rows.length === 0 && (
+            <Card className="p-6 text-center cb-fade-in">
+              <CnEmptyIllustration />
+              <p className="font-semibold mt-4 text-slate-900">
+                {tr("No Data Available", "មិនមានទិន្នន័យទេ")}
+              </p>
+              <p className="text-sm text-slate-400 mt-1">
+                {status === ""
+                  ? tr(
+                      "No active orders. Completed and cancelled orders are under their own tabs.",
+                      "គ្មានការបញ្ជាទិញកំពុងដំណើរការទេ។ ការបញ្ជាទិញដែលបានបញ្ចប់ ឬបោះបង់ នៅក្នុង Tab របស់វា។",
+                    )
+                  : tr(
+                      "No orders in this status.",
+                      "គ្មានការបញ្ជាទិញក្នុងស្ថានភាពនេះទេ។",
+                    )}
+              </p>
+              <button
+                type="button"
+                onClick={refreshNow}
+                disabled={refreshing}
+                aria-busy={refreshing}
+                className="mt-6 w-full h-12 rounded-xl text-white font-semibold flex items-center justify-center gap-2 bg-gradient-to-b from-blue-500 to-blue-700 shadow-[0_8px_20px_-8px_rgba(37,99,235,.7)] disabled:opacity-80"
+              >
+                <Icons.RefreshCw
+                  size={18}
+                  className={refreshing ? "animate-spin" : ""}
+                />
+                {tr("Refresh", "ផ្ទុកឡើងវិញ")}
+              </button>
             </Card>
           )}
           {rows.map((o, i) => (
@@ -55293,7 +55518,7 @@ const CustomerApp = (() => {
     const loc = useLocation();
     const { tr, wallet, refreshMoney, say, requestPin } = useApp();
     const [openViewer, viewerNode] = useShopViewer();
-    const [o, setO] = useState(null);
+    const [o, setO] = useState(() => shopOrdCache.detail.get(id) || null);
     const [err, setErr] = useState("");
     const [busy, setBusy] = useState(false);
     const [msg, setMsg] = useState("");
@@ -55309,6 +55534,17 @@ const CustomerApp = (() => {
             : shopCErr(error, tr),
         );
       else {
+        shopOrdCache.detail.set(id, data);
+        // Keep the cached list rows in step (status / payment may have changed).
+        shopOrdCache.lists.forEach((l) =>
+          l.rows.forEach((r) => {
+            if (r.id === data.id)
+              Object.assign(r, {
+                status: data.status,
+                payment_status: data.payment_status,
+              });
+          }),
+        );
         setO(data);
         setErr("");
       }
@@ -55383,8 +55619,11 @@ const CustomerApp = (() => {
       return (
         <>
           <Top title={tr("Order", "ការបញ្ជាទិញ")} back />
-          <div className="p-4">
-            <Skeleton className="h-40 rounded-2xl" />
+          <div className="px-4 pt-4 space-y-3" aria-hidden="true">
+            <Skeleton className="h-16 rounded-2xl" />
+            <Skeleton className="h-32 rounded-2xl" delay={80} />
+            <Skeleton className="h-36 rounded-2xl" delay={160} />
+            <Skeleton className="h-28 rounded-2xl" delay={240} />
           </div>
         </>
       );
