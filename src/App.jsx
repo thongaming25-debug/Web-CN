@@ -3279,6 +3279,11 @@ const NAV_SECTIONS = [
     label: "Finance",
     items: [
       { label: "Wallet Top Up", icon: "Wallet", path: "/wallet-top-up" },
+      {
+        label: "Withdrawal Requests",
+        icon: "ArrowUpFromLine",
+        path: "/withdrawals",
+      },
       { label: "Payments", icon: "CreditCard", path: "/payments" },
       { label: "Payment Gateway", icon: "Landmark", path: "/payment-gateway" },
       { label: "Service Charge", icon: "Receipt", path: "/service-charge" },
@@ -3557,6 +3562,12 @@ const PERMISSION_GROUPS = [
       ["audit.view", "View Audit Logs"],
       ["report.view", "View Reports"],
       ["payment.manage", "Top Up Wallet & Record Shipping Payments"],
+      ["withdrawal.view", "Withdrawal Requests: view list & details"],
+      [
+        "withdrawal.create",
+        "Withdrawal Requests: create on behalf of a customer",
+      ],
+      ["withdrawal.approve", "Withdrawal Requests: approve / reject"],
       ["payment.view", "View Payments (menu & list)"],
       ["payment_gateway.view", "Payment Gateway: view overview & settings"],
       [
@@ -3659,6 +3670,7 @@ const PATH_VIEW = {
   "/warehouse-operations": "warehouse_ops.view",
   "/exceptions": "exception.view",
   "/wallet-top-up": "payment.manage",
+  "/withdrawals": "withdrawal.view",
   "/payments": "payment.view",
   "/payment-gateway": "payment_gateway.view",
   "/devices": "devices.view",
@@ -40781,6 +40793,13 @@ const CUSTOMER_FEATURES = [
   },
   {
     group: "Wallet & Payment",
+    key: "wallet_withdraw",
+    label: "Withdraw request",
+    kh: "ស្នើសុំដកប្រាក់",
+    desc: "Withdraw button in My Wallet: customers request a withdrawal to their bank; admin approves and the wallet is deducted.",
+  },
+  {
+    group: "Wallet & Payment",
     key: "wallet_tx_detail",
     label: "Wallet transaction detail",
     kh: "ព័ត៌មានលម្អិតប្រតិបត្តិការកាបូប",
@@ -46922,6 +46941,7 @@ const CustomerApp = (() => {
       ),
       shop_order_payment_wallet: tr("Shop order payment", "ការបង់ប្រាក់ហាង"),
       shop_order_refund_wallet: tr("Shop order refund", "សងប្រាក់ហាងវិញ"),
+      withdraw: tr("Withdraw", "ដកប្រាក់"),
     };
     // Money in / out over the rows the customer can see.
     const totalIn = rows.reduce(
@@ -47043,15 +47063,49 @@ const CustomerApp = (() => {
             </div>
           </div>
 
-          {feat("wallet_online_topup") && (
-            <Link
-              to={P("/wallet/topup")}
-              data-haptic
-              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-white py-3.5 text-[15px] font-bold text-blue-600 shadow-[0_2px_12px_-4px_rgba(15,40,90,.12)] active:bg-slate-50"
+          {(feat("wallet_online_topup") || feat("wallet_withdraw")) && (
+            <div
+              className={`grid gap-3 ${feat("wallet_online_topup") && feat("wallet_withdraw") ? "grid-cols-2" : "grid-cols-1"}`}
             >
-              <Icons.Plus size={18} />
-              {tr("Top Up", "បញ្ចូលទឹកប្រាក់")}
-            </Link>
+              {feat("wallet_online_topup") && (
+                <Link
+                  to={P("/wallet/topup")}
+                  data-haptic
+                  className="flex items-center gap-3 rounded-2xl bg-white p-3.5 shadow-[0_2px_12px_-4px_rgba(15,40,90,.12)] transition active:scale-[.97] active:bg-slate-50"
+                >
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-600">
+                    <Icons.Plus size={22} strokeWidth={2.4} />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-[15px] font-bold text-slate-900">
+                      {tr("Top Up", "បញ្ចូលទឹកប្រាក់")}
+                    </span>
+                    <span className="block truncate text-[11px] text-slate-400">
+                      {tr("Add money", "បន្ថែមលុយ")}
+                    </span>
+                  </span>
+                </Link>
+              )}
+              {feat("wallet_withdraw") && (
+                <Link
+                  to={P("/wallet/withdraw")}
+                  data-haptic
+                  className="flex items-center gap-3 rounded-2xl bg-white p-3.5 shadow-[0_2px_12px_-4px_rgba(15,40,90,.12)] transition active:scale-[.97] active:bg-slate-50"
+                >
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-red-50 text-red-500">
+                    <Icons.ArrowUpRight size={22} strokeWidth={2.4} />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-[15px] font-bold text-slate-900">
+                      {tr("Withdraw", "ដកប្រាក់")}
+                    </span>
+                    <span className="block truncate text-[11px] text-slate-400">
+                      {tr("To your bank", "ទៅធនាគារ")}
+                    </span>
+                  </span>
+                </Link>
+              )}
+            </div>
           )}
 
           {walletReady && wallet.balance < 0 && (
@@ -47113,16 +47167,22 @@ const CustomerApp = (() => {
                 <Card className="divide-y divide-slate-100 overflow-hidden rounded-2xl">
                   {g.items.map((t) => {
                     const n = Number(t.amount) || 0;
+                    const isWd = t.type === "withdraw";
                     const open =
-                      canOpenTx && t.type === "top_up" && t.id != null;
+                      (canOpenTx && t.type === "top_up" && t.id != null) ||
+                      isWd;
                     const Row = open ? Link : "div";
-                    const [KIcon, tint] = kindOf(t.type, n);
+                    const [KIcon0, tint0] = kindOf(t.type, n);
+                    const KIcon = isWd ? Icons.ArrowUpRight : KIcon0;
+                    const tint = isWd ? "bg-red-50 text-red-500" : tint0;
                     return (
                       <Row
                         key={t.id}
                         {...(open
                           ? {
-                              to: `/customer/wallet/${encodeURIComponent(t.id)}`,
+                              to: isWd
+                                ? "/customer/wallet/withdrawals"
+                                : `/customer/wallet/${encodeURIComponent(t.id)}`,
                             }
                           : {})}
                         className={`flex items-center gap-3 px-4 py-3.5 cb-fade-in ${open ? "active:bg-slate-50" : ""}`}
@@ -47150,6 +47210,12 @@ const CustomerApp = (() => {
                             {n > 0 ? "+" : n < 0 ? "−" : ""}
                             {money(Math.abs(n))}
                           </p>
+                          {isWd && (
+                            <p className="mt-0.5 flex items-center justify-end gap-1 text-[11px] font-semibold text-emerald-600">
+                              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                              {tr("Approved", "បានអនុម័ត")}
+                            </p>
+                          )}
                         </div>
                         {/* same width on every row so the amounts line up */}
                         {open ? (
@@ -47192,6 +47258,480 @@ const CustomerApp = (() => {
     "data:image/png;base64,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";
   const PAY_LOGO_KHQR =
     "data:image/png;base64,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";
+
+  // ---------- Withdrawal (customer) ----------
+  const WD_BANKS = [
+    "ABA Bank",
+    "ACLEDA Bank",
+    "Wing Bank",
+    "Canadia Bank",
+    "Sathapana Bank",
+    "Prince Bank",
+    "Chip Mong Bank",
+    "Vattanac Bank",
+    "Cambodia Public Bank",
+    "Maybank",
+    "Bakong",
+    "TrueMoney",
+    "Pi Pay",
+    "Other",
+  ];
+  const wdCache = { rows: null, at: 0 };
+  // Shrink a picked image to <=1280px JPEG so uploads stay small.
+  const wdCompress = (file) =>
+    new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        const k = Math.min(1, 1280 / Math.max(img.width, img.height));
+        const c = document.createElement("canvas");
+        c.width = Math.round(img.width * k);
+        c.height = Math.round(img.height * k);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        c.toBlob(
+          (b) => (b ? resolve(b) : reject(new Error("img"))),
+          "image/jpeg",
+          0.85,
+        );
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error("img"));
+      };
+      img.src = url;
+    });
+  const wdStatusUi = (s, tr) =>
+    s === "Approved"
+      ? ["bg-emerald-50 text-emerald-700", tr("Approved", "បានអនុម័ត")]
+      : s === "Rejected"
+        ? ["bg-red-50 text-red-600", tr("Rejected", "បានបដិសេធ")]
+        : ["bg-amber-50 text-amber-700", tr("Pending", "កំពុងរង់ចាំ")];
+
+  function WalletWithdrawPage() {
+    const { wallet, walletReady, refreshMoney, tr, me, say, requestPin } =
+      useApp();
+    const nav = useNavigate();
+    const [bank, setBank] = useState("");
+    const [accName, setAccName] = useState("");
+    const [accNo, setAccNo] = useState("");
+    const [amount, setAmount] = useState("");
+    const [remark, setRemark] = useState("");
+    const [qr, setQr] = useState(null); // { blob, url }
+    const [busy, setBusy] = useState(false);
+    const [err, setErr] = useState("");
+    const [pending, setPending] = useState(0);
+    useEffect(() => {
+      refreshMoney();
+      (async () => {
+        const { data } = await supabase
+          .from("withdrawal_requests")
+          .select("amount")
+          .eq("status", "Pending");
+        setPending((data || []).reduce((n, r) => n + Number(r.amount || 0), 0));
+      })();
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+    useEffect(() => () => qr?.url && URL.revokeObjectURL(qr.url), [qr]);
+    const available = Math.max(
+      0,
+      Math.round((wallet.balance - pending) * 100) / 100,
+    );
+    const amt = Number(amount);
+    const pick = async (e) => {
+      const f = e.target.files?.[0];
+      e.target.value = "";
+      if (!f) return;
+      try {
+        const blob = await wdCompress(f);
+        setQr({ blob, url: URL.createObjectURL(blob) });
+      } catch {
+        say(tr("Cannot read this image.", "មិនអាចអានរូបភាពនេះបានទេ។"));
+      }
+    };
+    const submit = async () => {
+      setErr("");
+      if (!bank)
+        return setErr(tr("Please choose a bank.", "សូមជ្រើសរើសធនាគារ។"));
+      if (!accName.trim())
+        return setErr(tr("Enter the account name.", "សូមបញ្ចូលឈ្មោះគណនី។"));
+      if (!accNo.trim())
+        return setErr(tr("Enter the account number.", "សូមបញ្ចូលលេខគណនី។"));
+      if (!(amt > 0))
+        return setErr(
+          tr("Enter a valid amount.", "សូមបញ្ចូលចំនួនទឹកប្រាក់ត្រឹមត្រូវ។"),
+        );
+      if (amt > available)
+        return setErr(
+          tr(
+            `Amount is more than your available balance (${moneyS(available)}).`,
+            `ចំនួនទឹកប្រាក់លើសសមតុល្យដែលមាន (${moneyS(available)})។`,
+          ),
+        );
+      if (!qr)
+        return setErr(
+          tr(
+            "Please upload your bank QR code.",
+            "សូមបញ្ចូលរូប QR ធនាគាររបស់អ្នក។",
+          ),
+        );
+      const ok = await requestPin(amt);
+      if (!ok) return;
+      setBusy(true);
+      try {
+        const path = `${me.id}/${crypto.randomUUID()}.jpg`;
+        const up = await supabase.storage
+          .from("withdrawal-qr")
+          .upload(path, qr.blob, { contentType: "image/jpeg" });
+        if (up.error) throw up.error;
+        const { error } = await supabase.rpc("customer_withdraw_request", {
+          p_bank: bank,
+          p_account_name: accName.trim(),
+          p_account_number: accNo.trim(),
+          p_amount: amt,
+          p_qr_path: path,
+          p_remark: remark.trim() || null,
+        });
+        if (error) {
+          await supabase.storage.from("withdrawal-qr").remove([path]);
+          throw error;
+        }
+        wdCache.rows = null;
+        say(tr("Withdrawal request submitted.", "បានបញ្ជូនសំណើដកប្រាក់ហើយ។"));
+        nav(P("/wallet/withdrawals"), { replace: true });
+      } catch (e) {
+        const m = String(e?.message || e);
+        setErr(
+          /pin_required/.test(m)
+            ? tr(
+                "Please enter your PIN first.",
+                "សូមបញ្ចូល PIN របស់អ្នកជាមុនសិន។",
+              )
+            : /INSUFFICIENT_BALANCE/.test(m)
+              ? tr(
+                  "Your balance is not enough.",
+                  "សមតុល្យរបស់អ្នកមិនគ្រប់គ្រាន់ទេ។",
+                )
+              : m,
+        );
+      } finally {
+        setBusy(false);
+      }
+    };
+    return (
+      <>
+        <Top
+          title={tr("Withdraw", "ដកប្រាក់")}
+          back
+          right={
+            <Link
+              to={P("/wallet/withdrawals")}
+              className="text-[13px] font-semibold bg-white/15 rounded-full px-3 py-1.5 active:bg-white/30"
+            >
+              {tr("History", "ប្រវត្តិ")}
+            </Link>
+          }
+        />
+        <div className="px-4 pt-4 pb-8 space-y-4">
+          <Card className="p-4">
+            <p className="text-[12px] text-slate-500">
+              {tr("Available to withdraw", "ប្រាក់អាចដកបាន")}
+            </p>
+            {walletReady ? (
+              <p className="text-2xl font-extrabold text-blue-600">
+                {moneyS(available)}
+              </p>
+            ) : (
+              <Skeleton className="h-8 w-28 mt-1" />
+            )}
+            {pending > 0 && (
+              <p className="text-[12px] text-amber-600 mt-1">
+                {tr(
+                  `${moneyS(pending)} is held by pending requests`,
+                  `${moneyS(pending)} កំពុងរង់ចាំការអនុម័ត`,
+                )}
+              </p>
+            )}
+          </Card>
+          <Card className="p-4 space-y-3.5">
+            <label className="block">
+              <span className="text-[13px] font-semibold text-slate-700 mb-1.5 block">
+                {tr("Bank", "ធនាគារ")}
+              </span>
+              <select
+                value={bank}
+                onChange={(e) => setBank(e.target.value)}
+                className="w-full h-12 px-3 rounded-xl bg-slate-50 border border-slate-200 text-[16px] text-slate-900"
+              >
+                <option value="">{tr("Select bank", "ជ្រើសរើសធនាគារ")}</option>
+                {WD_BANKS.map((b) => (
+                  <option key={b} value={b}>
+                    {b}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Field
+              label={tr("Account name", "ឈ្មោះគណនី")}
+              v={accName}
+              set={setAccName}
+              ph={tr("Account holder name", "ឈ្មោះម្ចាស់គណនី")}
+            />
+            <Field
+              label={tr("Account number", "លេខគណនី")}
+              v={accNo}
+              set={setAccNo}
+              ph="000 000 000"
+              inputMode="text"
+            />
+            <Field
+              label={tr("Amount (USD)", "ចំនួនទឹកប្រាក់ (USD)")}
+              v={amount}
+              set={(x) => setAmount(x.replace(/[^0-9.]/g, ""))}
+              ph="0.00"
+              inputMode="decimal"
+            />
+            <div>
+              <span className="text-[13px] font-semibold text-slate-700 mb-1.5 block">
+                {tr("Bank QR code", "QR Code ធនាគារ")}
+              </span>
+              {qr ? (
+                <div className="relative w-40">
+                  <img
+                    src={qr.url}
+                    alt="QR"
+                    className="w-40 rounded-xl border border-slate-200"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setQr(null)}
+                    aria-label="Remove"
+                    className="absolute -top-2 -right-2 grid h-7 w-7 place-items-center rounded-full bg-red-500 text-white shadow"
+                  >
+                    <Icons.X size={14} />
+                  </button>
+                </div>
+              ) : (
+                <label className="flex h-28 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-slate-300 text-slate-500 active:bg-slate-50">
+                  <Icons.ImagePlus size={24} />
+                  <span className="text-[13px] font-medium">
+                    {tr("Upload QR image", "ផ្ទុកឡើងរូប QR")}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={pick}
+                  />
+                </label>
+              )}
+            </div>
+            <Field
+              label={tr("Remark (optional)", "កំណត់សម្គាល់ (មិនបង្ខំ)")}
+              v={remark}
+              set={setRemark}
+              ph=""
+            />
+            {err && (
+              <p className="rounded-xl bg-red-50 px-3 py-2 text-[13px] font-medium text-red-600">
+                {err}
+              </p>
+            )}
+            <Btn loading={busy} onClick={submit}>
+              {tr("Submit request", "បញ្ជូនសំណើ")}
+            </Btn>
+            <p className="text-[12px] text-slate-400 text-center">
+              {tr(
+                "Your balance is deducted only after the admin approves.",
+                "សមតុល្យនឹងត្រូវកាត់ក្រោយ Admin អនុម័តប៉ុណ្ណោះ។",
+              )}
+            </p>
+          </Card>
+        </div>
+      </>
+    );
+  }
+
+  function WalletWithdrawalsPage() {
+    const { tr } = useApp();
+    const [rows, setRows] = useState(wdCache.rows);
+    const [loading, setLoading] = useState(!wdCache.rows);
+    const [spin, setSpin] = useState(false);
+    const [f, setF] = useState("All");
+    const [open, setOpen] = useState(null);
+    const load = async (quiet) => {
+      if (!quiet) setSpin(true);
+      const { data, error } = await supabase
+        .from("withdrawal_requests")
+        .select("*")
+        .order("requested_at", { ascending: false })
+        .limit(100);
+      if (!error) {
+        wdCache.rows = data || [];
+        setRows(wdCache.rows);
+      }
+      setLoading(false);
+      setSpin(false);
+    };
+    useEffect(() => {
+      load(!!wdCache.rows);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+    const list = (rows || []).filter((r) => f === "All" || r.status === f);
+    const groupDays = (arr) => {
+      const out = [];
+      arr.forEach((r) => {
+        const k = String(r.requested_at || "").slice(0, 10);
+        const g = out[out.length - 1];
+        if (g && g.key === k) g.items.push(r);
+        else out.push({ key: k, items: [r] });
+      });
+      return out;
+    };
+    const tabs = [
+      ["All", tr("All", "ទាំងអស់")],
+      ["Pending", tr("Pending", "រង់ចាំ")],
+      ["Approved", tr("Approved", "អនុម័ត")],
+      ["Rejected", tr("Rejected", "បដិសេធ")],
+    ];
+    return (
+      <>
+        <Top
+          title={tr("Withdrawal History", "ប្រវត្តិដកប្រាក់")}
+          back
+          right={
+            <button
+              type="button"
+              onClick={() => load(false)}
+              aria-label="Refresh"
+              className="grid h-10 w-10 place-items-center rounded-full bg-white/15 active:bg-white/30"
+            >
+              <Icons.RefreshCw
+                size={17}
+                className={spin ? "animate-spin" : ""}
+              />
+            </button>
+          }
+        />
+        <div className="px-4 pt-4 pb-8 space-y-3">
+          <div className="flex gap-2 overflow-x-auto">
+            {tabs.map(([k, l]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setF(k)}
+                className={`shrink-0 rounded-full px-4 py-1.5 text-[13px] font-semibold ${f === k ? "bg-blue-600 text-white" : "bg-white text-slate-600"}`}
+              >
+                {l}
+              </button>
+            ))}
+          </div>
+          {loading || (spin && !rows) ? (
+            [0, 1, 2].map((i) => (
+              <Skeleton
+                key={i}
+                className="block h-20 w-full rounded-2xl"
+                delay={i * 80}
+              />
+            ))
+          ) : list.length === 0 ? (
+            <Card className="p-6 text-center space-y-3">
+              <p className="text-slate-500 text-sm">
+                {tr("No withdrawal requests.", "មិនមានសំណើដកប្រាក់ទេ។")}
+              </p>
+              <Btn ghost loading={spin} onClick={() => load(false)}>
+                <Icons.RefreshCw size={16} />
+                {tr("Refresh", "ផ្ទុកឡើងវិញ")}
+              </Btn>
+            </Card>
+          ) : (
+            groupDays(list).map((g) => (
+              <div key={g.key} className="space-y-2">
+                <p className="px-1 text-[12px] font-semibold uppercase tracking-wide text-slate-400">
+                  {g.key}
+                </p>
+                <Card className="divide-y divide-slate-100 overflow-hidden rounded-2xl">
+                  {g.items.map((r) => {
+                    const dot =
+                      r.status === "Approved"
+                        ? [
+                            "bg-emerald-500",
+                            "text-emerald-600",
+                            tr("Approved", "បានអនុម័ត"),
+                          ]
+                        : r.status === "Rejected"
+                          ? [
+                              "bg-red-500",
+                              "text-red-600",
+                              tr("Rejected", "បានបដិសេធ"),
+                            ]
+                          : [
+                              "bg-amber-500",
+                              "text-amber-600",
+                              tr("Pending", "កំពុងរង់ចាំ"),
+                            ];
+                    return (
+                      <button
+                        key={r.id}
+                        type="button"
+                        className="w-full px-4 py-3.5 text-left"
+                        onClick={() => setOpen(open === r.id ? null : r.id)}
+                      >
+                        <div className="flex items-center gap-3">
+                          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-red-50 text-red-500">
+                            <Icons.ArrowUpRight size={20} strokeWidth={2.4} />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-[14px] font-semibold text-slate-900">
+                              {tr("Withdraw", "ដកប្រាក់")}
+                            </p>
+                            <p className="truncate text-xs text-slate-400">
+                              {fmtDate(r.requested_at)} · {r.bank_name}
+                            </p>
+                          </div>
+                          <div className="text-right">
+                            <p className="text-[15px] font-bold text-red-600">
+                              −{moneyS(r.amount)}
+                            </p>
+                            <p
+                              className={`mt-0.5 flex items-center justify-end gap-1 text-[11px] font-semibold ${dot[1]}`}
+                            >
+                              <span
+                                className={`h-1.5 w-1.5 rounded-full ${dot[0]}`}
+                              />
+                              {dot[2]}
+                            </p>
+                          </div>
+                        </div>
+                        {open === r.id && (
+                          <div className="mt-2.5 space-y-0.5 rounded-xl bg-slate-50 px-3 py-2 text-[12px] text-slate-600">
+                            <p>{r.ref_no}</p>
+                            <p>
+                              {r.account_name} · {r.account_number}
+                            </p>
+                            {r.remark && (
+                              <p>
+                                {tr("Remark", "កំណត់សម្គាល់")}: {r.remark}
+                              </p>
+                            )}
+                            {r.status === "Rejected" && r.reject_reason && (
+                              <p className="font-semibold text-red-600">
+                                {tr("Reason", "មូលហេតុ")}: {r.reject_reason}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
+                </Card>
+              </div>
+            ))
+          )}
+        </div>
+      </>
+    );
+  }
 
   function WalletOnlineTopUpPage() {
     const { wallet, walletReady, refreshMoney, tr, dark } = useApp();
@@ -56171,6 +56711,26 @@ const CustomerApp = (() => {
               element={
                 <Gate k="wallet">
                   <WalletPage />
+                </Gate>
+              }
+            />
+            <Route
+              path="wallet/withdraw"
+              element={
+                <Gate k="wallet">
+                  <Gate k="wallet_withdraw">
+                    <WalletWithdrawPage />
+                  </Gate>
+                </Gate>
+              }
+            />
+            <Route
+              path="wallet/withdrawals"
+              element={
+                <Gate k="wallet">
+                  <Gate k="wallet_withdraw">
+                    <WalletWithdrawalsPage />
+                  </Gate>
                 </Gate>
               }
             />
@@ -77248,6 +77808,7 @@ const BO_TYPE_LABELS = {
   shipping_payment_cash: "Shipping Fee (Cash)",
   shop_order_payment_wallet: "Shop Order (Wallet)",
   shop_order_refund_wallet: "Shop Order Refund",
+  withdraw: "Withdraw",
 };
 const boMoney = (v) =>
   `${Number(v || 0) < 0 ? "-" : ""}$${Math.abs(Number(v || 0)).toLocaleString(
@@ -83083,7 +83644,11 @@ function CustomerDetailPage() {
           r?.id != null &&
           (r.type === "top_up" || r.type === "top_up_reversal")
         ? `/wallet-top-up/${encodeURIComponent(r.id)}`
-        : null;
+        : hasPermission(user, "withdrawal.view") &&
+            r?.id != null &&
+            r.type === "withdraw"
+          ? `/withdrawals/tx/${encodeURIComponent(r.id)}`
+          : null;
   const txCols = [
     {
       key: "created_at",
@@ -83118,6 +83683,7 @@ function CustomerDetailPage() {
             cn_order_payment_wallet: "CN order payment (wallet)",
             shop_order_payment_wallet: "Shop order payment (wallet)",
             shop_order_refund_wallet: "Shop order refund (wallet)",
+            withdraw: "Withdraw",
             cn_order_refund: "CN order refund",
             cn_order_refund_reversal: "CN order refund reversed",
           }[r.type] || r.type;
@@ -86549,8 +87115,264 @@ const auditKeyLabel = (k) =>
     .replace(/_/g, " ")
     .replace(/^./, (c) => c.toUpperCase());
 
+// Every key/value of one audit entry as a flat list (used by the compact cell
+// and by the detail popup).
+function auditEntries(r) {
+  const m = r?.metadata || {};
+  if (m.changes)
+    return Object.entries(m.changes).map(([k, v]) =>
+      v && typeof v === "object"
+        ? {
+            k,
+            label: auditKeyLabel(k),
+            from: String(v.from ?? "—"),
+            to: String(v.to ?? "—"),
+          }
+        : { k, label: auditKeyLabel(k), note: "changed" },
+    );
+  return Object.entries(m.data || {}).map(([k, v]) => ({
+    k,
+    label: auditKeyLabel(k),
+    val: String(v),
+  }));
+}
+
+function AuditDetailModal({ row, onClose }) {
+  useEffect(() => {
+    const onKey = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  if (!row) return null;
+  const items = auditEntries(row);
+  const when = new Date(row.created_at);
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[100000] grid place-items-center bg-slate-900/50 p-4 backdrop-blur-[2px]"
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+      role="dialog"
+      aria-modal="true"
+    >
+      <div className="w-full max-w-lg max-h-[85vh] flex flex-col rounded-2xl bg-white shadow-2xl overflow-hidden">
+        <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+          <div className="min-w-0">
+            <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-bold text-blue-700">
+              {row.module}
+            </span>
+            <p className="mt-1.5 font-bold text-slate-900 break-words">
+              {row.summary || row.action}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="shrink-0 rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+          >
+            <Icons.X size={18} />
+          </button>
+        </div>
+        <div className="overflow-y-auto px-5 py-4 space-y-4">
+          <div className="grid grid-cols-2 gap-3 text-sm">
+            <div>
+              <p className="text-[11px] font-semibold uppercase text-slate-400">
+                When
+              </p>
+              <p className="text-slate-800">
+                {when.toLocaleString("en-GB", {
+                  timeZone: "Asia/Phnom_Penh",
+                  weekday: "short",
+                  day: "2-digit",
+                  month: "short",
+                  year: "numeric",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  second: "2-digit",
+                })}{" "}
+                <span className="text-xs text-slate-400">(GMT+7)</span>
+              </p>
+            </div>
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold uppercase text-slate-400">
+                By
+              </p>
+              <p className="font-semibold text-slate-800 break-words">
+                {row.actor_name || "—"}
+              </p>
+              {row.actor_email && (
+                <p className="text-xs text-slate-500 break-all">
+                  {row.actor_email}
+                </p>
+              )}
+            </div>
+            {row.target_id && (
+              <div className="col-span-2 min-w-0">
+                <p className="text-[11px] font-semibold uppercase text-slate-400">
+                  Reference
+                </p>
+                <p className="font-mono text-sm text-slate-800 break-all">
+                  {row.target_id}
+                </p>
+              </div>
+            )}
+          </div>
+          <div>
+            <p className="mb-2 text-[11px] font-semibold uppercase text-slate-400">
+              Details
+            </p>
+            {items.length ? (
+              <div className="divide-y divide-slate-100 rounded-xl border border-slate-100">
+                {items.map((it) => (
+                  <div key={it.k} className="px-3 py-2.5">
+                    <p className="text-xs font-semibold text-slate-500">
+                      {it.label}
+                    </p>
+                    {it.note ? (
+                      <p className="text-sm text-slate-800">{it.note}</p>
+                    ) : it.val !== undefined ? (
+                      <p className="text-sm text-slate-900 break-words">
+                        {it.val}
+                      </p>
+                    ) : (
+                      <div className="mt-0.5 space-y-0.5 text-sm">
+                        <p className="text-slate-500 break-words line-through decoration-slate-300">
+                          {it.from}
+                        </p>
+                        <p className="font-semibold text-slate-900 break-words">
+                          {it.to}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-slate-400">No extra details.</p>
+            )}
+          </div>
+        </div>
+        <div className="border-t border-slate-100 px-5 py-3 text-right">
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-9 rounded-lg bg-slate-100 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-200"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+// Hover card (like the branch list in Customers): move the mouse over the
+// Details cell and a small card lists everything; click pins it open (touch).
+function AuditHoverCard({ row, children, onOpen }) {
+  const ref = useRef(null);
+  const timer = useRef(null);
+  const pinned = useRef(false);
+  const [pos, setPos] = useState(null);
+  const items = auditEntries(row);
+  const W = 360;
+  const open = () => {
+    clearTimeout(timer.current);
+    const el = ref.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const left = Math.min(Math.max(8, r.left), window.innerWidth - W - 8);
+    const below = window.innerHeight - r.bottom;
+    const up = below < 300 && r.top > below;
+    setPos(
+      up
+        ? { left, bottom: window.innerHeight - r.top + 6 }
+        : { left, top: r.bottom + 6 },
+    );
+  };
+  const close = () => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      if (!pinned.current) setPos(null);
+    }, 140);
+  };
+  useEffect(() => {
+    if (!pos) return undefined;
+    const hide = () => {
+      pinned.current = false;
+      setPos(null);
+    };
+    const onDown = (e) => {
+      if (
+        pinned.current &&
+        !e.target.closest?.("[data-audit-card]") &&
+        !ref.current?.contains(e.target)
+      )
+        hide();
+    };
+    const onKey = (e) => e.key === "Escape" && hide();
+    document.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", hide, true);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", hide, true);
+    };
+  }, [pos]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return (
+    <div
+      ref={ref}
+      onMouseEnter={open}
+      onMouseLeave={close}
+      onClick={() => {
+        // Click = full dialog; the hover card steps aside.
+        clearTimeout(timer.current);
+        pinned.current = false;
+        setPos(null);
+        onOpen && onOpen(row);
+      }}
+      className="cursor-pointer"
+    >
+      {children}
+      {pos &&
+        items.length > 0 &&
+        createPortal(
+          <div
+            data-audit-card
+            onMouseEnter={() => clearTimeout(timer.current)}
+            onMouseLeave={close}
+            style={{ position: "fixed", zIndex: 100000, width: W, ...pos }}
+            className="max-h-[60vh] overflow-y-auto rounded-xl border border-slate-200 bg-white py-1.5 shadow-[0_12px_32px_-8px_rgba(15,23,42,.25)]"
+          >
+            {items.map((it) => (
+              <div key={it.k} className="px-3.5 py-2 hover:bg-slate-50">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                  {it.label}
+                </p>
+                {it.note ? (
+                  <p className="text-sm text-slate-800">{it.note}</p>
+                ) : it.val !== undefined ? (
+                  <p className="text-sm text-slate-900 break-words">{it.val}</p>
+                ) : (
+                  <p className="text-sm break-words">
+                    <span className="text-slate-500">{it.from}</span>
+                    <span className="mx-1.5 text-slate-400">→</span>
+                    <b className="text-slate-900">{it.to}</b>
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>,
+          document.body,
+        )}
+    </div>
+  );
+}
+
 // ---- Audit Logs: Who / What / When, written by DB triggers (audit_row_change) ----
 function AuditLogsPage() {
+  const [openRow, setOpenRow] = useState(null);
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -86625,37 +87447,40 @@ function AuditLogsPage() {
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const view = filtered.slice(page * pageSize, page * pageSize + pageSize);
 
+  // Compact cell: the first two items on one line each (cut short), the rest
+  // lives in the popup that opens on click.
   const detail = (r) => {
-    const m = r.metadata || {};
-    if (m.changes) {
-      return Object.entries(m.changes)
-        .slice(0, 4)
-        .map(([k, v]) =>
-          v && typeof v === "object" ? (
-            <div key={k} className="break-words text-xs text-slate-600">
-              <b className="text-slate-800">{auditKeyLabel(k)}</b>:{" "}
-              {String(v.from ?? "—")} →{" "}
-              <b className="text-slate-900">{String(v.to ?? "—")}</b>
+    const items = auditEntries(r);
+    if (!items.length) return <span className="text-slate-400">—</span>;
+    const clip = (t, n = 34) => (t.length > n ? t.slice(0, n) + "…" : t);
+    const long = items.some(
+      (it) => (it.val || it.from || it.to || "").length > 34,
+    );
+    const more = items.length > 2 || long;
+    return (
+      <AuditHoverCard row={r} onOpen={setOpenRow}>
+        <div className="block w-full max-w-[280px] text-left">
+          {items.slice(0, 2).map((it) => (
+            <div key={it.k} className="truncate text-xs text-slate-600">
+              <b className="text-slate-800">{it.label}</b>
+              {it.note
+                ? " changed"
+                : it.val !== undefined
+                  ? `: ${clip(it.val)}`
+                  : `: ${clip(it.from, 16)} → `}
+              {it.to !== undefined && (
+                <b className="text-slate-900">{clip(it.to, 16)}</b>
+              )}
             </div>
-          ) : (
-            <div key={k} className="break-words text-xs text-slate-600">
-              <b className="text-slate-800">{auditKeyLabel(k)}</b> changed
-            </div>
-          ),
-        );
-    }
-    const d = m.data || {};
-    const parts = Object.entries(d).slice(0, 6);
-    return parts.length ? (
-      <div className="space-y-0.5">
-        {parts.map(([k, v]) => (
-          <div key={k} className="break-words text-xs text-slate-600">
-            <b className="text-slate-800">{auditKeyLabel(k)}</b>: {String(v)}
-          </div>
-        ))}
-      </div>
-    ) : (
-      <span className="text-slate-400">—</span>
+          ))}
+          {more && (
+            <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600">
+              <Icons.Eye size={12} />
+              {items.length > 2 ? `View all (${items.length})` : "View details"}
+            </span>
+          )}
+        </div>
+      </AuditHoverCard>
     );
   };
 
@@ -86820,6 +87645,7 @@ function AuditLogsPage() {
           }}
         />
       </div>
+      <AuditDetailModal row={openRow} onClose={() => setOpenRow(null)} />
     </div>
   );
 }
@@ -90327,6 +91153,1386 @@ function ServiceChargeDetailPage({ byTx = false }) {
           onDone={() => {
             setAction(null);
             setReload((n) => n + 1);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+// ============================================================
+// WITHDRAWAL REQUESTS (Finance) — /withdrawals
+// Customers request a withdrawal in the app; staff verify the bank details,
+// then Approve (wallet is deducted, transaction "Withdraw") or Reject.
+// Staff can also create a request on behalf of a customer.
+// ============================================================
+const WD_ADMIN_BANKS = [
+  "ABA Bank",
+  "ACLEDA Bank",
+  "Wing Bank",
+  "Canadia Bank",
+  "Sathapana Bank",
+  "Prince Bank",
+  "Chip Mong Bank",
+  "Vattanac Bank",
+  "Cambodia Public Bank",
+  "Maybank",
+  "Bakong",
+  "TrueMoney",
+  "Pi Pay",
+  "Other",
+];
+const wdDT = (v) => {
+  try {
+    return new Date(v).toLocaleString("en-GB", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return String(v || "");
+  }
+};
+const wdAdminCache = { rows: null };
+const wdBadge = (s) =>
+  s === "Approved"
+    ? "bg-emerald-50 text-emerald-700"
+    : s === "Rejected"
+      ? "bg-red-50 text-red-600"
+      : "bg-amber-50 text-amber-700";
+const wdErr = (e) => {
+  const m = String(e?.message || e || "");
+  if (/INSUFFICIENT_BALANCE/.test(m))
+    return m.replace(/^.*INSUFFICIENT_BALANCE:?/, "Not enough balance:");
+  return m;
+};
+
+function WithdrawQrImage({ path }) {
+  const [url, setUrl] = useState("");
+  const [view, setView] = useState(false);
+  useEffect(() => {
+    let dead = false;
+    if (!path) return;
+    supabase.storage
+      .from("withdrawal-qr")
+      .createSignedUrl(path, 600)
+      .then(({ data }) => !dead && setUrl(data?.signedUrl || ""));
+    return () => {
+      dead = true;
+    };
+  }, [path]);
+  if (!path) return <p className="text-sm text-slate-400">No QR uploaded</p>;
+  if (!url) return <Skeleton className="block h-48 w-48 rounded-xl" />;
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setView(true)}
+        className="group relative block cursor-zoom-in"
+        title="View"
+      >
+        <img
+          src={url}
+          alt="Bank QR"
+          className="max-h-72 rounded-xl border border-slate-200"
+        />
+        <span className="absolute inset-0 grid place-items-center rounded-xl bg-slate-900/0 opacity-0 transition group-hover:bg-slate-900/30 group-hover:opacity-100">
+          <span className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-slate-800 shadow">
+            <Icons.Eye size={14} /> View
+          </span>
+        </span>
+      </button>
+      {view &&
+        createPortal(
+          <AirImageViewer
+            images={[{ url, name: "Bank QR" }]}
+            onClose={() => setView(false)}
+          />,
+          document.body,
+        )}
+    </>
+  );
+}
+
+function WithdrawalByTxRedirect() {
+  const { txId } = useParams();
+  const navigate = useNavigate();
+  const [missing, setMissing] = useState(false);
+  useEffect(() => {
+    let dead = false;
+    supabase
+      .from("withdrawal_requests")
+      .select("id")
+      .eq("wallet_tx_id", txId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (dead) return;
+        if (data?.id)
+          navigate(`/withdrawals/${encodeURIComponent(data.id)}`, {
+            replace: true,
+          });
+        else setMissing(true);
+      });
+    return () => {
+      dead = true;
+    };
+  }, [txId, navigate]);
+  return missing ? (
+    <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-slate-500">
+      Withdrawal request not found for this transaction.
+    </div>
+  ) : (
+    <Skeleton className="block h-96 w-full rounded-2xl" />
+  );
+}
+
+function WithdrawalDetailPage() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const canApprove = hasPermission(user, "withdrawal.approve");
+  const [row, setRow] = useState(
+    () => (wdAdminCache.rows || []).find((r) => r.id === id) || null,
+  );
+  const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState("details");
+  const [history, setHistory] = useState([]);
+  const [reloadN, setReloadN] = useState(0);
+  const [invoice, setInvoice] = useState(null);
+  const company = useSystemSettings()?.company;
+  const [busy, setBusy] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const [rejecting, setRejecting] = useState(false);
+  const [reason, setReason] = useState("");
+  const [err, setErr] = useState("");
+  const load = React.useCallback(async () => {
+    const { data, error } = await supabase
+      .from("withdrawal_requests")
+      .select("*, customers(customer_code,name,phone,email,balance,avatar_url)")
+      .eq("id", id)
+      .maybeSingle();
+    if (!error && data) {
+      setRow(data);
+      if (wdAdminCache.rows)
+        wdAdminCache.rows = wdAdminCache.rows.map((r) =>
+          r.id === id ? data : r,
+        );
+      const h = await supabase
+        .from("wallet_transactions")
+        .select("*")
+        .eq("customer_id", data.customer_id)
+        .order("created_at", { ascending: false })
+        .limit(200);
+      setHistory(h.data || []);
+    }
+    setLoading(false);
+  }, [id]);
+  useEffect(() => {
+    load();
+  }, [load, reloadN]);
+  function openVoucher() {
+    const html = topUpInvoiceHtml({
+      company,
+      customer: {
+        code: c.customer_code || String(row.customer_id),
+        name: c.name || "—",
+        phone: c.phone || "—",
+      },
+      rows: [
+        {
+          ref: row.ref_no,
+          date: wdDT(row.requested_at),
+          method: `${row.bank_name} · ${row.account_name} · ${row.account_number}`,
+          note: row.remark,
+          amount: row.amount,
+        },
+      ],
+      issuedBy: user?.name || "—",
+      when: invoiceStamp(),
+    })
+      .replace(/Top Up Invoice/g, "Withdrawal Voucher")
+      .replace(">Source<", ">Bank / Account<")
+      .replace("Top Up Amount (USD)", "Withdraw Amount (USD)");
+    setInvoice(html);
+  }
+  const c = row?.customers || {};
+  const cell =
+    "grid grid-cols-[170px_1fr] items-center gap-3 border-t border-slate-100 px-5 py-3 text-sm";
+  const sect = (t) => (
+    <div className="border-t border-slate-100 bg-slate-50 px-5 py-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+      {t}
+    </div>
+  );
+  const rowL = (k, v, mono) => (
+    <div className={cell}>
+      <span className="text-slate-500">{k}</span>
+      <span
+        className={`font-medium text-slate-900 break-all ${mono ? "font-mono" : ""}`}
+      >
+        {v || <span className="text-slate-400">—</span>}
+      </span>
+    </div>
+  );
+  const copyable = (v) =>
+    v ? (
+      <span className="inline-flex items-center gap-3">
+        <span>{v}</span>
+        <button
+          type="button"
+          className="text-xs font-bold text-blue-600 hover:underline"
+          onClick={() => {
+            navigator.clipboard?.writeText(String(v));
+            emitCBToast("success", "Copied", String(v));
+          }}
+        >
+          Copy
+        </button>
+      </span>
+    ) : null;
+  async function approve() {
+    setMenu(false);
+    if (
+      !(await confirmDialog({
+        title: "Approve withdrawal?",
+        message: `${money(row.amount)} will be deducted from ${c.name || "the customer"}'s wallet.`,
+        confirmText: "Approve",
+        tone: "primary",
+      }))
+    )
+      return;
+    setBusy(true);
+    setErr("");
+    const { error } = await supabase.rpc("admin_withdraw_approve", {
+      p_id: row.id,
+      p_note: null,
+    });
+    setBusy(false);
+    if (error) return setErr(wdErr(error));
+    emitCBToast(
+      "success",
+      "Approved",
+      `${row.ref_no} approved. Wallet deducted.`,
+    );
+    load();
+  }
+  async function reject() {
+    if (!reason.trim()) return setErr("Enter the reject reason.");
+    setBusy(true);
+    setErr("");
+    const { error } = await supabase.rpc("admin_withdraw_reject", {
+      p_id: row.id,
+      p_reason: reason.trim(),
+    });
+    setBusy(false);
+    if (error) return setErr(wdErr(error));
+    emitCBToast("success", "Rejected", `${row.ref_no} rejected.`);
+    setRejecting(false);
+    setReason("");
+    load();
+  }
+  const pending = row?.status === "Pending";
+  const trail = row
+    ? [
+        row.processed_at && {
+          at: row.processed_at,
+          tone: row.status === "Approved" ? "text-emerald-600" : "text-red-600",
+          label: row.status === "Approved" ? "Approved" : "Rejected",
+          by: row.processed_by,
+          note: row.reject_reason || row.admin_note,
+        },
+        {
+          at: row.requested_at,
+          tone: "text-blue-600",
+          label: "Submitted",
+          by: row.requested_by,
+          note: row.remark,
+        },
+      ].filter(Boolean)
+    : [];
+  const sk = (cls) => <Skeleton className={`block rounded-lg ${cls}`} />;
+  return (
+    <div className="w-full min-w-0">
+      <div className="mb-5 flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          onClick={() => navigate("/withdrawals")}
+          className="grid h-10 w-10 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+        >
+          <Icons.ArrowLeft size={18} />
+        </button>
+        <h1 className="cb-page-title text-2xl font-extrabold text-slate-900">
+          Withdrawal Request Details
+        </h1>
+        <div className="relative ml-auto flex items-center gap-2 print:hidden">
+          <button
+            type="button"
+            onClick={openVoucher}
+            disabled={!row}
+            className="flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+          >
+            <Icons.Printer size={15} /> Print
+          </button>
+          {row && pending && canApprove && (
+            <>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={approve}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-emerald-600 px-5 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
+              >
+                <Icons.Check size={16} /> Accept
+              </button>
+              <button
+                type="button"
+                onClick={() => setMenu((v) => !v)}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Action <Icons.ChevronDown size={15} />
+              </button>
+              {menu && (
+                <>
+                  <div
+                    className="fixed inset-0 z-10"
+                    onClick={() => setMenu(false)}
+                  />
+                  <div className="absolute right-0 top-12 z-20 w-44 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-lg">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenu(false);
+                        setRejecting(true);
+                      }}
+                      className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm font-semibold text-red-600 hover:bg-red-50"
+                    >
+                      <Icons.X size={15} /> Reject
+                    </button>
+                  </div>
+                </>
+              )}
+            </>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setLoading(true);
+              setReloadN((n) => n + 1);
+            }}
+            title="Refresh"
+            className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+          >
+            <Icons.RefreshCw
+              size={15}
+              className={loading ? "animate-spin" : ""}
+            />
+          </button>
+        </div>
+      </div>
+
+      {!row ? (
+        loading ? (
+          <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6">
+            <div className="flex items-center gap-4">
+              {sk("h-14 w-14 !rounded-full")}
+              <div className="space-y-2">
+                {sk("h-5 w-48")}
+                {sk("h-3 w-64")}
+              </div>
+              <div className="ml-auto space-y-2">
+                {sk("h-3 w-24")}
+                {sk("h-7 w-28")}
+              </div>
+            </div>
+            {sk("h-9 w-56")}
+            {sk("h-20 w-full")}
+            {sk("h-72 w-full")}
+          </div>
+        ) : (
+          <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-slate-500">
+            Withdrawal request not found.
+          </div>
+        )
+      ) : (
+        <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div className="flex flex-wrap items-center gap-4 px-6 py-5">
+            <div className="relative grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-full border border-slate-200 bg-slate-50 text-slate-400">
+              {c.avatar_url ? (
+                <img
+                  src={c.avatar_url}
+                  alt=""
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <Icons.UserRound size={26} />
+              )}
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="truncate text-lg font-extrabold text-slate-900">
+                  {c.name || "—"}
+                </span>
+                {c.customer_code && (
+                  <Link
+                    to={`/customers/${encodeURIComponent(c.customer_code)}`}
+                    title="Open customer"
+                    className="text-slate-400 hover:text-blue-600"
+                  >
+                    <Icons.Link2 size={15} />
+                  </Link>
+                )}
+              </div>
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-slate-500">
+                <span className="font-mono">
+                  ID {c.customer_code ? fmtCustomerId(c.customer_code) : "—"}
+                </span>
+                {c.phone && <span className="font-mono">{c.phone}</span>}
+              </div>
+            </div>
+            <div className="ml-auto text-right">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Wallet balance
+              </div>
+              <div
+                className={`text-2xl font-extrabold ${Number(c.balance) < 0 ? "text-red-600" : "text-emerald-700"}`}
+              >
+                {moneyS(c.balance || 0)} USD
+              </div>
+            </div>
+          </div>
+          <div className="flex gap-6 border-b border-slate-200 px-5 print:hidden">
+            {[
+              ["details", "Details"],
+              ["tx", `Transaction (${history.length})`],
+            ].map(([k, l]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setTab(k)}
+                className={`-mb-px cbx-tabline border-b-2 px-1 py-3 text-sm font-bold ${tab === k ? "border-blue-600 text-blue-700" : "border-transparent text-slate-500 hover:border-blue-600 hover:text-blue-700"}`}
+              >
+                {l}
+              </button>
+            ))}
+          </div>
+
+          {tab === "details" ? (
+            <div className="m-6 overflow-hidden rounded-xl border border-slate-200">
+              <div className="bg-slate-50 px-5 py-2 text-xs italic text-slate-500">
+                All times shown in ICT (UTC+7) · Phnom Penh
+              </div>
+              <div className="grid gap-4 border-t border-slate-100 px-5 py-4 sm:grid-cols-4">
+                <div>
+                  <div className="text-xs text-slate-500">Amount</div>
+                  <div className="mt-1 text-2xl font-extrabold text-red-600">
+                    -{money(row.amount)} USD
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-slate-500">Customer</div>
+                  <div className="mt-1 font-bold text-slate-900">
+                    {c.name || "—"}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-slate-500">Requested</div>
+                  <div className="mt-1 font-bold font-mono text-slate-900">
+                    {wdDT(row.requested_at)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-slate-500">Status</div>
+                  <div className="mt-1">
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${wdBadge(row.status)}`}
+                    >
+                      ● {row.status}
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <div className="grid lg:grid-cols-[minmax(0,1fr)_380px]">
+                <div>
+                  {sect("Request")}
+                  {rowL("Reference", copyable(row.ref_no), true)}
+                  {rowL(
+                    "Operation Type",
+                    <span className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-2 py-0.5 text-xs font-bold text-red-600">
+                      <Icons.ArrowUp size={12} /> Withdraw
+                    </span>,
+                  )}
+                  {rowL(
+                    "Source Type",
+                    <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-semibold">
+                      {row.source === "Admin"
+                        ? "Admin request"
+                        : "Mobile request"}
+                    </span>,
+                  )}
+                  {rowL("Requested by", row.requested_by, true)}
+                  {rowL("Remark", row.remark)}
+                  {sect("Destination Account")}
+                  {rowL("Bank Name", row.bank_name)}
+                  {rowL("Account Name", row.account_name)}
+                  {rowL("Account Number", copyable(row.account_number), true)}
+                  {sect("Approval")}
+                  {rowL("Proceed By", row.processed_by, true)}
+                  {rowL(
+                    "Proceed At",
+                    row.processed_at ? wdDT(row.processed_at) : "",
+                  )}
+                  {rowL("Note", row.reject_reason || row.admin_note)}
+                  {sect("Audit Trail")}
+                  {trail.map((t, i) => (
+                    <div
+                      key={i}
+                      className="grid grid-cols-[170px_1fr] gap-3 border-t border-slate-100 px-5 py-3 text-sm"
+                    >
+                      <span className="font-mono text-xs text-slate-500">
+                        {wdDT(t.at)}
+                      </span>
+                      <div>
+                        <span className={`font-bold ${t.tone}`}>
+                          ● {t.label}
+                        </span>
+                        {t.by && (
+                          <span className="text-slate-600"> · {t.by}</span>
+                        )}
+                        {t.note && (
+                          <div className="mt-0.5 text-xs italic text-slate-400">
+                            {t.note}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="border-t border-slate-100 lg:border-l">
+                  {sect("Evidence · Bank QR")}
+                  <div className="p-4">
+                    <WithdrawQrImage path={row.qr_path} />
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="p-5">
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="text-lg font-extrabold text-blue-700">
+                  Transaction History
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoading(true);
+                    setReloadN((n) => n + 1);
+                  }}
+                  className="flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <Icons.RefreshCw
+                    size={14}
+                    className={loading ? "animate-spin" : ""}
+                  />{" "}
+                  Refresh
+                </button>
+              </div>
+              <div className="overflow-hidden rounded-xl border border-slate-200">
+                <DataTable
+                  caption="Customer wallet transactions"
+                  rows={history}
+                  rowKey={(r) => r.id}
+                  minWidth={760}
+                  loading={loading && history.length === 0}
+                  skeletonRows={5}
+                  emptyTitle="No transactions."
+                  onRowClick={(r) => {
+                    if (r.type === "top_up" || r.type === "top_up_reversal")
+                      navigate(`/wallet-top-up/${encodeURIComponent(r.id)}`);
+                    else if (r.type === "withdraw") {
+                      navigate(`/withdrawals/tx/${encodeURIComponent(r.id)}`);
+                    } else if (
+                      r.type === "service_charge" &&
+                      hasPermission(user, "service_charge.view")
+                    )
+                      navigate(
+                        `/service-charge/tx/${encodeURIComponent(r.id)}`,
+                      );
+                  }}
+                  columns={[
+                    {
+                      key: "id",
+                      label: "ID",
+                      render: (r) => (
+                        <span
+                          className={`font-mono text-xs ${String(r.id) === String(row.wallet_tx_id) ? "font-bold text-blue-700" : "text-slate-600"}`}
+                        >
+                          {wtdRef(r)}
+                        </span>
+                      ),
+                    },
+                    {
+                      key: "type",
+                      label: "Operation Type",
+                      render: (r) => wtdTypeBadge(r.type),
+                    },
+                    {
+                      key: "amount",
+                      label: "Amount",
+                      render: (r) => {
+                        const n = Number(r.amount) || 0;
+                        const neg =
+                          n < 0 ||
+                          [
+                            "top_up_reversal",
+                            "withdraw",
+                            "withdrawal",
+                            "debit",
+                            "payment",
+                          ].includes(r.type);
+                        return (
+                          <span
+                            className={`font-bold ${neg ? "text-red-600" : "text-slate-800"}`}
+                          >
+                            {neg ? "−" : ""}
+                            {money(Math.abs(n))}
+                          </span>
+                        );
+                      },
+                    },
+                    {
+                      key: "note",
+                      label: "Source / Note",
+                      wrap: true,
+                      render: (r) => (
+                        <span className="text-slate-600">{r.note || "—"}</span>
+                      ),
+                    },
+                    {
+                      key: "created",
+                      label: "Created At",
+                      render: (r) => (
+                        <>
+                          <div className="font-semibold text-slate-800">
+                            {wtdStamp(r.created_at).slice(0, 16)}
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            {wtdAgo(r.created_at)}
+                          </div>
+                        </>
+                      ),
+                    },
+                    {
+                      key: "status",
+                      label: "Status",
+                      render: (r) =>
+                        r.reversed_at ? (
+                          <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">
+                            Reversed
+                          </span>
+                        ) : (
+                          <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">
+                            Approved
+                          </span>
+                        ),
+                    },
+                  ]}
+                />
+              </div>
+            </div>
+          )}
+          {err && (
+            <p className="mx-6 mb-6 rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-600">
+              {err}
+            </p>
+          )}
+        </div>
+      )}
+
+      {invoice && (
+        <InvoicePreviewModal
+          title="Withdrawal Voucher Preview"
+          html={invoice}
+          onClose={() => setInvoice(null)}
+        />
+      )}
+      {rejecting &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[150] flex items-center justify-center bg-slate-900/45 p-4"
+            onClick={() => setRejecting(false)}
+          >
+            <div
+              className="w-full max-w-md space-y-3 rounded-2xl bg-white p-6 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h2 className="text-lg font-extrabold text-slate-900">
+                Reject {row?.ref_no}
+              </h2>
+              <textarea
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="Reject reason (shown to the customer)"
+                rows={4}
+                autoFocus
+                className="w-full rounded-xl border border-slate-300 p-3 text-sm outline-none focus:border-red-400"
+              />
+              {err && <p className="text-sm font-medium text-red-600">{err}</p>}
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRejecting(false)}
+                  className="h-10 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-600"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={reject}
+                  className="h-10 rounded-xl bg-red-600 px-5 text-sm font-bold text-white disabled:opacity-60"
+                >
+                  Confirm Reject
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
+    </div>
+  );
+}
+
+function WithdrawCreateModal({ onClose, onDone }) {
+  const [searchType, setSearchType] = useState("id");
+  const [q, setQ] = useState("");
+  const [results, setResults] = useState([]);
+  const [searching, setSearching] = useState(false);
+  const [customer, setCustomer] = useState(null);
+  const [bank, setBank] = useState("");
+  const [accName, setAccName] = useState("");
+  const [accNo, setAccNo] = useState("");
+  const [amount, setAmount] = useState("");
+  const [remark, setRemark] = useState("");
+  const [file, setFile] = useState(null);
+  const [preview, setPreview] = useState("");
+  const [over, setOver] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const reqId = useRef(0);
+  const fileRef = useRef(null);
+  const amt = Number(amount);
+  const valid =
+    !!customer &&
+    !!bank &&
+    !!accName.trim() &&
+    !!accNo.trim() &&
+    Number.isFinite(amt) &&
+    amt > 0;
+  const placeholder =
+    WTU_SEARCH_TYPES.find((t) => t[0] === searchType)?.[2] || "Search…";
+  const label = "mb-2 block text-[15px] font-semibold text-slate-900";
+  const field =
+    "h-12 w-full rounded-lg border border-slate-300 bg-white px-3.5 text-[15px] font-medium text-slate-900 shadow-sm transition placeholder:font-normal placeholder:text-slate-500 focus:border-slate-500";
+
+  useEffect(() => {
+    if (!file) {
+      setPreview("");
+      return undefined;
+    }
+    const u = URL.createObjectURL(file);
+    setPreview(u);
+    return () => URL.revokeObjectURL(u);
+  }, [file]);
+
+  useEffect(() => {
+    const term = q.trim();
+    if (customer || term.length < 1 || !supabase) {
+      setResults([]);
+      setSearching(false);
+      return;
+    }
+    setSearching(true);
+    const my = ++reqId.current;
+    const t = setTimeout(async () => {
+      const safe = term.replace(/[,()%]/g, " ");
+      let query = supabase
+        .from("customers")
+        .select("id, customer_code, name, phone, balance");
+      if (searchType === "id")
+        query = query.ilike("customer_code", `%${safe}%`);
+      else if (searchType === "name") query = query.ilike("name", `%${safe}%`);
+      else query = query.ilike("phone", `%${safe}%`);
+      const { data, error } = await query.limit(8);
+      if (my !== reqId.current) return;
+      setResults(error ? [] : data || []);
+      setSearching(false);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [q, customer, searchType]);
+
+  function pick(list) {
+    const f = Array.from(list || [])[0];
+    if (!f) return;
+    const bad = validateCnImage(f);
+    if (bad) return emitCBToast("err", "Invalid image", `${f.name}: ${bad}`);
+    setFile(f);
+    if (fileRef.current) fileRef.current.value = "";
+  }
+
+  async function submit() {
+    if (!valid || busy) return;
+    setBusy(true);
+    setErr("");
+    let path = null;
+    if (file) {
+      path = `${customer.id}/${crypto.randomUUID()}.${(file.name.split(".").pop() || "jpg").toLowerCase()}`;
+      const up = await supabase.storage
+        .from("withdrawal-qr")
+        .upload(path, file, { contentType: file.type || "image/jpeg" });
+      if (up.error) {
+        setBusy(false);
+        return setErr(up.error.message);
+      }
+    }
+    const { error } = await supabase.rpc("admin_withdraw_create", {
+      p_customer_id: String(customer.id),
+      p_bank: bank,
+      p_account_name: accName.trim(),
+      p_account_number: accNo.trim(),
+      p_amount: Math.round(amt * 100) / 100,
+      p_qr_path: path,
+      p_remark: remark.trim() || null,
+    });
+    setBusy(false);
+    if (error) {
+      if (path) await supabase.storage.from("withdrawal-qr").remove([path]);
+      return setErr(wdErr(error));
+    }
+    emitCBToast(
+      "ok",
+      "Withdrawal request created",
+      `${money(amt)} for ${customer.name} (${fmtCustomerId(customer.customer_code)}) is Pending.`,
+    );
+    onDone();
+  }
+
+  return (
+    <AppModal
+      title="Create Withdrawal Request"
+      className="cbx-modal-fin cbx-modal-fin-lg"
+      onClose={onClose}
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit();
+      }}
+      error={err}
+      busy={busy}
+      submitLabel="Submit"
+      busyLabel="Saving…"
+      submitDisabled={!valid}
+    >
+      <div>
+        <div>
+          <span className={label}>
+            Search Type <span className="text-red-500">*</span>
+          </span>
+          {customer ? (
+            <div className="flex items-center justify-between rounded-lg border border-blue-200 bg-blue-50 px-3 py-2.5">
+              <div className="min-w-0">
+                <div className="truncate text-sm font-bold text-slate-900">
+                  {fmtCustomerId(customer.customer_code)} · {customer.name}
+                </div>
+                <div className="text-xs font-medium text-slate-500">
+                  {customer.phone || "No phone"} · Balance{" "}
+                  <b className="text-slate-800">
+                    {moneyS(customer.balance || 0)}
+                  </b>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setCustomer(null);
+                  setQ("");
+                }}
+                className="ml-3 grid h-8 w-8 shrink-0 place-items-center rounded-lg text-slate-400 hover:bg-white hover:text-slate-700"
+                title="Change customer"
+              >
+                <Icons.X size={16} />
+              </button>
+            </div>
+          ) : (
+            <div className="relative">
+              <div className="flex h-12 items-stretch overflow-hidden rounded-lg border border-slate-300 bg-white shadow-sm transition focus-within:border-slate-500">
+                <div className="relative border-r border-slate-300 bg-white">
+                  <select
+                    value={searchType}
+                    onChange={(e) => setSearchType(e.target.value)}
+                    aria-label="Search type"
+                    className="h-full cursor-pointer appearance-none bg-transparent pl-3.5 pr-9 text-[15px] font-semibold text-slate-900"
+                    style={WTU_NO_RING}
+                  >
+                    {WTU_SEARCH_TYPES.map(([k, l]) => (
+                      <option key={k} value={k}>
+                        {l}
+                      </option>
+                    ))}
+                  </select>
+                  <Icons.ChevronDown
+                    size={15}
+                    className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500"
+                  />
+                </div>
+                <div className="relative flex-1">
+                  <Icons.Search
+                    size={16}
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                  />
+                  <input
+                    autoFocus
+                    className="h-full w-full bg-transparent pl-10 pr-3 text-[15px] font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-500"
+                    style={WTU_NO_RING}
+                    value={q}
+                    onChange={(e) => setQ(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && results[0]) {
+                        e.preventDefault();
+                        setCustomer(results[0]);
+                        setResults([]);
+                      }
+                    }}
+                    placeholder={placeholder}
+                  />
+                </div>
+              </div>
+              {q.trim() && (
+                <div className="absolute z-10 mt-1 max-h-64 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg">
+                  {searching && (
+                    <div className="px-3 py-3 text-xs font-medium text-slate-400">
+                      Searching…
+                    </div>
+                  )}
+                  {!searching && results.length === 0 && (
+                    <div className="px-3 py-3 text-xs font-medium text-slate-400">
+                      No customer found.
+                    </div>
+                  )}
+                  {results.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        setCustomer(c);
+                        setResults([]);
+                      }}
+                      className="flex w-full items-center justify-between px-3 py-2.5 text-left hover:bg-slate-50"
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-bold text-slate-900">
+                          {fmtCustomerId(c.customer_code)} · {c.name}
+                        </span>
+                        <span className="block text-xs font-medium text-slate-400">
+                          {c.phone || "No phone"}
+                        </span>
+                      </span>
+                      <span className="ml-3 text-xs font-bold text-slate-600">
+                        {moneyS(c.balance || 0)}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="mt-6 grid gap-6 sm:grid-cols-2">
+          <div>
+            <label className={label} htmlFor="wd-bank">
+              Bank <span className="text-red-500">*</span>
+            </label>
+            <div className="relative">
+              <select
+                id="wd-bank"
+                value={bank}
+                onChange={(e) => setBank(e.target.value)}
+                className={`${field} cursor-pointer appearance-none pr-10 ${bank ? "" : "font-normal text-slate-500"}`}
+                style={WTU_NO_RING}
+              >
+                <option value="">Select an option…</option>
+                {WD_ADMIN_BANKS.map((b) => (
+                  <option key={b} value={b}>
+                    {b}
+                  </option>
+                ))}
+              </select>
+              <Icons.ChevronDown
+                size={16}
+                className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-500"
+              />
+            </div>
+          </div>
+          <div>
+            <label className={label} htmlFor="wd-amount">
+              Amount <span className="text-red-500">*</span>
+            </label>
+            <div className="relative">
+              <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[15px] font-medium text-slate-700">
+                $
+              </span>
+              <input
+                id="wd-amount"
+                type="number"
+                min="0"
+                step="0.01"
+                inputMode="decimal"
+                className={`${field} pl-8 pr-16`}
+                style={WTU_NO_RING}
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                placeholder="0.00"
+              />
+              <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-slate-900">
+                USD
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-6 grid gap-6 sm:grid-cols-2">
+          <div>
+            <label className={label} htmlFor="wd-accname">
+              Account Name <span className="text-red-500">*</span>
+            </label>
+            <input
+              id="wd-accname"
+              className={field}
+              style={WTU_NO_RING}
+              value={accName}
+              onChange={(e) => setAccName(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className={label} htmlFor="wd-accno">
+              Account Number <span className="text-red-500">*</span>
+            </label>
+            <input
+              id="wd-accno"
+              className={field}
+              style={WTU_NO_RING}
+              value={accNo}
+              onChange={(e) => setAccNo(e.target.value)}
+            />
+          </div>
+        </div>
+
+        <div className="mt-6">
+          <div className="mb-2 flex items-center justify-between">
+            <label
+              className="text-[15px] font-semibold text-slate-900"
+              htmlFor="wd-remark"
+            >
+              Remark
+            </label>
+            <span className="text-sm text-slate-600">optional</span>
+          </div>
+          <textarea
+            id="wd-remark"
+            rows={4}
+            className="w-full resize-none rounded-lg border border-slate-300 bg-white px-3.5 py-3 text-[15px] font-medium text-slate-900 shadow-sm transition placeholder:font-normal placeholder:text-slate-500 focus:border-slate-500"
+            style={WTU_NO_RING}
+            value={remark}
+            onChange={(e) => setRemark(e.target.value)}
+            placeholder="e.g. withdraw to ABA"
+          />
+        </div>
+
+        <div className="mt-6">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-[15px] font-semibold text-slate-900">
+              Upload Bank QR Code
+            </span>
+            <span className="text-sm text-slate-600">optional</span>
+          </div>
+          {!file ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => fileRef.current?.click()}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setOver(true);
+              }}
+              onDragLeave={() => setOver(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setOver(false);
+                pick(e.dataTransfer.files);
+              }}
+              style={WTU_NO_RING}
+              className={`flex h-40 w-full flex-col items-center justify-center gap-1 rounded-lg border border-dashed bg-white text-center transition hover:bg-slate-50 disabled:opacity-50 ${over ? "border-slate-600 bg-slate-50" : "border-slate-300"}`}
+            >
+              <Icons.UploadCloud
+                size={36}
+                strokeWidth={1.6}
+                className="text-slate-900"
+              />
+              <span className="mt-2 text-base font-medium text-slate-900">
+                Upload Bank QR Code
+              </span>
+              <span className="text-sm text-slate-500">
+                or browse files from your computer
+              </span>
+            </button>
+          ) : (
+            <div className="relative h-28 w-28">
+              <img
+                src={preview}
+                alt=""
+                className="h-full w-full rounded-lg border border-slate-200 object-cover"
+              />
+              <button
+                type="button"
+                aria-label="Remove image"
+                disabled={busy}
+                onClick={() => setFile(null)}
+                className="absolute -right-1.5 -top-1.5 grid h-5 w-5 place-items-center rounded-full bg-slate-900 text-white"
+              >
+                <Icons.X size={11} />
+              </button>
+            </div>
+          )}
+          <p className="mt-1.5 text-xs text-slate-500">
+            The customer's bank QR code. JPG, PNG or WEBP · max 5 MB. Shown in
+            the request detail.
+          </p>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            className="hidden"
+            onChange={(e) => pick(e.target.files)}
+          />
+        </div>
+
+        {customer && valid && (
+          <div className="mt-6 flex items-center justify-between rounded-lg bg-slate-50 px-4 py-3.5 text-sm text-slate-600">
+            <span>Balance after approval</span>
+            <b
+              className={`text-base ${Number(customer.balance || 0) - amt < 0 ? "text-red-600" : "text-slate-900"}`}
+            >
+              {moneyS(Number(customer.balance || 0) - amt)}
+            </b>
+          </div>
+        )}
+      </div>
+    </AppModal>
+  );
+}
+
+function WithdrawalsPage() {
+  const { user } = useAuth();
+  const canCreate = hasPermission(user, "withdrawal.create");
+  const canApprove = hasPermission(user, "withdrawal.approve");
+  const [rows, setRows] = useState(wdAdminCache.rows || []);
+  const [loading, setLoading] = useState(!wdAdminCache.rows);
+  const [spin, setSpin] = useState(false);
+  const [error, setError] = useState("");
+  const [tab, setTab] = useState("Pending");
+  const [search, setSearch] = useState("");
+  const navigate = useNavigate();
+  const [create, setCreate] = useState(false);
+  const load = React.useCallback(async (manual) => {
+    if (manual) setSpin(true);
+    const { data, error: e } = await supabase
+      .from("withdrawal_requests")
+      .select("*, customers(customer_code,name,phone,balance)")
+      .order("requested_at", { ascending: false })
+      .limit(500);
+    if (e) setError(e.message);
+    else {
+      setError("");
+      wdAdminCache.rows = data || [];
+      setRows(wdAdminCache.rows);
+    }
+    setLoading(false);
+    setSpin(false);
+  }, []);
+  useEffect(() => {
+    load(false);
+  }, [load]);
+  const count = (s) => rows.filter((r) => r.status === s).length;
+  const shown = rows.filter((r) => {
+    if (r.status !== tab) return false;
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    const c = r.customers || {};
+    return [
+      r.ref_no,
+      c.customer_code,
+      c.name,
+      c.phone,
+      r.account_name,
+      r.account_number,
+      r.bank_name,
+    ].some((v) =>
+      String(v || "")
+        .toLowerCase()
+        .includes(q),
+    );
+  });
+  const cols = [
+    {
+      key: "ref",
+      label: "Ref",
+      render: (r) => (
+        <span className="font-bold text-blue-700">{r.ref_no}</span>
+      ),
+    },
+    {
+      key: "date",
+      label: "Date",
+      render: (r) => (
+        <span className="text-slate-700">{wdDT(r.requested_at)}</span>
+      ),
+    },
+    {
+      key: "customer",
+      label: "Customer",
+      render: (r) => (
+        <div>
+          <div className="font-semibold text-slate-800">
+            {r.customers?.name || "—"}
+          </div>
+          <div className="text-[11px] text-slate-400">
+            {r.customers?.customer_code
+              ? fmtCustomerId(r.customers.customer_code)
+              : ""}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "bank",
+      label: "Bank / Account",
+      render: (r) => (
+        <div>
+          <div className="font-semibold text-slate-800">{r.bank_name}</div>
+          <div className="text-[11px] text-slate-500">
+            {r.account_name} · {r.account_number}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "amount",
+      label: "Amount",
+      render: (r) => <b className="text-slate-900">{money(r.amount)}</b>,
+    },
+    {
+      key: "source",
+      label: "Source",
+      render: (r) => <span className="text-slate-500">{r.source}</span>,
+    },
+    {
+      key: "status",
+      label: "Status",
+      render: (r) => (
+        <span
+          className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${wdBadge(r.status)}`}
+        >
+          {r.status}
+        </span>
+      ),
+    },
+  ];
+  return (
+    <div className="w-full min-w-0">
+      <h1 className="cb-page-title mb-5 text-2xl font-extrabold text-slate-900">
+        Withdrawal Requests
+      </h1>
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="mb-3 flex gap-1 border-b border-slate-200">
+          {["Pending", "Approved", "Rejected"].map((s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => setTab(s)}
+              className={`-mb-px inline-flex items-center gap-2 cbx-tabline border-b-2 px-4 py-2.5 text-sm font-semibold transition ${tab === s ? "border-blue-600 text-blue-700" : "border-transparent text-slate-500 hover:border-blue-600 hover:text-blue-700"}`}
+            >
+              {s}
+              {s === "Pending" && count(s) > 0 ? (
+                <span className="rounded-full bg-red-500 px-1.5 py-0.5 text-[11px] font-bold text-white">
+                  {count(s)}
+                </span>
+              ) : (
+                <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-500">
+                  {count(s)}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
+            <Icons.Search
+              size={15}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+            />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search ref, customer, account…"
+              className="h-10 w-full rounded-xl border border-slate-200 pl-9 pr-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+            />
+          </div>
+          <div className="ml-auto flex items-center gap-2">
+            {canCreate && (
+              <button
+                type="button"
+                onClick={() => setCreate(true)}
+                className="flex h-10 items-center gap-1.5 rounded-xl bg-blue-600 px-4 text-sm font-bold text-white hover:bg-blue-700"
+              >
+                <Icons.Plus size={16} /> Create
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => load(true)}
+              title="Refresh"
+              className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
+            >
+              <Icons.RefreshCw
+                size={15}
+                className={spin || loading ? "animate-spin" : ""}
+              />
+            </button>
+          </div>
+        </div>
+        <div className="overflow-hidden rounded-xl border border-slate-200">
+          <DataTable
+            caption="Withdrawal requests"
+            columns={cols}
+            rows={shown}
+            rowKey={(r) => r.id}
+            loading={spin || (loading && rows.length === 0)}
+            skeletonRows={6}
+            minWidth={820}
+            onRowClick={(r) =>
+              navigate(`/withdrawals/${encodeURIComponent(r.id)}`)
+            }
+            error={error ? { title: error } : null}
+            onRetry={() => load(true)}
+            emptyTitle={`No ${tab.toLowerCase()} withdrawal requests.`}
+          />
+        </div>
+      </div>
+      {create && (
+        <WithdrawCreateModal
+          onClose={() => setCreate(false)}
+          onDone={() => {
+            setCreate(false);
+            load(true);
           }}
         />
       )}
@@ -103572,6 +105778,15 @@ function AdminApp() {
                 element={<CustomerRecoveryPage />}
               />
               <Route path="/wallet-top-up" element={<WalletTopUpPage />} />
+              <Route path="/withdrawals" element={<WithdrawalsPage />} />
+              <Route
+                path="/withdrawals/tx/:txId"
+                element={<WithdrawalByTxRedirect />}
+              />
+              <Route
+                path="/withdrawals/:id"
+                element={<WithdrawalDetailPage />}
+              />
               <Route path="/payments" element={<PaymentsPage />} />
               <Route path="/payment-gateway" element={<PaymentGatewayPage />} />
               <Route path="/devices" element={<DevicesPage />} />
@@ -103637,6 +105852,7 @@ function AdminApp() {
                     "/customer-recovery", // custom page above
                     "/settings",
                     "/wallet-top-up",
+                    "/withdrawals", // custom page above
                     "/payment-gateway", // custom page above
                     "/loyalty", // custom page above
                     "/shop/dashboard", // custom pages above
