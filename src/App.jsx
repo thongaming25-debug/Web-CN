@@ -3562,6 +3562,10 @@ const PERMISSION_GROUPS = [
       ["audit.view", "View Audit Logs"],
       ["report.view", "View Reports"],
       ["payment.manage", "Top Up Wallet & Record Shipping Payments"],
+      [
+        "shipping_fee.rollback",
+        "Rollback Shipping Fee (refund to customer wallet)",
+      ],
       ["withdrawal.view", "Withdrawal Requests: view list & details"],
       [
         "withdrawal.create",
@@ -17980,7 +17984,7 @@ function StatusBadge({ label }) {
   const cls = statusToneClass(label) || TONE_CLASS[toneFor(label)];
   return (
     <span
-      className={`inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-bold whitespace-nowrap ${cls}`}
+      className={`inline-flex items-center rounded-md px-2.5 py-1 text-[13px] font-semibold leading-tight whitespace-nowrap ${cls}`}
     >
       {TK_STAGE_DISPLAY[label] || label}
     </span>
@@ -19287,8 +19291,8 @@ const ADMIN_KM = {
   "Scan Center": "មជ្ឈមណ្ឌលស្កេន",
   "Process Tracking": "តាមដានដំណើរការ",
   "Exception Center": "មជ្ឈមណ្ឌលករណីលើកលែង",
-  "Inbound Origin": "ទទួលចូលនៅប្រភព",
-  "Outbound Origin": "ចេញពីប្រភព",
+  "Inbound Origin": "ចូលក្នុងឃ្លាំង (ក្រៅស្រុក)",
+  "Outbound Origin": "ចេញពីឃ្លាំង (ក្រៅស្រុក)",
   Containers: "កុងតេន័រ",
   "Shipment Lookup": "ស្វែងរកការដឹកជញ្ជូន",
   "Shipping To Branch": "ដឹកជញ្ជូនទៅសាខា",
@@ -19510,6 +19514,1433 @@ html.cb-admin-km .leading-tight,html.cb-admin-km .leading-snug,html.cb-admin-km 
 `;
 
 // English → Chinese (Simplified). Missing strings stay English.
+// Extra English → Khmer strings (kept apart from ADMIN_KM so it can grow
+// freely). Used by the page-wide Khmer translator below.
+const ADMIN_KM_EXTRA = {
+  "CN Purchase Orders": "ការបញ្ជាទិញពីចិន",
+  "Orders, linked Tracking Number tracking and purchase costs in one workspace.":
+    "ការបញ្ជាទិញ លេខ Tracking ដែលភ្ជាប់ និងថ្លៃទិញ នៅក្នុងកន្លែងតែមួយ។",
+  "New CN Order": "ការបញ្ជាទិញចិនថ្មី",
+  "New CN Purchase Order": "ការបញ្ជាទិញពីចិនថ្មី",
+  "CN Orders": "ការបញ្ជាទិញចិន",
+  "Tracking Number List": "បញ្ជីលេខ Tracking",
+  "Purchase & Finance": "ការទិញ និងហិរញ្ញវត្ថុ",
+  "CN purchase workspace": "កន្លែងការងារទិញពីចិន",
+  "Total Orders": "ការបញ្ជាទិញសរុប",
+  "Need Payment": "ត្រូវការបង់ប្រាក់",
+  "Ready to Purchase": "ត្រៀមទិញ",
+  "In China": "នៅប្រទេសចិន",
+  "To Cambodia": "ទៅកម្ពុជា",
+  All: "ទាំងអស់",
+  "All Status": "គ្រប់ស្ថានភាព",
+  "All Payment": "គ្រប់ការទូទាត់",
+  "All Tracking Number Statuses": "គ្រប់ស្ថានភាពលេខ Tracking",
+  "Created At": "បង្កើតនៅ",
+  Download: "ទាញយក",
+  "Clear filters": "សម្អាតតម្រង",
+  "Show all orders": "បង្ហាញការបញ្ជាទិញទាំងអស់",
+  "Click to filter the table": "ចុចដើម្បីច្រោះតារាង",
+  "Search Order ID, Customer, Product, Supplier Order…":
+    "ស្វែងរកលេខការបញ្ជាទិញ អតិថិជន ទំនិញ ឬអ្នកលក់…",
+  "Search Tracking Number, CN Order ID, customer or product…":
+    "ស្វែងរកលេខ Tracking លេខការបញ្ជាទិញចិន អតិថិជន ឬទំនិញ…",
+  "Search Customer ID, name or phone…": "ស្វែងរកលេខអតិថិជន ឈ្មោះ ឬទូរស័ព្ទ…",
+  "Searching customers…": "កំពុងស្វែងរកអតិថិជន…",
+  "No CN purchase orders found.": "រកមិនឃើញការបញ្ជាទិញពីចិនទេ។",
+  "No orders found": "រកមិនឃើញការបញ្ជាទិញ",
+  "Couldn't load CN purchase orders.": "មិនអាចផ្ទុកការបញ្ជាទិញពីចិនបានទេ។",
+  "Unable to load CN orders.": "មិនអាចផ្ទុកការបញ្ជាទិញចិនបានទេ។",
+  "Unable to load Tracking Number list.": "មិនអាចផ្ទុកបញ្ជីលេខ Tracking បានទេ។",
+  "Supabase is not connected — CN Purchase Orders need the database.":
+    "មិនទាន់ភ្ជាប់ Supabase — ការបញ្ជាទិញពីចិនត្រូវការមូលដ្ឋានទិន្នន័យ។",
+  "Supabase is not connected.": "មិនទាន់ភ្ជាប់ Supabase ទេ។",
+  "Order ID": "លេខការបញ្ជាទិញ",
+  "Tracking Number": "លេខ Tracking",
+  "Tracking Numbers": "លេខ Tracking",
+  Customer: "អតិថិជន",
+  "Product Items": "ទំនិញ",
+  "Linked Tracking Numbers": "លេខ Tracking ដែលភ្ជាប់",
+  "Total (USD)": "សរុប (USD)",
+  "Paid / Balance": "បានបង់ / នៅសល់",
+  Payment: "ការទូទាត់",
+  Status: "ស្ថានភាព",
+  Created: "បង្កើត",
+  Updated: "កែប្រែ",
+  Balance: "សមតុល្យ",
+  Land: "ផ្លូវគោក",
+  Sea: "ផ្លូវទឹក",
+  Air: "ផ្លូវអាកាស",
+  "By Land": "តាមផ្លូវគោក",
+  "By Sea": "តាមផ្លូវទឹក",
+  "By Air": "តាមផ្លូវអាកាស",
+  "Super Admin": "អ្នកគ្រប់គ្រងកំពូល",
+  Manager: "អ្នកគ្រប់គ្រង",
+  Staff: "បុគ្គលិក",
+  Intransit: "កំពុងដឹកជញ្ជូន",
+  Purchased: "បានទិញ",
+  "Waiting Order Payment": "រង់ចាំការបង់ប្រាក់ការបញ្ជាទិញ",
+  "Order Processing": "កំពុងដំណើរការការបញ្ជាទិញ",
+  "Shipping to China WH": "កំពុងដឹកទៅឃ្លាំងចិន",
+  Inbound: "ចូល",
+  Outbound: "ចេញ",
+  "Arrive Destination": "មកដល់គោលដៅ",
+  "Arrived Destination": "បានមកដល់គោលដៅ",
+  "Arrive WH-KH": "មកដល់ឃ្លាំងកម្ពុជា",
+  "Inbound WH-KH": "ចូលឃ្លាំងកម្ពុជា",
+  "Inbound Warehouse": "ចូលឃ្លាំង",
+  "Shipping to Branch": "កំពុងដឹកទៅសាខា",
+  "Complete Order": "បញ្ចប់ការបញ្ជាទិញ",
+  "Refund Order": "សងប្រាក់ការបញ្ជាទិញ",
+  "Approve Purchase": "បានយល់ព្រមបញ្ជាទិញ",
+  Arrived: "បានមកដល់",
+  Completed: "បានបញ្ចប់",
+  Complete: "បញ្ចប់",
+  Cancelled: "បានបោះបង់",
+  Pending: "កំពុងរង់ចាំ",
+  "Waiting Payment": "រង់ចាំការបង់ប្រាក់",
+  Paid: "បានបង់",
+  Unpaid: "មិនទាន់បង់",
+  Partial: "បង់មួយផ្នែក",
+  Refunded: "បានសងប្រាក់",
+  "No status": "គ្មានស្ថានភាព",
+  "Other Status": "ស្ថានភាពផ្សេង",
+  Unknown: "មិនស្គាល់",
+  Incomplete: "មិនពេញលេញ",
+  Late: "យឺត",
+  "On Time": "ទាន់ពេល",
+  "No Update": "គ្មានការធ្វើបច្ចុប្បន្នភាព",
+  Warning: "ការព្រមាន",
+  "Assisted Purchase": "ជួយទិញឱ្យ",
+  "Customer Direct": "អតិថិជនទិញផ្ទាល់",
+  Other: "ផ្សេងៗ",
+  assisted: "ជួយទិញឱ្យ",
+  direct: "ទិញផ្ទាល់",
+  Cash: "សាច់ប្រាក់",
+  "Cash / transfer, no deduction": "សាច់ប្រាក់ / ផ្ទេរ មិនកាត់ពី Wallet",
+  "Deduct from the app wallet": "កាត់ពី Wallet ក្នុងកម្មវិធី",
+  "Customer Wallet": "Wallet អតិថិជន",
+  "Pay with": "បង់ដោយ",
+  "Pay from Wallet": "បង់ពី Wallet",
+  "Top up wallet": "បញ្ចូលទឹកប្រាក់ Wallet",
+  "Mark as Paid": "កំណត់ថាបានបង់",
+  "Marked as paid": "បានកំណត់ថាបានបង់",
+  "Record Payment": "កត់ត្រាការបង់ប្រាក់",
+  "Received Cash / Bank": "ទទួលសាច់ប្រាក់ / ធនាគារ",
+  "Paid from wallet": "បានបង់ពី Wallet",
+  "Payment failed": "ការបង់ប្រាក់បរាជ័យ",
+  Method: "វិធីសាស្ត្រ",
+  "Paid at": "បានបង់នៅ",
+  Reference: "លេខយោង",
+  "Txn / receipt no.": "លេខប្រតិបត្តិការ / បង្កាន់ដៃ",
+  "Already paid": "បានបង់រួចហើយ",
+  "Balance after payment": "សមតុល្យក្រោយបង់",
+  "Customer pays now": "អតិថិជនបង់ឥឡូវនេះ",
+  "Customer already paid the full amount": "អតិថិជនបានបង់ពេញចំនួនរួចហើយ",
+  "Amount (USD)": "ចំនួនទឹកប្រាក់ (USD)",
+  "Balance (USD)": "សមតុល្យ (USD)",
+  Outstanding: "នៅជំពាក់",
+  "Outstanding (USD)": "នៅជំពាក់ (USD)",
+  "Paid (USD)": "បានបង់ (USD)",
+  Remaining: "នៅសល់",
+  Total: "សរុប",
+  "Total due": "សរុបត្រូវបង់",
+  "Total quantity": "បរិមាណសរុប",
+  "Total Quantity": "បរិមាណសរុប",
+  "Customer total": "សរុបអតិថិជន",
+  Platform: "វេទិកា",
+  "Pricing Mode": "របៀបកំណត់តម្លៃ",
+  "Exchange Rate": "អត្រាប្តូរប្រាក់",
+  "CNY Exchange → USD": "ប្តូរ CNY → USD",
+  "CNY Exchange to USD": "ប្តូរ CNY ទៅ USD",
+  "CNY per 1 USD *": "CNY ក្នុង ១ USD *",
+  "Rate (CNY per USD)": "អត្រា (CNY ក្នុង USD)",
+  "Rate (CNY/USD)": "អត្រា (CNY/USD)",
+  "Purchase FX rate (CNY/USD)": "អត្រាប្តូរប្រាក់ទិញ (CNY/USD)",
+  "Purchase Exchange Rate (CNY per USD, only for the CNY fields)":
+    "អត្រាប្តូរប្រាក់ទិញ (CNY ក្នុង USD សម្រាប់ប្រអប់ CNY ប៉ុណ្ណោះ)",
+  "USD Direct": "USD ផ្ទាល់",
+  "USD Direct ($)": "USD ផ្ទាល់ ($)",
+  Shop: "ហាង",
+  "Shop / seller name": "ឈ្មោះហាង / អ្នកលក់",
+  "Supplier Order No.": "លេខការបញ្ជាទិញអ្នកលក់",
+  "Supplier Order No. (optional)": "លេខការបញ្ជាទិញអ្នកលក់ (មិនបង្ខំ)",
+  "Supplier Order No. *": "លេខការបញ្ជាទិញអ្នកលក់ *",
+  "Supplier reference": "លេខយោងអ្នកលក់",
+  "Order no. on Taobao / 1688 …": "លេខការបញ្ជាទិញលើ Taobao / 1688 …",
+  Courier: "ក្រុមហ៊ុនដឹកជញ្ជូន",
+  "Customer *": "អតិថិជន *",
+  "Customer Charges (USD)": "ថ្លៃអតិថិជន (USD)",
+  "Customer Paid (USD)": "អតិថិជនបានបង់ (USD)",
+  "Customer Paid": "អតិថិជនបានបង់",
+  "Customer Charges": "ថ្លៃអតិថិជន",
+  "Customer Charges (Gross)": "ថ្លៃអតិថិជន (សរុប)",
+  "Customer Outstanding": "អតិថិជននៅជំពាក់",
+  "Customer goods amount": "ទឹកប្រាក់ទំនិញអតិថិជន",
+  Product: "ទំនិញ",
+  "Product Information": "ព័ត៌មានទំនិញ",
+  "Product Photos": "រូបភាពទំនិញ",
+  "Product Images": "រូបភាពទំនិញ",
+  "Product / Variant": "ទំនិញ / ប្រភេទ",
+  "Product / Package Image": "រូបភាពទំនិញ / កញ្ចប់",
+  "Product / Package Images": "រូបភាពទំនិញ / កញ្ចប់",
+  "Product Link": "តំណទំនិញ",
+  "Product link": "តំណទំនិញ",
+  "Product name": "ឈ្មោះទំនិញ",
+  "Product name / description": "ឈ្មោះ / ការពិពណ៌នាទំនិញ",
+  Products: "ទំនិញ",
+  Variant: "ប្រភេទ",
+  "Variant / Color / Size": "ប្រភេទ / ពណ៌ / ទំហំ",
+  "Optional variant": "ប្រភេទ (មិនបង្ខំ)",
+  Quantity: "បរិមាណ",
+  "Quantity *": "បរិមាណ *",
+  Qty: "ចំនួន",
+  "Qty *": "ចំនួន *",
+  "Qty · Unit Price": "ចំនួន · តម្លៃមួយឯកតា",
+  "Unit Price": "តម្លៃមួយឯកតា",
+  "Unit Price (CNY) *": "តម្លៃមួយឯកតា (CNY) *",
+  "Unit Price (USD) *": "តម្លៃមួយឯកតា (USD) *",
+  "Line Subtotal": "សរុបរងបន្ទាត់",
+  Item: "ទំនិញ",
+  Items: "ទំនិញ",
+  "Description (optional)": "ការពិពណ៌នា (មិនបង្ខំ)",
+  "Service Name *": "ឈ្មោះសេវា *",
+  "Service Fee %": "ថ្លៃសេវា %",
+  "Service fee %": "ថ្លៃសេវា %",
+  "Service fee (USD)": "ថ្លៃសេវា (USD)",
+  "Additional Services": "សេវាបន្ថែម",
+  "Additional services": "សេវាបន្ថែម",
+  "Additional services (USD)": "សេវាបន្ថែម (USD)",
+  "Optional service details": "ព័ត៌មានលម្អិតសេវា (មិនបង្ខំ)",
+  "Optional extra charges in USD.": "ថ្លៃបន្ថែមជា USD (មិនបង្ខំ)។",
+  "No additional services added.": "មិនទាន់មានសេវាបន្ថែមទេ។",
+  "China shipping": "ថ្លៃដឹកក្នុងចិន",
+  "China Shipping (CNY)": "ថ្លៃដឹកក្នុងចិន (CNY)",
+  "China Shipping (USD)": "ថ្លៃដឹកក្នុងចិន (USD)",
+  "China shipping (USD)": "ថ្លៃដឹកក្នុងចិន (USD)",
+  "Shipping Fee (Cambodia)": "ថ្លៃដឹកជញ្ជូន (កម្ពុជា)",
+  "Shipping Method": "វិធីដឹកជញ្ជូន",
+  "Shipping Method *": "វិធីដឹកជញ្ជូន *",
+  "Change Shipping Method": "ប្តូរវិធីដឹកជញ្ជូន",
+  "Shipping Method updated": "បានប្តូរវិធីដឹកជញ្ជូន",
+  Note: "កំណត់ចំណាំ",
+  "Note:": "កំណត់ចំណាំ៖",
+  "Optional note": "កំណត់ចំណាំ (មិនបង្ខំ)",
+  "Origin Warehouse": "ឃ្លាំងប្រភព",
+  "Cambodia Branch": "សាខាកម្ពុជា",
+  "Assign to…": "កំណត់ទៅ…",
+  Primary: "សំខាន់",
+  "Set primary": "កំណត់ជាសំខាន់",
+  Summary: "សង្ខេប",
+  Invoice: "វិក្កយបត្រ",
+  Receipt: "បង្កាន់ដៃ",
+  Timeline: "ខ្សែពេលវេលា",
+  "Order Details": "ព័ត៌មានលម្អិតការបញ្ជាទិញ",
+  "Order History": "ប្រវត្តិការបញ្ជាទិញ",
+  History: "ប្រវត្តិ",
+  "No history.": "គ្មានប្រវត្តិទេ។",
+  "Order Status": "ស្ថានភាពការបញ្ជាទិញ",
+  "Order Type": "ប្រភេទការបញ្ជាទិញ",
+  Order: "ការបញ្ជាទិញ",
+  "Purchase Order": "ការបញ្ជាទិញ",
+  "Purchased by": "ទិញដោយ",
+  "Next step": "ជំហានបន្ទាប់",
+  Add: "បន្ថែម",
+  "Add another tracking number": "បន្ថែមលេខ Tracking ផ្សេងទៀត",
+  "China tracking number(s) * — one per line":
+    "លេខ Tracking ចិន * — មួយបន្ទាត់មួយលេខ",
+  "China tracking number(s) — one per line":
+    "លេខ Tracking ចិន — មួយបន្ទាត់មួយលេខ",
+  "China Tracking / Parcels": "លេខ Tracking ចិន / កញ្ចប់",
+  "China WH.": "ឃ្លាំងចិន",
+  "No Tracking Numbers linked to CN Orders found.":
+    "រកមិនឃើញលេខ Tracking ដែលភ្ជាប់នឹងការបញ្ជាទិញចិនទេ។",
+  "No tracking numbers yet.": "មិនទាន់មានលេខ Tracking ទេ។",
+  Link: "តំណ",
+  "e.g. Special Packaging": "ឧ. ការវេចខ្ចប់ពិសេស",
+  "Leave blank if unknown": "ទុកទទេប្រសិនមិនដឹង",
+  "Enter only if actual cost is known": "បញ្ចូលតែពេលដឹងថ្លៃពិត",
+  "Actual China Shipping": "ថ្លៃដឹកក្នុងចិនជាក់ស្តែង",
+  "Actual China Shipping (CNY)": "ថ្លៃដឹកក្នុងចិនជាក់ស្តែង (CNY)",
+  "Actual China Shipping (CNY, optional)":
+    "ថ្លៃដឹកក្នុងចិនជាក់ស្តែង (CNY មិនបង្ខំ)",
+  "Actual China Shipping (USD)": "ថ្លៃដឹកក្នុងចិនជាក់ស្តែង (USD)",
+  "Actual China shipping cost": "ថ្លៃដឹកក្នុងចិនជាក់ស្តែង",
+  "Actual Cost (USD, internal, optional)": "ថ្លៃពិត (USD ផ្ទៃក្នុង មិនបង្ខំ)",
+  "Actual Goods Cost": "ថ្លៃទំនិញជាក់ស្តែង",
+  "Actual Goods Cost (CNY)": "ថ្លៃទំនិញជាក់ស្តែង (CNY)",
+  "Actual Goods Cost (USD)": "ថ្លៃទំនិញជាក់ស្តែង (USD)",
+  "Actual Goods Cost Total (CNY, optional)":
+    "ថ្លៃទំនិញជាក់ស្តែងសរុប (CNY មិនបង្ខំ)",
+  "Actual Purchase Cost (Optional)": "ថ្លៃទិញជាក់ស្តែង (មិនបង្ខំ)",
+  "Actual goods cost": "ថ្លៃទំនិញជាក់ស្តែង",
+  "Actual goods cost not recorded": "មិនទាន់កត់ត្រាថ្លៃទំនិញជាក់ស្តែង",
+  "Actual cost paid to supplier (CNY, incl. China shipping)":
+    "ថ្លៃពិតដែលបានបង់អ្នកលក់ (CNY រួមទាំងថ្លៃដឹកក្នុងចិន)",
+  "Edit Actual Cost": "កែថ្លៃពិត",
+  "Record Actual Cost": "កត់ត្រាថ្លៃពិត",
+  "Save Actual Cost": "រក្សាទុកថ្លៃពិត",
+  "Actual purchase costs saved": "បានរក្សាទុកថ្លៃទិញជាក់ស្តែង",
+  "Cost Record": "កំណត់ត្រាថ្លៃ",
+  "Known actual cost": "ថ្លៃពិតដែលដឹង",
+  "Pending actual cost": "ថ្លៃពិតកំពុងរង់ចាំ",
+  "Pending actual costs": "ថ្លៃពិតកំពុងរង់ចាំ",
+  "Pending actual goods + China shipping costs":
+    "ថ្លៃទំនិញ + ថ្លៃដឹកក្នុងចិនជាក់ស្តែង កំពុងរង់ចាំ",
+  "Goods cost pending": "ថ្លៃទំនិញកំពុងរង់ចាំ",
+  "Total Recorded Cost": "ថ្លៃសរុបដែលបានកត់ត្រា",
+  "Total Recorded Cost (USD)": "ថ្លៃសរុបដែលបានកត់ត្រា (USD)",
+  "Total recorded actual cost": "ថ្លៃពិតសរុបដែលបានកត់ត្រា",
+  "Total actual purchase cost": "ថ្លៃទិញជាក់ស្តែងសរុប",
+  "Total real cost in USD (goods + China shipping)":
+    "ថ្លៃពិតសរុបជា USD (ទំនិញ + ថ្លៃដឹកក្នុងចិន)",
+  "Recorded Actual Costs (Known)": "ថ្លៃពិតដែលបានកត់ត្រា (ដែលដឹង)",
+  "Recorded actual China shipping (USD)":
+    "ថ្លៃដឹកក្នុងចិនជាក់ស្តែងដែលបានកត់ត្រា (USD)",
+  "Recorded actual goods cost (USD)": "ថ្លៃទំនិញជាក់ស្តែងដែលបានកត់ត្រា (USD)",
+  "Goods (CNY)": "ទំនិញ (CNY)",
+  "Goods (USD)": "ទំនិញ (USD)",
+  "Margin Status": "ស្ថានភាពប្រាក់ចំណេញ",
+  "Margin Incomplete": "ប្រាក់ចំណេញមិនពេញលេញ",
+  "Pre-Freight Profit/Loss (USD)": "ចំណេញ/ខាត មុនថ្លៃដឹកអន្តរជាតិ (USD)",
+  "Pre-freight profit / loss": "ចំណេញ / ខាត មុនថ្លៃដឹកអន្តរជាតិ",
+  "Pre-freight profit/loss": "ចំណេញ/ខាត មុនថ្លៃដឹកអន្តរជាតិ",
+  "Pre-Freight Profit / Loss": "ចំណេញ / ខាត មុនថ្លៃដឹកអន្តរជាតិ",
+  "Pre-Freight Loss (known minimum)": "ខាតមុនថ្លៃដឹកអន្តរជាតិ (អប្បបរមាដែលដឹង)",
+  "Pre-Freight Profit (complete costs)":
+    "ចំណេញមុនថ្លៃដឹកអន្តរជាតិ (ថ្លៃពេញលេញ)",
+  "Net Pre-Freight Margin": "ប្រាក់ចំណេញសុទ្ធមុនថ្លៃដឹកអន្តរជាតិ",
+  "Before international freight & other costs":
+    "មុនថ្លៃដឹកអន្តរជាតិ និងថ្លៃផ្សេងៗ",
+  "Loss before international freight": "ខាតមុនថ្លៃដឹកអន្តរជាតិ",
+  "Minimum loss": "ខាតអប្បបរមា",
+  Profit: "ចំណេញ",
+  Loss: "ខាត",
+  "Break-even": "ស្មើទុន",
+  "Excluded (Refunded)": "មិនរាប់បញ្ចូល (បានសងប្រាក់)",
+  "Linked Orders": "ការបញ្ជាទិញដែលភ្ជាប់",
+  "Existing CN Order Prices": "តម្លៃការបញ្ជាទិញចិនដែលមានស្រាប់",
+  Calculator: "ម៉ាស៊ីនគណនា",
+  "No finance records found.": "រកមិនឃើញកំណត់ត្រាហិរញ្ញវត្ថុទេ។",
+  "Shipping Paid": "បានបង់ថ្លៃដឹកជញ្ជូន",
+  "Paid / Balance ": "បានបង់ / នៅសល់",
+  "Goods + China shipping + service fee + additional services.":
+    "ទំនិញ + ថ្លៃដឹកក្នុងចិន + ថ្លៃសេវា + សេវាបន្ថែម។",
+  "International freight is billed later from CBM/weight at Inbound.":
+    "ថ្លៃដឹកអន្តរជាតិនឹងគិតនៅពេលក្រោយ តាម CBM/ទម្ងន់ ពេលចូលឃ្លាំង។",
+  "The Dashboard uses this value for Purchase Profit.":
+    "ផ្ទាំងគ្រប់គ្រងប្រើតម្លៃនេះសម្រាប់គណនាប្រាក់ចំណេញពីការទិញ។",
+  "Enter 0 only if shipping is confirmed free.":
+    "បញ្ចូល 0 តែពេលបញ្ជាក់ថាដឹកជញ្ជូនឥតគិតថ្លៃ។",
+  "Enter less to keep a cancellation fee.":
+    "បញ្ចូលតិចជាងនេះ ដើម្បីរក្សាថ្លៃបោះបង់។",
+  "Different items can have different quantities and unit prices.":
+    "ទំនិញនីមួយៗអាចមានបរិមាណ និងតម្លៃខុសគ្នា។",
+  "You do not need to enter the CN Order prices again.":
+    "មិនចាំបាច់បញ្ចូលតម្លៃការបញ្ជាទិញចិនម្តងទៀតទេ។",
+  "Prices are locked (paid or already purchased). You can correct names, links, shop and note.":
+    "តម្លៃត្រូវបានចាក់សោ (បានបង់ ឬបានទិញរួច)។ អ្នកអាចកែឈ្មោះ តំណ ហាង និងកំណត់ចំណាំ។",
+  "Unpaid: you can correct items, prices, rate and fee. The total is recalculated.":
+    "មិនទាន់បង់៖ អ្នកអាចកែទំនិញ តម្លៃ អត្រា និងថ្លៃសេវា។ ប្រព័ន្ធនឹងគណនាសរុបឡើងវិញ។",
+  "Updated automatically from the Tracking Number.":
+    "ធ្វើបច្ចុប្បន្នភាពដោយស្វ័យប្រវត្តិពីលេខ Tracking។",
+  "Updated automatically from the linked Tracking Number (physical shipment workflow).":
+    "ធ្វើបច្ចុប្បន្នភាពដោយស្វ័យប្រវត្តិពីលេខ Tracking ដែលភ្ជាប់ (ដំណើរការដឹកជញ្ជូនជាក់ស្តែង)។",
+  "Only available before the goods leave China.":
+    "អាចធ្វើបានតែមុនទំនិញចាកចេញពីចិន។",
+  "Choose which item each photo belongs to.":
+    "ជ្រើសរើសទំនិញដែលរូបភាពនីមួយៗជាកម្មសិទ្ធិ។",
+  Save: "រក្សាទុក",
+  "Save Changes": "រក្សាទុកការកែប្រែ",
+  Delete: "លុប",
+  Retry: "ព្យាយាមម្តងទៀត",
+  "Edit Order": "កែការបញ្ជាទិញ",
+  "Edit CN Order": "កែការបញ្ជាទិញចិន",
+  "Cancel Order": "បោះបង់ការបញ្ជាទិញ",
+  "Cancel CN Order": "បោះបង់ការបញ្ជាទិញចិន",
+  "Confirm Cancel": "បញ្ជាក់ការបោះបង់",
+  "Confirm Refund": "បញ្ជាក់ការសងប្រាក់",
+  "Refund CN Order": "សងប្រាក់ការបញ្ជាទិញចិន",
+  "Refund to customer (USD)": "សងអតិថិជន (USD)",
+  "Delete Order": "លុបការបញ្ជាទិញ",
+  "Delete Order + Linked Tracking Numbers":
+    "លុបការបញ្ជាទិញ + លេខ Tracking ដែលភ្ជាប់",
+  "Delete image": "លុបរូបភាព",
+  "Delete image?": "លុបរូបភាព?",
+  "Remove image": "ដករូបភាព",
+  "Print Label": "បោះពុម្ពស្លាក",
+  "Print label": "បោះពុម្ពស្លាក",
+  "Create Order": "បង្កើតការបញ្ជាទិញ",
+  "Reset to Default": "កំណត់ឡើងវិញជាលំនាំដើម",
+  Manage: "គ្រប់គ្រង",
+  "Manage to assign": "គ្រប់គ្រងដើម្បីកំណត់",
+  "View all photos": "មើលរូបភាពទាំងអស់",
+  "View only": "មើលតែប៉ុណ្ណោះ",
+  "Back to CN Purchase Orders": "ត្រឡប់ទៅការបញ្ជាទិញពីចិន",
+  "Change Tracking Number": "ប្តូរលេខ Tracking",
+  "Change tracking number": "ប្តូរលេខ Tracking",
+  "Cancelling…": "កំពុងបោះបង់…",
+  "Refunding…": "កំពុងសងប្រាក់…",
+  "Creating…": "កំពុងបង្កើត…",
+  "Saving…": "កំពុងរក្សាទុក…",
+  Escape: "Esc",
+  "Delete CN Order and Linked Shipment Records?":
+    "លុបការបញ្ជាទិញចិន និងកំណត់ត្រាដឹកជញ្ជូនដែលភ្ជាប់?",
+  "This image will be removed from the order.":
+    "រូបភាពនេះនឹងត្រូវដកចេញពីការបញ្ជាទិញ។",
+  "Why is this order cancelled / refunded?":
+    "ហេតុអ្វីបានជាការបញ្ជាទិញនេះត្រូវបោះបង់ / សងប្រាក់?",
+  "Why is this order cancelled?": "ហេតុអ្វីបានជាការបញ្ជាទិញនេះត្រូវបោះបង់?",
+  "This order has several Tracking Numbers. Which one has the wrong number?":
+    "ការបញ្ជាទិញនេះមានលេខ Tracking ច្រើន។ តើលេខមួយណាខុស?",
+  "No photo for this item.": "ទំនិញនេះគ្មានរូបភាពទេ។",
+  "No photo yet.": "មិនទាន់មានរូបភាពទេ។",
+  "No images yet.": "មិនទាន់មានរូបភាពទេ។",
+  "CN Order not found": "រកមិនឃើញការបញ្ជាទិញចិន",
+  "CN Order not found.": "រកមិនឃើញការបញ្ជាទិញចិនទេ។",
+  "Customer not found.": "រកមិនឃើញអតិថិជនទេ។",
+  "Please select a Customer.": "សូមជ្រើសរើសអតិថិជន។",
+  "Add at least one product item.": "សូមបន្ថែមទំនិញយ៉ាងតិចមួយ។",
+  "Keep at least one product item.": "ត្រូវរក្សាទំនិញយ៉ាងតិចមួយ។",
+  "Add at least one domestic tracking number.":
+    "សូមបន្ថែមលេខ Tracking ក្នុងស្រុកយ៉ាងតិចមួយ។",
+  "Tracking number is required.": "ត្រូវការលេខ Tracking។",
+  "Supplier Order No. is required.": "ត្រូវការលេខការបញ្ជាទិញអ្នកលក់។",
+  "Cancel reason is required.": "ត្រូវការមូលហេតុនៃការបោះបង់។",
+  "Refund reason is required.": "ត្រូវការមូលហេតុនៃការសងប្រាក់។",
+  "Amount must be above 0.": "ចំនួនទឹកប្រាក់ត្រូវធំជាង 0។",
+  "Not allowed.": "មិនត្រូវបានអនុញ្ញាតទេ។",
+  "Add failed": "ការបន្ថែមបរាជ័យ",
+  "Change failed": "ការប្តូរបរាជ័យ",
+  "Create failed": "ការបង្កើតបរាជ័យ",
+  "Delete failed": "ការលុបបរាជ័យ",
+  "Update failed": "ការធ្វើបច្ចុប្បន្នភាពបរាជ័យ",
+  "Upload failed": "ការផ្ទុកឡើងបរាជ័យ",
+  "Remove failed": "ការដកចេញបរាជ័យ",
+  "CN Purchase Order created": "បានបង្កើតការបញ្ជាទិញពីចិន",
+  "CN Purchase Order created (Customer Direct)":
+    "បានបង្កើតការបញ្ជាទិញពីចិន (អតិថិជនទិញផ្ទាល់)",
+  "CN Order and linked Tracking Numbers deleted":
+    "បានលុបការបញ្ជាទិញចិន និងលេខ Tracking ដែលភ្ជាប់",
+  "Order cancelled": "បានបោះបង់ការបញ្ជាទិញ",
+  "Order refunded": "បានសងប្រាក់ការបញ្ជាទិញ",
+  "Order updated": "បានធ្វើបច្ចុប្បន្នភាពការបញ្ជាទិញ",
+  "Order marked complete by staff.": "បុគ្គលិកបានកំណត់ការបញ្ជាទិញថាបានបញ្ចប់។",
+  "Tracking updated": "បានធ្វើបច្ចុប្បន្នភាព Tracking",
+  "Tracking not saved": "មិនបានរក្សាទុក Tracking",
+  "Image deleted": "បានលុបរូបភាព",
+  "Image uploaded": "បានផ្ទុកឡើងរូបភាព",
+  "Image upload failed": "ការផ្ទុកឡើងរូបភាពបរាជ័យ",
+  "Invalid image": "រូបភាពមិនត្រឹមត្រូវ",
+  "Too many images": "រូបភាពច្រើនពេក",
+  "Image is larger than 5 MB.": "រូបភាពធំជាង 5 MB។",
+  "Only JPG, PNG or WEBP images are allowed.":
+    "អនុញ្ញាតតែរូបភាព JPG, PNG ឬ WEBP ប៉ុណ្ណោះ។",
+  "No file selected.": "មិនបានជ្រើសរើសឯកសារទេ។",
+  "The image was removed.": "រូបភាពត្រូវបានដកចេញ។",
+  "Unable to cancel order.": "មិនអាចបោះបង់ការបញ្ជាទិញបានទេ។",
+  "Unable to create order.": "មិនអាចបង្កើតការបញ្ជាទិញបានទេ។",
+  "Unable to record payment.": "មិនអាចកត់ត្រាការបង់ប្រាក់បានទេ។",
+  "Unable to refund order.": "មិនអាចសងប្រាក់ការបញ្ជាទិញបានទេ។",
+  "Unable to update order.": "មិនអាចធ្វើបច្ចុប្បន្នភាពការបញ្ជាទិញបានទេ។",
+  "Unable to update Shipping Method.": "មិនអាចប្តូរវិធីដឹកជញ្ជូនបានទេ។",
+  "Unable to save actual purchase costs.":
+    "មិនអាចរក្សាទុកថ្លៃទិញជាក់ស្តែងបានទេ។",
+  "You do not have permission to record purchase costs.":
+    "អ្នកគ្មានសិទ្ធិកត់ត្រាថ្លៃទិញទេ។",
+  "Customer wallet could not be loaded.": "មិនអាចផ្ទុក Wallet អតិថិជនបានទេ។",
+  "Payment must be fully received before purchasing.":
+    "ត្រូវទទួលប្រាក់ពេញលេញមុនពេលទិញ។",
+  "This order already has a payment. Use Refund Order.":
+    "ការបញ្ជាទិញនេះមានការបង់ប្រាក់រួចហើយ។ សូមប្រើ សងប្រាក់ការបញ្ជាទិញ។",
+  "This order has no next status.": "ការបញ្ជាទិញនេះគ្មានស្ថានភាពបន្ទាប់ទេ។",
+  "This tracking number is already on the order.":
+    "លេខ Tracking នេះមាននៅក្នុងការបញ្ជាទិញរួចហើយ។",
+  Duplicate: "ស្ទួន",
+  "Unnamed customer": "អតិថិជនគ្មានឈ្មោះ",
+  "Order was not updated. Check your permission.":
+    "ការបញ្ជាទិញមិនត្រូវបានធ្វើបច្ចុប្បន្នភាពទេ។ សូមពិនិត្យសិទ្ធិរបស់អ្នក។",
+  "The order changed meanwhile. Reload and try again.":
+    "ការបញ្ជាទិញបានប្រែប្រួលក្នុងពេលនេះ។ សូមផ្ទុកឡើងវិញ ហើយសាកម្តងទៀត។",
+  "This order was just updated by someone else. Reload and try again.":
+    "ការបញ្ជាទិញនេះទើបត្រូវបានកែដោយអ្នកផ្សេង។ សូមផ្ទុកឡើងវិញ ហើយសាកម្តងទៀត។",
+  "CN Order was updated by another user. Please reload and check the order status.":
+    "ការបញ្ជាទិញចិនត្រូវបានកែដោយអ្នកប្រើផ្សេង។ សូមផ្ទុកឡើងវិញ ហើយពិនិត្យស្ថានភាព។",
+  "The order can only be completed after it reaches Inbound Warehouse.":
+    "អាចបញ្ចប់ការបញ្ជាទិញបានតែក្រោយពីវាមកដល់ ចូលឃ្លាំង។",
+  "Exchange rate (CNY per 1 USD) is required.":
+    "ត្រូវការអត្រាប្តូរប្រាក់ (CNY ក្នុង ១ USD)។",
+  "Purchase exchange rate must be greater than 0.":
+    "អត្រាប្តូរប្រាក់ទិញត្រូវធំជាង 0។",
+  "Service fee % must be between 0 and 100.":
+    "ថ្លៃសេវា % ត្រូវនៅចន្លោះ 0 ដល់ 100។",
+  "Cannot inspect linked Tracking Numbers":
+    "មិនអាចពិនិត្យលេខ Tracking ដែលភ្ជាប់បានទេ",
+  Edited: "បានកែ",
+  Empty: "ទទេ",
+  Clock: "ម៉ោង",
+  Search: "ស្វែងរក",
+  Edit: "កែ",
+  "Add New": "បន្ថែមថ្មី",
+  Submit: "បញ្ជូន",
+  Back: "ត្រឡប់ក្រោយ",
+  Next: "បន្ទាប់",
+  Previous: "មុន",
+  Yes: "បាទ/ចាស",
+  No: "ទេ",
+  Name: "ឈ្មោះ",
+  Phone: "ទូរស័ព្ទ",
+  Address: "អាសយដ្ឋាន",
+  Date: "កាលបរិច្ឆេទ",
+  Time: "ពេលវេលា",
+  Actions: "សកម្មភាព",
+  Action: "សកម្មភាព",
+  Active: "សកម្ម",
+  Inactive: "អសកម្ម",
+  "Loading…": "កំពុងផ្ទុក…",
+  "Loading...": "កំពុងផ្ទុក...",
+  "No data": "គ្មានទិន្នន័យ",
+  "No results": "គ្មានលទ្ធផល",
+  Details: "ព័ត៌មានលម្អិត",
+  Description: "ការពិពណ៌នា",
+  Type: "ប្រភេទ",
+  Notes: "កំណត់ចំណាំ",
+  Amount: "ចំនួនទឹកប្រាក់",
+  Weight: "ទម្ងន់",
+  "Customer ID": "លេខអតិថិជន",
+  "Customer Code": "កូដអតិថិជន",
+  Package: "កញ្ចប់",
+  Packages: "កញ្ចប់",
+  Shipments: "ការដឹកជញ្ជូន",
+  Shipment: "ការដឹកជញ្ជូន",
+  Container: "កុងតឺន័រ",
+  Branch: "សាខា",
+  From: "ពី",
+  To: "ដល់",
+  Today: "ថ្ងៃនេះ",
+  Yesterday: "ម្សិលមិញ",
+  "This Month": "ខែនេះ",
+  "Last Month": "ខែមុន",
+  Apply: "អនុវត្ត",
+  Reset: "កំណត់ឡើងវិញ",
+  Select: "ជ្រើសរើស",
+  Import: "នាំចូល",
+  "Actual China shipping cost must be 0 or more.":
+    "ថ្លៃដឹកក្នុងចិនជាក់ស្តែងត្រូវ 0 ឬច្រើនជាង។",
+  "Actual cost (USD) must be 0 or more.": "ថ្លៃពិត (USD) ត្រូវ 0 ឬច្រើនជាង។",
+  "Actual cost must be 0 or more.": "ថ្លៃពិតត្រូវ 0 ឬច្រើនជាង។",
+  "Actual goods cost must be 0 or more.":
+    "ថ្លៃទំនិញជាក់ស្តែងត្រូវ 0 ឬច្រើនជាង។",
+  "China shipping must be 0 or more.": "ថ្លៃដឹកក្នុងចិនត្រូវ 0 ឬច្រើនជាង។",
+  "CN Order not found. Reload and try again.":
+    "រកមិនឃើញការបញ្ជាទិញចិនទេ។ សូមផ្ទុកឡើងវិញ។",
+  "Connect to Supabase before deleting a CN Order.":
+    "សូមភ្ជាប់ Supabase មុនពេលលុបការបញ្ជាទិញចិន។",
+  "Customer pays first, then we purchase. Starts at Order Processing.":
+    "អតិថិជនបង់មុន បន្ទាប់មកយើងទិញ។ ចាប់ផ្តើមពី កំពុងដំណើរការការបញ្ជាទិញ។",
+  "Customer buys the item themselves and ships to our China warehouse. Starts at Shipping to China WH.":
+    "អតិថិជនទិញទំនិញខ្លួនឯង ហើយផ្ញើមកឃ្លាំងចិនរបស់យើង។ ចាប់ផ្តើមពី កំពុងដឹកទៅឃ្លាំងចិន។",
+  "Customer total (including fees/eligible shipping)":
+    "សរុបអតិថិជន (រួមទាំងថ្លៃសេវា/ថ្លៃដឹកដែលមានសិទ្ធិ)",
+  "Delete unavailable": "មិនអាចលុបបានទេ",
+  "Not recorded": "មិនទាន់កត់ត្រា",
+  "Some linked Tracking Numbers could not be updated. Check Tracking Number permissions/RLS and try again.":
+    "លេខ Tracking ដែលភ្ជាប់ខ្លះមិនអាចធ្វើបច្ចុប្បន្នភាពបានទេ។ សូមពិនិត្យសិទ្ធិ Tracking Number/RLS ហើយសាកម្តងទៀត។",
+  "Unable to delete the CN Order and linked shipment records.":
+    "មិនអាចលុបការបញ្ជាទិញចិន និងកំណត់ត្រាដឹកជញ្ជូនដែលភ្ជាប់បានទេ។",
+  "Unable to load CN purchase orders.": "មិនអាចផ្ទុកការបញ្ជាទិញពីចិនបានទេ។",
+  "CN Order": "ការបញ្ជាទិញចិន",
+  "Rollback Shipping Fee": "ត្រឡប់ថ្លៃដឹកជញ្ជូន (Rollback)",
+  Reason: "មូលហេតុ",
+  "Reset Customer PIN": "កំណត់ PIN អតិថិជនឡើងវិញ",
+  "Reset Password": "កំណត់ពាក្យសម្ងាត់ឡើងវិញ",
+  "Delete Package": "លុបកញ្ចប់",
+  "Cancel Shipping Payment": "បោះបង់ការបង់ថ្លៃដឹកជញ្ជូន",
+  "Change Password": "ប្តូរពាក្យសម្ងាត់",
+  "Current Password": "ពាក្យសម្ងាត់បច្ចុប្បន្ន",
+  "New Password": "ពាក្យសម្ងាត់ថ្មី",
+  "Confirm New Password": "បញ្ជាក់ពាក្យសម្ងាត់ថ្មី",
+  "Show passwords": "បង្ហាញពាក្យសម្ងាត់",
+  Optional: "មិនបង្ខំ",
+  "Additional notes": "កំណត់ចំណាំបន្ថែម",
+  "Enter reason for rollback (min 10 characters)":
+    "បញ្ចូលមូលហេតុនៃការ rollback (យ៉ាងតិច ១០ តួអក្សរ)",
+  "Rolling back the shipping fee will refund the amount to the customer and send a notification.":
+    "ការ rollback ថ្លៃដឹកជញ្ជូននឹងសងទឹកប្រាក់ទៅអតិថិជន ហើយផ្ញើការជូនដំណឹង។",
+  "Order Number": "លេខការបញ្ជាទិញ",
+  "Enter Tracking Number to confirm": "បញ្ចូលលេខ Tracking ដើម្បីបញ្ជាក់",
+  "Do you want to cancel the pending shipping payment?":
+    "តើអ្នកចង់បោះបង់ការបង់ថ្លៃដឹកជញ្ជូនដែលកំពុងរង់ចាំទេ?",
+  Confirm: "បញ្ជាក់",
+  Cancel: "បោះបង់",
+  Close: "បិទ",
+  Clear: "សម្អាត",
+  "Copy tracking number": "ចម្លងលេខ Tracking",
+  View: "មើល",
+  Create: "បង្កើត",
+  Collected: "បានប្រមូល",
+  "Date:": "កាលបរិច្ឆេទ៖",
+  "Issued By:": "ចេញដោយ៖",
+  "Phone Number:": "លេខទូរស័ព្ទ៖",
+  "Total Order:": "ការបញ្ជាទិញសរុប៖",
+  "Customer Signature": "ហត្ថលេខាអតិថិជន",
+  "Employee Signature": "ហត្ថលេខាបុគ្គលិក",
+  "Authorized Signature": "ហត្ថលេខាអ្នកមានសិទ្ធិ",
+  "Total Amount": "ទឹកប្រាក់សរុប",
+  Delivered: "បានដឹកដល់",
+  "Export CSV": "នាំចេញ CSV",
+  "Copy order ID": "ចម្លងលេខការបញ្ជាទិញ",
+  "Order details": "ព័ត៌មានលម្អិតការបញ្ជាទិញ",
+  Role: "តួនាទី",
+  "Shipping Fee": "ថ្លៃដឹកជញ្ជូន",
+  "China Warehouse": "ឃ្លាំងចិន",
+  Copy: "ចម្លង",
+  Print: "បោះពុម្ព",
+  Prev: "មុន",
+  "Tracking number": "លេខ Tracking",
+  Remark: "កំណត់សម្គាល់",
+  "Customer ID:": "លេខអតិថិជន៖",
+  "Customer Name:": "ឈ្មោះអតិថិជន៖",
+  "Copy customer ID": "ចម្លងលេខអតិថិជន",
+  "Search…": "ស្វែងរក…",
+  Failed: "បរាជ័យ",
+  Size: "ទំហំ",
+  "The shipment has reached": "ការដឹកជញ្ជូនបានមកដល់",
+  "Create Role": "បង្កើតតួនាទី",
+  "Select an option…": "ជ្រើសរើសជម្រើស…",
+  "Total:": "សរុប៖",
+  "Searching…": "កំពុងស្វែងរក…",
+  "No customer found.": "រកមិនឃើញអតិថិជនទេ។",
+  "Copy Customer ID": "ចម្លងលេខអតិថិជន",
+  "Change customer": "ប្តូរអតិថិជន",
+  "Status updated": "បានធ្វើបច្ចុប្បន្នភាពស្ថានភាព",
+  "Preview failed": "ការមើលជាមុនបរាជ័យ",
+  Default: "លំនាំដើម",
+  "Needs check": "ត្រូវពិនិត្យ",
+  "Rows per page": "ជួរក្នុងមួយទំព័រ",
+  "Reason *": "មូលហេតុ *",
+  "Shelf Number": "លេខធ្នើរ",
+  "Cargo Type": "ប្រភេទទំនិញ",
+  "Package Size": "ទំហំកញ្ចប់",
+  Orders: "ការបញ្ជាទិញ",
+  District: "ស្រុក/ខណ្ឌ",
+  Generate: "បង្កើត",
+  Source: "ប្រភព",
+  Update: "ធ្វើបច្ចុប្បន្នភាព",
+  Payments: "ការទូទាត់",
+  Shipping: "ការដឹកជញ្ជូន",
+  "Process to next status": "បន្តទៅស្ថានភាពបន្ទាប់",
+  "Edit Package": "កែកញ្ចប់",
+  "Transfer Order": "ផ្ទេរការបញ្ជាទិញ",
+  "Create Exception": "បង្កើតករណីមិនប្រក្រតី",
+  "Image unavailable": "គ្មានរូបភាព",
+  "Print Invoice": "បោះពុម្ពវិក្កយបត្រ",
+  "Payment Method": "វិធីទូទាត់",
+  "Selected:": "បានជ្រើស៖",
+  "Search Type": "ប្រភេទស្វែងរក",
+  "Service Charge Request": "សំណើថ្លៃសេវា",
+  Reject: "បដិសេធ",
+  Reversed: "បានត្រឡប់",
+  "Payment Type": "ប្រភេទការទូទាត់",
+  Dispatch: "បញ្ជូន",
+  "Fee earned": "ថ្លៃដែលទទួលបាន",
+  "All payments": "ការទូទាត់ទាំងអស់",
+  "Order items": "ទំនិញក្នុងការបញ្ជាទិញ",
+  "All categories": "គ្រប់ប្រភេទ",
+  Breadcrumb: "ផ្លូវរុករក",
+  "Back to Support": "ត្រឡប់ទៅជំនួយ",
+  "Search type": "ប្រភេទស្វែងរក",
+  "Reset failed": "ការកំណត់ឡើងវិញបរាជ័យ",
+  "Print failed": "ការបោះពុម្ពបរាជ័យ",
+  Route: "ផ្លូវ",
+  Information: "ព័ត៌មាន",
+  "Package Type": "ប្រភេទកញ្ចប់",
+  "Shipping fee": "ថ្លៃដឹកជញ្ជូន",
+  Verify: "ផ្ទៀងផ្ទាត់",
+  Disabled: "បានបិទ",
+  "New User": "អ្នកប្រើប្រាស់ថ្មី",
+  "Outbound Origin successful": "ទំនិញបានដឹកចេញពីឃ្លាំងជោគជ័យ",
+  "Inbound Status": "ស្ថានភាពចូល",
+  "No history yet.": "មិនទាន់មានប្រវត្តិទេ។",
+  "From date": "ពីថ្ងៃ",
+  "To date": "ដល់ថ្ងៃ",
+  "No revenue recorded for this period.":
+    "មិនមានចំណូលកត់ត្រាក្នុងអំឡុងពេលនេះទេ។",
+  Revenue: "ចំណូល",
+  "Total CBM": "CBM សរុប",
+  Destination: "គោលដៅ",
+  Freight: "ថ្លៃដឹកជញ្ជូន",
+  "Total Freight": "ថ្លៃដឹកជញ្ជូនសរុប",
+  "Shipping method": "វិធីដឹកជញ្ជូន",
+  "Move to Outbound": "ផ្លាស់ទៅចេញ (Outbound)",
+  "Edit Details": "កែព័ត៌មានលម្អិត",
+  "Package Information": "ព័ត៌មានកញ្ចប់",
+  "All Types": "គ្រប់ប្រភេទ",
+  Transfer: "ផ្ទេរ",
+  "Copy permissions from": "ចម្លងសិទ្ធិពី",
+  "Data Scope": "វិសាលភាពទិន្នន័យ",
+  Permissions: "សិទ្ធិ",
+  "Select all": "ជ្រើសរើសទាំងអស់",
+  "No activity history yet.": "មិនទាន់មានប្រវត្តិសកម្មភាពទេ។",
+  Current: "បច្ចុប្បន្ន",
+  Resolved: "បានដោះស្រាយ",
+  Priority: "អាទិភាព",
+  Low: "ទាប",
+  Medium: "មធ្យម",
+  High: "ខ្ពស់",
+  Upload: "ផ្ទុកឡើង",
+  "Product & Images": "ទំនិញ និងរូបភាព",
+  "Variant / Color": "ប្រភេទ / ពណ៌",
+  "Request Shipping Fee Payment": "ស្នើបង់ថ្លៃដឹកជញ្ជូន",
+  "Order type": "ប្រភេទការបញ្ជាទិញ",
+  "View all": "មើលទាំងអស់",
+  Title: "ចំណងជើង",
+  Message: "សារ",
+  "Date range": "ចន្លោះកាលបរិច្ឆេទ",
+  "All statuses": "គ្រប់ស្ថានភាព",
+  "Upload Reference Images": "ផ្ទុកឡើងរូបភាពយោង",
+  "Top Up Wallet": "បញ្ចូលទឹកប្រាក់ Wallet",
+  "New balance": "សមតុល្យថ្មី",
+  "Print / Save PDF": "បោះពុម្ព / រក្សាទុក PDF",
+  "Loading customer orders…": "កំពុងផ្ទុកការបញ្ជាទិញអតិថិជន…",
+  "Location Name *": "ឈ្មោះទីតាំង *",
+  "Recipient Name": "ឈ្មោះអ្នកទទួល",
+  "Cambodia Branch *": "សាខាកម្ពុជា *",
+  "Select branch": "ជ្រើសរើសសាខា",
+  Province: "ខេត្ត/រាជធានី",
+  Commune: "ឃុំ/សង្កាត់",
+  "Detailed Address": "អាសយដ្ឋានលម្អិត",
+  "Not assigned": "មិនទាន់កំណត់",
+  "Back to Users": "ត្រឡប់ទៅអ្នកប្រើប្រាស់",
+  "Current Balance": "សមតុល្យបច្ចុប្បន្ន",
+  "Remove photo": "ដករូបភាព",
+  Adjust: "កែសម្រួល",
+  "Payments received per day": "ការទូទាត់ដែលទទួលបានក្នុងមួយថ្ងៃ",
+  Approve: "អនុម័ត",
+  "Service Charge Details": "ព័ត៌មានលម្អិតថ្លៃសេវា",
+  "Wallet balance": "សមតុល្យ Wallet",
+  Requested: "បានស្នើ",
+  "Transaction History": "ប្រវត្តិប្រតិបត្តិការ",
+  Approved: "បានអនុម័ត",
+  "Upload Bank QR Code": "ផ្ទុកឡើង QR Code ធនាគារ",
+  "Top Up": "បញ្ចូលទឹកប្រាក់",
+  Reverse: "ត្រឡប់",
+  None: "គ្មាន",
+  "Request Delivery": "ស្នើដឹកជញ្ជូនដល់ផ្ទះ",
+  "In delivery": "កំពុងដឹកដល់ផ្ទះ",
+  "Cash to collect": "សាច់ប្រាក់ត្រូវប្រមូល",
+  Done: "រួចរាល់",
+  "New phone number": "លេខទូរស័ព្ទថ្មី",
+  "Late rules": "ច្បាប់យឺត",
+  "Delete product": "លុបទំនិញ",
+  "Shop Orders": "ការបញ្ជាទិញហាង",
+  "Pickup & Delivery": "ទទួល និងដឹកជញ្ជូន",
+  Pickup: "ទៅយកដោយខ្លួនឯង",
+  "Payment status": "ស្ថានភាពការទូទាត់",
+  "Accepted by": "ទទួលដោយ",
+  "Cost of goods sold": "ថ្លៃដើមទំនិញដែលបានលក់",
+  "Drag to reorder": "អូសដើម្បីតម្រៀបឡើងវិញ",
+  "Previous month": "ខែមុន",
+  "Next month": "ខែបន្ទាប់",
+  "Previous page": "ទំព័រមុន",
+  "Next page": "ទំព័របន្ទាប់",
+  "Cambodia Receiving Branch": "សាខាទទួលនៅកម្ពុជា",
+  "Scan Barcode with camera": "ស្កែនបារកូដដោយកាមេរ៉ា",
+  "Copy customer name": "ចម្លងឈ្មោះអតិថិជន",
+  "Search pages or jump to a menu": "ស្វែងរកទំព័រ ឬលោតទៅម៉ឺនុយ",
+  "Search pages": "ស្វែងរកទំព័រ",
+  "Show / hide password": "បង្ហាញ / លាក់ពាក្យសម្ងាត់",
+  Period: "រយៈពេល",
+  "Open customer detail": "បើកព័ត៌មានអតិថិជន",
+  "Update Shipping method": "ធ្វើបច្ចុប្បន្នភាពវិធីដឹកជញ្ជូន",
+  "Total Tracking Number": "លេខ Tracking សរុប",
+  "Total Customers": "អតិថិជនសរុប",
+  "Loading AIR shipment": "កំពុងផ្ទុកការដឹកជញ្ជូនតាមអាកាស",
+  "Order status": "ស្ថានភាពការបញ្ជាទិញ",
+  "China tracking / Parcels": "លេខ Tracking ចិន / កញ្ចប់",
+  "Shipment Invoice Preview": "មើលវិក្កយបត្រដឹកជញ្ជូនជាមុន",
+  "Edit location": "កែទីតាំង",
+  "Delete location": "លុបទីតាំង",
+  "Remove record": "ដកកំណត់ត្រា",
+  "Open customer": "បើកអតិថិជន",
+  "Delete variant": "លុបប្រភេទ",
+  "Copy order number": "ចម្លងលេខការបញ្ជាទិញ",
+  Copied: "បានចម្លង",
+  "Password reset": "បានកំណត់ពាក្យសម្ងាត់ឡើងវិញ",
+  "Export failed": "ការនាំចេញបរាជ័យ",
+  "AIR Order deleted": "បានលុបការបញ្ជាទិញអាកាស",
+  "Top up successful": "បញ្ចូលទឹកប្រាក់ជោគជ័យ",
+  "Reference images not saved": "មិនបានរក្សាទុករូបភាពយោង",
+  Deleted: "បានលុប",
+  "Phone changed": "បានប្តូរលេខទូរស័ព្ទ",
+  "Action link": "តំណសកម្មភាព",
+  "Banner images": "រូបភាព Banner",
+  "JPG, PNG, WEBP, GIF · Max 5 MB": "JPG, PNG, WEBP, GIF · អតិបរមា 5 MB",
+  "Banner Management": "គ្រប់គ្រង Banner",
+  "Manage what customers see in News & Promotions.":
+    "គ្រប់គ្រងអ្វីដែលអតិថិជនឃើញក្នុងព័ត៌មាន និងការផ្សព្វផ្សាយ។",
+  "Drag and drop to reorder banners.":
+    "អូស ហើយទម្លាក់ ដើម្បីតម្រៀប Banner ឡើងវិញ។",
+  "No banners yet": "មិនទាន់មាន Banner",
+  "Create your first service announcement or promotion.":
+    "បង្កើតសេចក្តីប្រកាសសេវា ឬការផ្សព្វផ្សាយដំបូងរបស់អ្នក។",
+  "Main Banner": "Banner មេ",
+  "This action cannot be undone.": "សកម្មភាពនេះមិនអាចត្រឡប់វិញបានទេ។",
+  "Help & Support": "ជំនួយ និងការគាំទ្រ",
+  "Intro text": "អត្ថបទណែនាំ",
+  "Phone numbers": "លេខទូរស័ព្ទ",
+  "Add phone": "បន្ថែមលេខទូរស័ព្ទ",
+  "No phone numbers yet.": "មិនទាន់មានលេខទូរស័ព្ទទេ។",
+  "Social media / chat": "បណ្តាញសង្គម / ជជែក",
+  "Add link": "បន្ថែមតំណ",
+  "No links yet.": "មិនទាន់មានតំណទេ។",
+  Direct: "ផ្ទាល់",
+  "Custom date": "កាលបរិច្ឆេទផ្ទាល់ខ្លួន",
+  "Route · China Warehouse → Cambodia Branch":
+    "ផ្លូវ · ឃ្លាំងចិន → សាខាកម្ពុជា",
+  "China Warehouse: Not set yet": "ឃ្លាំងចិន៖ មិនទាន់កំណត់",
+  "Cambodia Branch: Not set yet": "សាខាកម្ពុជា៖ មិនទាន់កំណត់",
+  "Warehouse Change History": "ប្រវត្តិប្តូរឃ្លាំង",
+  "Please verify the Customer ID first to view / Create Order":
+    "សូមផ្ទៀងផ្ទាត់លេខអតិថិជនជាមុន ដើម្បីមើល / បង្កើតការបញ្ជាទិញ",
+  "Port / Dry Port": "កំពង់ផែ / កំពង់ផែគោក",
+  "Arrival Date": "ថ្ងៃមកដល់",
+  "Transfer Type": "ប្រភេទផ្ទេរ",
+  Pcs: "ដុំ",
+  Verified: "បានផ្ទៀងផ្ទាត់",
+  "Actual dimensions": "ទំហំជាក់ស្តែង",
+  "Select All": "ជ្រើសរើសទាំងអស់",
+  "Parcel #1": "កញ្ចប់ #1",
+  "Update Package": "ធ្វើបច្ចុប្បន្នភាពកញ្ចប់",
+  "Scan Barcode / QR": "ស្កែនបារកូដ / QR",
+  "Align the barcode inside the frame": "តម្រឹមបារកូដក្នុងស៊ុម",
+  "Opening camera…": "កំពុងបើកកាមេរ៉ា…",
+  Flash: "ពន្លឺ Flash",
+  Scan: "ស្កែន",
+  "System ID": "លេខប្រព័ន្ធ",
+  Peak: "កំពូល",
+  "Fee to collect": "ថ្លៃត្រូវប្រមូល",
+  "On the way": "កំពុងធ្វើដំណើរ",
+  Receiving: "កំពុងទទួល",
+  "To branch": "ទៅសាខា",
+  "Shipment Arrived": "ការដឹកជញ្ជូនបានមកដល់",
+  "Receiving Branch:": "សាខាទទួល៖",
+  Listing: "បញ្ជី",
+  "Scan Auto": "ស្កែនស្វ័យប្រវត្តិ",
+  "Order and package size listing": "បញ្ជីការបញ្ជាទិញ និងទំហំកញ្ចប់",
+  "No Customer has been assigned yet": "មិនទាន់មានអតិថិជនត្រូវបានកំណត់",
+  "Open map": "បើកផែនទី",
+  "Municipality *": "ក្រុង *",
+  "District *": "ស្រុក/ខណ្ឌ *",
+  "Code *": "កូដ *",
+  "Name KH": "ឈ្មោះជាខ្មែរ",
+  "Name EN *": "ឈ្មោះជាអង់គ្លេស *",
+  Municipality: "ក្រុង",
+  "Show more": "បង្ហាញបន្ថែម",
+  "View only — only a Super Admin can create / edit / disable.":
+    "មើលតែប៉ុណ្ណោះ — មានតែអ្នកគ្រប់គ្រងកំពូលទេដែលអាចបង្កើត / កែ / បិទ។",
+  "View only — only an Admin can create / edit / disable.":
+    "មើលតែប៉ុណ្ណោះ — មានតែអ្នកគ្រប់គ្រងទេដែលអាចបង្កើត / កែ / បិទ។",
+  Scanned: "បានស្កែន",
+  "Last scan": "ស្កែនចុងក្រោយ",
+  "Scan a Tracking Number that is at": "ស្កែនលេខ Tracking ដែលស្ថិតនៅ",
+  "Received in this session": "បានទទួលក្នុងសម័យនេះ",
+  "Tracking Number:": "លេខ Tracking៖",
+  "Sorting Workspace": "កន្លែងធ្វើការតម្រៀប",
+  "Scan & Sort": "ស្កែន និងតម្រៀប",
+  "Only Tracking Numbers at Shipping To Branch can enter Sorting.":
+    "មានតែលេខ Tracking ដែលស្ថិតនៅ កំពុងដឹកទៅសាខា ទេដែលអាចចូលតម្រៀបបាន។",
+  "Scanner ready": "ម៉ាស៊ីនស្កែនត្រៀមរួច",
+  "Weight / CBM": "ទម្ងន់ / CBM",
+  "Destination Branch": "សាខាគោលដៅ",
+  "Select Cambodia branch...": "ជ្រើសរើសសាខាកម្ពុជា...",
+  "Scan a Tracking Number to begin": "ស្កែនលេខ Tracking ដើម្បីចាប់ផ្តើម",
+  "The package must be in Shipping To Branch status.":
+    "កញ្ចប់ត្រូវស្ថិតក្នុងស្ថានភាព កំពុងដឹកទៅសាខា។",
+  "Sorting Queue": "ជួរតម្រៀប",
+  "Tracking Numbers currently waiting for branch sorting.":
+    "លេខ Tracking កំពុងរង់ចាំការតម្រៀបតាមសាខា។",
+  "No Tracking Numbers are waiting for sorting.":
+    "គ្មានលេខ Tracking កំពុងរង់ចាំការតម្រៀបទេ។",
+  "Sorting Process": "ដំណើរការតម្រៀប",
+  "Every confirmed scan is stored for cross-device audit.":
+    "រាល់ការស្កែនដែលបានបញ្ជាក់ត្រូវបានរក្សាទុកសម្រាប់ការត្រួតពិនិត្យលើគ្រប់ឧបករណ៍។",
+  "You do not have permission to view this page.":
+    "អ្នកគ្មានសិទ្ធិមើលទំព័រនេះទេ។",
+  "Contact a Super Admin to update your role.":
+    "សូមទាក់ទងអ្នកគ្រប់គ្រងកំពូលដើម្បីធ្វើបច្ចុប្បន្នភាពតួនាទីរបស់អ្នក។",
+  "Select...": "ជ្រើសរើស...",
+  "Processing Inbound…": "កំពុងដំណើរការចូល…",
+  "Inbound Origin successful": "ទំនិញបានចូលឃ្លាំងជោគជ័យ",
+  "Scan Tracking Number → Outbound Origin automatically":
+    "ស្កែនលេខ Tracking → ចេញពីឃ្លាំងដោយស្វ័យប្រវត្តិ",
+  "Outbounding…": "កំពុងដំណើរការចេញ…",
+  "Password was changed successfully.": "បានប្តូរពាក្យសម្ងាត់ដោយជោគជ័យ។",
+  Archive: "ទុកក្នុងប័ណ្ណសារ",
+  "Status History": "ប្រវត្តិស្ថានភាព",
+  "Update Inbound Status...": "ធ្វើបច្ចុប្បន្នភាពស្ថានភាពចូល...",
+  "Outbound Status": "ស្ថានភាពចេញ",
+  "More filters": "តម្រងបន្ថែម",
+  "Add filter": "បន្ថែមតម្រង",
+  "All filters added": "បានបន្ថែមតម្រងទាំងអស់",
+  "No AIR orders yet.": "មិនទាន់មានការបញ្ជាទិញអាកាសទេ។",
+  "Hover over a bar for details":
+    "ដាក់ទស្សន៍ទ្រនិចលើរបារ ដើម្បីមើលព័ត៌មានលម្អិត",
+  "Total revenue": "ចំណូលសរុប",
+  "Click bar to view this date": "ចុចរបារដើម្បីមើលថ្ងៃនេះ",
+  "Monthly Overview": "ទិដ្ឋភាពទូទៅប្រចាំខែ",
+  "No orders or top-ups recorded in this range.":
+    "គ្មានការបញ្ជាទិញ ឬការបញ្ចូលទឹកប្រាក់ក្នុងចន្លោះនេះទេ។",
+  "Reporting period": "រយៈពេលរបាយការណ៍",
+  "Some financial sources could not be loaded.":
+    "ប្រភពហិរញ្ញវត្ថុមួយចំនួនមិនអាចផ្ទុកបានទេ។",
+  "Revenue Trend": "និន្នាការចំណូល",
+  "Daily billed revenue from CN orders and Shipment shipping fees":
+    "ចំណូលបង្កាន់ដៃប្រចាំថ្ងៃពីការបញ្ជាទិញចិន និងថ្លៃដឹកជញ្ជូន",
+  "Chart View": "ទិដ្ឋភាពតារាងក្រាហ្វិក",
+  "Table View": "ទិដ្ឋភាពតារាង",
+  "Wallet Activity": "សកម្មភាព Wallet",
+  "Recorded wallet transactions in the selected period":
+    "ប្រតិបត្តិការ Wallet ដែលបានកត់ត្រាក្នុងរយៈពេលដែលបានជ្រើស",
+  "Top-ups / Deposits": "ការបញ្ចូលទឹកប្រាក់ / ការដាក់ប្រាក់",
+  "Wallet funding": "ការបញ្ចូលទឹកប្រាក់ Wallet",
+  "Withdrawals / Reversals": "ការដកប្រាក់ / ការត្រឡប់",
+  "Wallet outflow": "ទឹកប្រាក់ចេញពី Wallet",
+  "Transactions loaded": "ប្រតិបត្តិការដែលបានផ្ទុក",
+  "Financial Source Breakdown": "ការបែងចែកប្រភពហិរញ្ញវត្ថុ",
+  "Orders / Rows": "ការបញ្ជាទិញ / ជួរ",
+  "No dashboard sections are assigned to your role.":
+    "គ្មានផ្នែកផ្ទាំងគ្រប់គ្រងត្រូវបានកំណត់ទៅតួនាទីរបស់អ្នកទេ។",
+  "Look up a customer's orders": "ស្វែងរកការបញ្ជាទិញរបស់អតិថិជន",
+  "No results found": "រកមិនឃើញលទ្ធផល",
+  Warehouses: "ឃ្លាំង",
+  "No tracking yet": "មិនទាន់មាន Tracking",
+  "Select an option...": "ជ្រើសរើសជម្រើស...",
+  "Shipping payment detail for this scan":
+    "ព័ត៌មានលម្អិតការបង់ថ្លៃដឹកសម្រាប់ការស្កែននេះ",
+  "Small Package": "កញ្ចប់តូច",
+  "Parcel Number": "លេខកញ្ចប់",
+  "Sensitive Package": "កញ្ចប់រសើប",
+  "Packages / Tracking Number": "កញ្ចប់ / Tracking Number",
+  "Order Auditing": "ត្រួតពិនិត្យការបញ្ជាទិញ",
+  "Shipment Lookup": "ស្វែងរកការដឹកជញ្ជូន",
+  Cambodia: "កម្ពុជា",
+  "W.H Arrived (Destination)": "ឃ្លាំងមកដល់ (គោលដៅ)",
+  "Shipping To Branch": "ដឹកជញ្ជូនទៅសាខា",
+  "Cambodia Warehouse": "ឃ្លាំងកម្ពុជា",
+  Sorting: "ការតម្រៀប",
+  "W.H Received (DT)": "ឃ្លាំងបានទទួល (ក្នុងស្រុក)",
+  Delivery: "ការដឹកជញ្ជូនដល់ផ្ទះ",
+  Customers: "អតិថិជន",
+  Devices: "ឧបករណ៍",
+  "Customer ID Transfer": "ផ្ទេរលេខសម្គាល់អតិថិជន",
+  "Deleted Accounts": "គណនីដែលបានលុប",
+  "Customer Recovery": "ការស្តារអតិថិជន",
+  "Customer Features": "មុខងារអតិថិជន",
+  Warehouse: "ឃ្លាំង",
+  "Warehouse Management": "គ្រប់គ្រងឃ្លាំង",
+  Finance: "ហិរញ្ញវត្ថុ",
+  "Wallet Top Up": "បញ្ចូលទឹកប្រាក់ Wallet",
+  "Withdrawal Requests": "សំណើដកប្រាក់",
+  "Payment Gateway": "ច្រកទូទាត់",
+  "Service Charge": "ថ្លៃសេវា",
+  "Loyalty Points": "ពិន្ទុភក្ដីភាព",
+  "Shop Dashboard": "ផ្ទាំងគ្រប់គ្រងហាង",
+  "Shop Products": "ផលិតផលហាង",
+  "Shop Categories": "ប្រភេទហាង",
+  "Shop Inventory": "ស្តុកហាង",
+  "Sales Reports": "របាយការណ៍លក់",
+  "Shop Settings": "ការកំណត់ហាង",
+  Reports: "របាយការណ៍",
+  "Business Overview": "ទិដ្ឋភាពទូទៅអាជីវកម្ម",
+  Support: "ជំនួយ",
+  System: "ប្រព័ន្ធ",
+  Users: "អ្នកប្រើប្រាស់",
+  "Role Management": "គ្រប់គ្រងតួនាទី",
+  "Status Master": "គ្រប់គ្រងស្ថានភាព",
+  "Audit Logs": "កំណត់ហេតុត្រួតពិនិត្យ",
+  Settings: "ការកំណត់",
+  "Late Purchase": "ទិញយឺត",
+  "Late Update Tracking": "ធ្វើបច្ចុប្បន្នភាព Tracking យឺត",
+  "Late Inbound": "ចូលយឺត",
+  "Late Outbound": "ចេញយឺត",
+  "Late Arrived": "មកដល់យឺត",
+  "Approve Purchase, not yet purchased": "អនុម័តការទិញ មិនទាន់បានទិញ",
+  "Purchased, tracking not yet updated (not In Transit)":
+    "បានទិញ មិនទាន់ធ្វើបច្ចុប្បន្នភាព Tracking (មិនទាន់កំពុងដឹកជញ្ជូន)",
+  "In Transit, not yet Inbound at the China warehouse":
+    "កំពុងដឹកជញ្ជូន មិនទាន់ចូលឃ្លាំងចិន",
+  "Inbound Origin, not yet Outbound (counts from Inbound Origin)":
+    "ចូលប្រភព មិនទាន់ចេញ (រាប់ពីពេលចូលប្រភព)",
+  "Outbound, not yet Arrived at the destination": "ចេញហើយ មិនទាន់មកដល់គោលដៅ",
+  Since: "ចាប់ពី",
+  "Late after": "យឺតក្រោយ",
+  "Search order, tracking, customer…": "ស្វែងរកការបញ្ជាទិញ Tracking អតិថិជន…",
+  "Nothing is late here": "គ្មានអ្វីយឺតទេ",
+  Last: "ចុងក្រោយ",
+  days: "ថ្ងៃ",
+  day: "ថ្ងៃ",
+  "Estimated shipping fee": "ថ្លៃដឹកជញ្ជូនប៉ាន់ស្មាន",
+  "Saved to the Tracking Number history.":
+    "បានរក្សាទុកក្នុងប្រវត្តិលេខ Tracking។",
+  "Product Name": "ឈ្មោះទំនិញ",
+  "Package Quantity": "ចំនួនកញ្ចប់",
+  "Volume:": "ទំហំ៖",
+  "Loading photos…": "កំពុងផ្ទុករូបភាព…",
+  "PACKAGE LABEL": "ស្លាកកញ្ចប់",
+  "ID:": "លេខ៖",
+  Shelf: "ធ្នើរ",
+  "Order Date": "ថ្ងៃបញ្ជាទិញ",
+  "Total Package": "កញ្ចប់សរុប",
+  "Gross Weight": "ទម្ងន់សរុប",
+  "Scan for Tracking": "ស្កែនដើម្បីតាមដាន",
+  "China → Cambodia": "ចិន → កម្ពុជា",
+  "Preparing label…": "កំពុងរៀបចំស្លាក…",
+  "Customer Information": "ព័ត៌មានអតិថិជន",
+  "No contact information yet": "មិនទាន់មានព័ត៌មានទំនាក់ទំនង",
+  "No images yet for this Tracking Number": "លេខ Tracking នេះមិនទាន់មានរូបភាព",
+  "This customer has no saved address yet.":
+    "អតិថិជននេះមិនទាន់មានអាសយដ្ឋានដែលបានរក្សាទុកទេ។",
+  "Current tracking number": "លេខ Tracking បច្ចុប្បន្ន",
+  "New tracking number *": "លេខ Tracking ថ្មី *",
+  "Tracking Number Changes": "ការប្តូរលេខ Tracking",
+  "Internal Warehouse": "ឃ្លាំងផ្ទៃក្នុង",
+  "Customer Address": "អាសយដ្ឋានអតិថិជន",
+  "Total parcel number": "ចំនួនកញ្ចប់សរុប",
+  "Parcel number": "លេខកញ្ចប់",
+  Costing: "ការគណនាថ្លៃ",
+  Prices: "តម្លៃ",
+  "Custom rate": "អត្រាផ្ទាល់ខ្លួន",
+  "Back to Packages / Tracking Number": "ត្រឡប់ទៅកញ្ចប់ / Tracking Number",
+  "You do not have permission to view this Tracking Number.":
+    "អ្នកគ្មានសិទ្ធិមើលលេខ Tracking នេះទេ។",
+  "View only — only Super Admin can process this.":
+    "មើលតែប៉ុណ្ណោះ — មានតែអ្នកគ្រប់គ្រងកំពូលទេដែលអាចដំណើរការនេះ។",
+  "Inbound Status must be Ready for Shipment first.":
+    "ស្ថានភាពចូលត្រូវតែជា ត្រៀមដឹកជញ្ជូន ជាមុន។",
+  "Live database sync unavailable — showing cached data":
+    "មិនអាចធ្វើសមកាលកម្មមូលដ្ឋានទិន្នន័យបានទេ — បង្ហាញទិន្នន័យដែលបានរក្សាទុក",
+  "This Tracking Number is a": "លេខ Tracking នេះគឺជា",
+  "Open CN Order detail →": "បើកព័ត៌មានការបញ្ជាទិញចិន →",
+  "Inbound date": "ថ្ងៃចូល",
+  "Shipment Timeline": "ខ្សែពេលវេលាដឹកជញ្ជូន",
+  "Quick Actions": "សកម្មភាពរហ័ស",
+  "Copy Tracking Number": "ចម្លងលេខ Tracking",
+  "Share Tracking": "ចែករំលែក Tracking",
+  "Back to Orders": "ត្រឡប់ទៅការបញ្ជាទិញ",
+  "Order Timeline": "ខ្សែពេលវេលាការបញ្ជាទិញ",
+  "Order & Product Information": "ព័ត៌មានការបញ្ជាទិញ និងទំនិញ",
+  "Completed by": "បញ្ចប់ដោយ",
+  "Your name will be recorded as the person who completed it.":
+    "ឈ្មោះរបស់អ្នកនឹងត្រូវកត់ត្រាជាអ្នកបញ្ចប់។",
+  "Container Number *": "លេខកុងតឺន័រ *",
+  "Container Type *": "ប្រភេទកុងតឺន័រ *",
+  "Origin China Warehouse *": "ឃ្លាំងចិនប្រភព *",
+  "Destination Cambodia Branch *": "សាខាកម្ពុជាគោលដៅ *",
+  "Carrier / Shipping Line": "ក្រុមហ៊ុនដឹក / ខ្សែនាវា",
+  "Shipment ID": "លេខការដឹកជញ្ជូន",
+  "Departure Date": "ថ្ងៃចាកចេញ",
+  ETA: "ថ្ងៃប៉ាន់ស្មានមកដល់",
+  "Or search Tracking Number / Order / Customer":
+    "ឬស្វែងរកលេខ Tracking / ការបញ្ជាទិញ / អតិថិជន",
+  "No eligible Tracking Number matches this search":
+    "គ្មានលេខ Tracking ដែលមានសិទ្ធិត្រូវនឹងការស្វែងរកនេះទេ",
+  "Scan or search a Tracking Number to start":
+    "ស្កែន ឬស្វែងរកលេខ Tracking ដើម្បីចាប់ផ្តើម",
+  "Seal Number *": "លេខត្រា *",
+  "Sealed By": "បិទត្រាដោយ",
+  "Sealed Date/Time": "ថ្ងៃ/ម៉ោងបិទត្រា",
+  "Exception Type *": "ប្រភេទករណីមិនប្រក្រតី *",
+  "Details *": "ព័ត៌មានលម្អិត *",
+  "Report Exception": "រាយការណ៍ករណីមិនប្រក្រតី",
+  "No exceptions yet.": "មិនទាន់មានករណីមិនប្រក្រតីទេ។",
+  Resolve: "ដោះស្រាយ",
+  "Container Photos": "រូបភាពកុងតឺន័រ",
+  "No images yet": "មិនទាន់មានរូបភាព",
+  "Destination Container *": "កុងតឺន័រគោលដៅ *",
+  "Tracking Number *": "លេខ Tracking *",
+  "Export Manifest": "នាំចេញបញ្ជីទំនិញ",
+  "My goods in Containers": "ទំនិញរបស់ខ្ញុំក្នុងកុងតឺន័រ",
+  "Your goods have not been placed in any Container yet":
+    "ទំនិញរបស់អ្នកមិនទាន់ត្រូវដាក់ក្នុងកុងតឺន័រណាមួយទេ",
+  "This page is for staff only": "ទំព័រនេះសម្រាប់តែបុគ្គលិកប៉ុណ្ណោះ",
+  Manifest: "បញ្ជីទំនិញ",
+  "Container Management": "គ្រប់គ្រងកុងតឺន័រ",
+  "Create Container": "បង្កើតកុងតឺន័រ",
+  "Container Status": "ស្ថានភាពកុងតឺន័រ",
+  "All Methods": "គ្រប់វិធី",
+  "All Origins": "គ្រប់ប្រភព",
+  "All Destinations": "គ្រប់គោលដៅ",
+  "No data available.": "គ្មានទិន្នន័យ។",
+  "Back to Containers": "ត្រឡប់ទៅកុងតឺន័រ",
+  "Scan / Add Tracking Number": "ស្កែន / បន្ថែមលេខ Tracking",
+  "Start Loading": "ចាប់ផ្តើមផ្ទុក",
+  "Depart China": "ចាកចេញពីចិន",
+  "Cancel Container": "បោះបង់កុងតឺន័រ",
+  "Update Container Status": "ធ្វើបច្ចុប្បន្នភាពស្ថានភាពកុងតឺន័រ",
+  "Loading CBM": "CBM ដែលកំពុងផ្ទុក",
+  "Total CBM placed in the Container": "CBM សរុបដែលដាក់ក្នុងកុងតឺន័រ",
+  Loaded: "បានផ្ទុក",
+  Capacity: "សមត្ថភាព",
+  Free: "ទំនេរ",
+  "Move Tracking Number here": "ផ្លាស់ទីលេខ Tracking មកទីនេះ",
+  "No Tracking Numbers in this container yet.":
+    "កុងតឺន័រនេះមិនទាន់មានលេខ Tracking ទេ។",
+  "Container History": "ប្រវត្តិកុងតឺន័រ",
+  "Container information": "ព័ត៌មានកុងតឺន័រ",
+  "Only Super Admin can change Telegram settings.":
+    "មានតែអ្នកគ្រប់គ្រងកំពូលទេដែលអាចប្តូរការកំណត់ Telegram។",
+  "New customer registered": "អតិថិជនថ្មីបានចុះឈ្មោះ",
+  "Admin site URL": "URL គេហទំព័រអ្នកគ្រប់គ្រង",
+  Discard: "បោះបង់ការកែ",
+  Table: "តារាង",
+  "Role name": "ឈ្មោះតួនាទី",
+  "After creating, click": "បន្ទាប់ពីបង្កើត សូមចុច",
+  "Save changes": "រក្សាទុកការកែប្រែ",
+  Feature: "មុខងារ",
+  Master: "មេ",
+  "All customers": "អតិថិជនទាំងអស់",
+  "Customer Role": "តួនាទីអតិថិជន",
+  "Role Name": "ឈ្មោះតួនាទី",
+  "View only — only Super Admin can edit Roles and Permissions.":
+    "មើលតែប៉ុណ្ណោះ — មានតែអ្នកគ្រប់គ្រងកំពូលទេដែលអាចកែតួនាទី និងសិទ្ធិ។",
+  "All departments": "គ្រប់នាយកដ្ឋាន",
+  "All status": "គ្រប់ស្ថានភាព",
+  Level: "កម្រិត",
+  Legacy: "ចាស់",
+  UNSAVED: "មិនទាន់រក្សាទុក",
+  "No roles found": "រកមិនឃើញតួនាទី",
+  "All roles": "គ្រប់តួនាទី",
+  "Clear all": "សម្អាតទាំងអស់",
+  "No permissions found": "រកមិនឃើញសិទ្ធិ",
+  "You do not have permission to view package tracking.":
+    "អ្នកគ្មានសិទ្ធិមើលការតាមដានកញ្ចប់ទេ។",
+  "Scan Tracking Number": "ស្កែនលេខ Tracking",
+  "No matching packages.": "គ្មានកញ្ចប់ដែលត្រូវគ្នា។",
+  "Select a package": "ជ្រើសរើសកញ្ចប់",
+  "Package Details": "ព័ត៌មានលម្អិតកញ្ចប់",
+  "Package Journey": "ដំណើរកញ្ចប់",
+  "Activity History": "ប្រវត្តិសកម្មភាព",
+  "Latest events recorded for this Tracking Number.":
+    "ព្រឹត្តិការណ៍ចុងក្រោយដែលបានកត់ត្រាសម្រាប់លេខ Tracking នេះ។",
+  "Scan Package": "ស្កែនកញ្ចប់",
+  "Use a barcode scanner or type a Tracking Number manually.":
+    "ប្រើម៉ាស៊ីនស្កែនបារកូដ ឬវាយលេខ Tracking ដោយដៃ។",
+  "Scan Tracking Number Or QR Code": "ស្កែនលេខ Tracking ឬ QR Code",
+  "You do not have permission to scan Tracking Numbers.":
+    "អ្នកគ្មានសិទ្ធិស្កែនលេខ Tracking ទេ។",
+  "Scan a Tracking Number to load package details":
+    "ស្កែនលេខ Tracking ដើម្បីផ្ទុកព័ត៌មានកញ្ចប់",
+  "Current Status": "ស្ថានភាពបច្ចុប្បន្ន",
+  "Recent Activity": "សកម្មភាពថ្មីៗ",
+  "Latest status events recorded for this Tracking Number.":
+    "ព្រឹត្តិការណ៍ស្ថានភាពចុងក្រោយសម្រាប់លេខ Tracking នេះ។",
+  "Next Action": "សកម្មភាពបន្ទាប់",
+  "Waiting for Tracking Number scan": "កំពុងរង់ចាំការស្កែនលេខ Tracking",
+  "Next Available Action": "សកម្មភាពបន្ទាប់ដែលអាចធ្វើបាន",
+  "Open Outbound Origin": "បើកទំព័រចេញពីឃ្លាំង",
+  "View only — your role cannot confirm this scan.":
+    "មើលតែប៉ុណ្ណោះ — តួនាទីរបស់អ្នកមិនអាចបញ្ជាក់ការស្កែននេះទេ។",
+  "You do not have permission to view exceptions.":
+    "អ្នកគ្មានសិទ្ធិមើលករណីមិនប្រក្រតីទេ។",
+  "Review, investigate, resolve, and close package exceptions.":
+    "ពិនិត្យ ស៊ើបអង្កេត ដោះស្រាយ និងបិទករណីមិនប្រក្រតីរបស់កញ្ចប់។",
+  "All Statuses": "គ្រប់ស្ថានភាព",
+  "No exceptions found.": "រកមិនឃើញករណីមិនប្រក្រតីទេ។",
+  Investigating: "កំពុងស៊ើបអង្កេត",
+  Closed: "បានបិទ",
+  "Open Package Details": "បើកព័ត៌មានលម្អិតកញ្ចប់",
+  "Package Activity": "សកម្មភាពកញ្ចប់",
+  "Link the issue to an existing Tracking Number / package.":
+    "ភ្ជាប់បញ្ហាទៅលេខ Tracking / កញ្ចប់ដែលមានស្រាប់។",
+  "Exception Type": "ប្រភេទករណីមិនប្រក្រតី",
+  "Images need a connected Supabase project.":
+    "រូបភាពត្រូវការ Supabase ដែលបានភ្ជាប់។",
+  "Create AIR Shipment": "បង្កើតការដឹកជញ្ជូនអាកាស",
+  "Starts at Order Processing.": "ចាប់ផ្តើមពី កំពុងដំណើរការការបញ្ជាទិញ។",
+  "Shop Order ID *": "លេខការបញ្ជាទិញហាង *",
+  "Shop / Platform": "ហាង / វេទិកា",
+  "Initial Status:": "ស្ថានភាពដំបូង៖",
+  "Update AIR Status": "ធ្វើបច្ចុប្បន្នភាពស្ថានភាពអាកាស",
+  "Next Status": "ស្ថានភាពបន្ទាប់",
+  "Shop Tracking Number *": "លេខ Tracking ហាង *",
+  "Refund AIR Order": "សងប្រាក់ការបញ្ជាទិញអាកាស",
+  "Only available while Order Processing.":
+    "អាចធ្វើបានតែពេលកំពុងដំណើរការការបញ្ជាទិញ។",
+  "AIR Tracking History": "ប្រវត្តិ Tracking អាកាស",
+  "AIR Shipments": "ការដឹកជញ្ជូនអាកាស",
+  "New AIR Order": "ការបញ្ជាទិញអាកាសថ្មី",
+  "All AIR Status": "គ្រប់ស្ថានភាពអាកាស",
+  "No AIR shipments found.": "រកមិនឃើញការដឹកជញ្ជូនអាកាសទេ។",
+  "AIR Order not found.": "រកមិនឃើញការបញ្ជាទិញអាកាសទេ។",
+  "Back to AIR Shipments": "ត្រឡប់ទៅការដឹកជញ្ជូនអាកាស",
+  "AIR Shipment Timeline": "ខ្សែពេលវេលាដឹកជញ្ជូនអាកាស",
+  "Order Information": "ព័ត៌មានការបញ្ជាទិញ",
+  "Land / Sea: freight by Size S/M/L or CBM. Air: freight by KG.":
+    "ផ្លូវគោក / ទឹក៖ ថ្លៃដឹកតាមទំហំ S/M/L ឬ CBM។ ផ្លូវអាកាស៖ ថ្លៃដឹកតាម KG។",
+  "No matching option": "គ្មានជម្រើសដែលត្រូវគ្នា",
+  "Status updates automatically from the linked Tracking Number.":
+    "ស្ថានភាពធ្វើបច្ចុប្បន្នភាពដោយស្វ័យប្រវត្តិពីលេខ Tracking ដែលភ្ជាប់។",
+  "Supplier order no.": "លេខការបញ្ជាទិញអ្នកលក់",
+  "Qty · Unit price": "ចំនួន · តម្លៃឯកតា",
+  Internal: "ផ្ទៃក្នុង",
+  "Record both actual costs to calculate profit.":
+    "កត់ត្រាថ្លៃពិតទាំងពីរ ដើម្បីគណនាប្រាក់ចំណេញ។",
+  "Total actual cost": "ថ្លៃពិតសរុប",
+  Purchaser: "អ្នកទិញ",
+  "Manage images": "គ្រប់គ្រងរូបភាព",
+  "Unit price": "តម្លៃឯកតា",
+  "Goods subtotal": "សរុបរងទំនិញ",
+  "Admin tools to fix mistakes and handle special cases.":
+    "ឧបករណ៍អ្នកគ្រប់គ្រងសម្រាប់កែកំហុស និងដោះស្រាយករណីពិសេស។",
+  "Select packages": "ជ្រើសរើសកញ្ចប់",
+  "Rollback Completed to Inbound Warehouse":
+    "Rollback ពី បានបញ្ចប់ ទៅ ចូលឃ្លាំង",
+  "Search for a completed order": "ស្វែងរកការបញ្ជាទិញដែលបានបញ្ចប់",
+  "Enter a tracking number above to find the order.":
+    "បញ្ចូលលេខ Tracking ខាងលើ ដើម្បីរកការបញ្ជាទិញ។",
+  "Fix Duplicate Order ID": "កែលេខការបញ្ជាទិញស្ទួន",
+  "Search for a duplicated Order ID": "ស្វែងរកលេខការបញ្ជាទិញដែលស្ទួន",
+  "Both the Shipment and the Parse Link order will be shown.":
+    "ការដឹកជញ្ជូន និងការបញ្ជាទិញ Parse Link ទាំងពីរនឹងត្រូវបង្ហាញ។",
+  "Newer · recommended to renumber": "ថ្មីជាង · ណែនាំឱ្យប្តូរលេខ",
+  "Renumber this one": "ប្តូរលេខមួយនេះ",
+  "Rollback Refund": "Rollback ការសងប្រាក់",
+  "Rollback Parameters": "ប៉ារ៉ាម៉ែត្រ Rollback",
+  "Specify the Order IDs and optional amount range to rollback.":
+    "បញ្ជាក់លេខការបញ្ជាទិញ និងចន្លោះទឹកប្រាក់ (មិនបង្ខំ) ដើម្បី rollback។",
+  "Order IDs": "លេខការបញ្ជាទិញ",
+  "Allow negative wallet balance": "អនុញ្ញាតសមតុល្យ Wallet អវិជ្ជមាន",
+  "No results yet": "មិនទាន់មានលទ្ធផល",
+  "Fill out the form and submit to see the rollback results here.":
+    "បំពេញទម្រង់ ហើយបញ្ជូន ដើម្បីមើលលទ្ធផល rollback នៅទីនេះ។",
+  Results: "លទ្ធផល",
+  Result: "លទ្ធផល",
+  "No changes detected.": "រកមិនឃើញការផ្លាស់ប្តូរទេ។",
+  "SLA Change Log": "កំណត់ហេតុប្តូរ SLA",
+  Setting: "ការកំណត់",
+  New: "ថ្មី",
+  "Changed By": "ប្តូរដោយ",
+  "No SLA changes recorded yet.": "មិនទាន់មានការប្តូរ SLA កត់ត្រាទេ។",
+  "SLA Overview": "ទិដ្ឋភាពទូទៅ SLA",
+  "Shipment Performance": "ប្រសិទ្ធភាពដឹកជញ្ជូន",
+  "Transport Performance": "ប្រសិទ្ធភាពដឹកជញ្ជូន",
+  "SLA Alerts": "ការជូនដំណឹង SLA",
+  "No active SLA alerts.": "គ្មានការជូនដំណឹង SLA សកម្មទេ។",
+  "SLA Overview · AIR": "ទិដ្ឋភាពទូទៅ SLA · អាកាស",
+  "No active AIR SLA alerts.": "គ្មានការជូនដំណឹង SLA អាកាសសកម្មទេ។",
+  "SLA Performance": "ប្រសិទ្ធភាព SLA",
+  "Not evaluated yet": "មិនទាន់វាយតម្លៃ",
+  "Warehouse Status": "ស្ថានភាពឃ្លាំង",
+  "Active alerts": "ការជូនដំណឹងសកម្ម",
+  "Notification Center": "មជ្ឈមណ្ឌលជូនដំណឹង",
+  "Mark all read": "កំណត់ថាបានអានទាំងអស់",
+  Unread: "មិនទាន់អាន",
+  "Show resolved": "បង្ហាញដែលបានដោះស្រាយ",
+  "No notifications.": "គ្មានការជូនដំណឹងទេ។",
+  "Mark read": "កំណត់ថាបានអាន",
+  "Supabase is not configured.": "មិនទាន់កំណត់ Supabase ទេ។",
+  "Customer Push Notifications": "ការជូនដំណឹង Push អតិថិជន",
+  "No events found. Run": "រកមិនឃើញព្រឹត្តិការណ៍។ សូមដំណើរការ",
+  English: "អង់គ្លេស",
+  "Placeholders:": "ពាក្យជំនួស៖",
+  "System Settings": "ការកំណត់ប្រព័ន្ធ",
+  "Supabase settings are not available": "ការកំណត់ Supabase មិនអាចប្រើបានទេ",
+  "Upload Logo": "ផ្ទុកឡើងឡូហ្គោ",
+  "Small Package:": "កញ្ចប់តូច៖",
+  "Dimension Based:": "តាមទំហំ៖",
+  "Apply Minimum Freight": "អនុវត្តថ្លៃដឹកអប្បបរមា",
+  "Shipping Policy History": "ប្រវត្តិគោលនយោបាយដឹកជញ្ជូន",
+  "This history is shared across devices from Supabase.":
+    "ប្រវត្តិនេះត្រូវបានចែករំលែកលើគ្រប់ឧបករណ៍ពី Supabase។",
+  "Loading policy history...": "កំពុងផ្ទុកប្រវត្តិគោលនយោបាយ...",
+  "No policy changes recorded yet.": "មិនទាន់មានការប្តូរគោលនយោបាយកត់ត្រាទេ។",
+  "Open Audit Logs →": "បើកកំណត់ហេតុត្រួតពិនិត្យ →",
+  "No records match the current filters.":
+    "គ្មានកំណត់ត្រាត្រូវនឹងតម្រងបច្ចុប្បន្នទេ។",
+  "All time": "គ្រប់ពេល",
+  "Transport mode": "របៀបដឹកជញ្ជូន",
+  "All modes": "គ្រប់របៀប",
+  "All warehouses": "គ្រប់ឃ្លាំង",
+  "Container number": "លេខកុងតឺន័រ",
+  "Reset filters": "កំណត់តម្រងឡើងវិញ",
+  "Current balance": "សមតុល្យបច្ចុប្បន្ន",
+  "UID:": "UID៖",
+  "Name:": "ឈ្មោះ៖",
+  Parcel: "កញ្ចប់",
+  "Credit Repayment": "ការសងឥណទាន",
+  "Shipment Invoice": "វិក្កយបត្រដឹកជញ្ជូន",
+  "Shop Order ID": "លេខការបញ្ជាទិញហាង",
+  Price: "តម្លៃ",
+  "CN Order Invoice": "វិក្កយបត្រការបញ្ជាទិញចិន",
+  "CN Invoice Preview": "មើលវិក្កយបត្រចិនជាមុន",
+  "Create CN Invoice": "បង្កើតវិក្កយបត្រចិន",
+  "Payment Options": "ជម្រើសទូទាត់",
+  "Create Shipment Invoice": "បង្កើតវិក្កយបត្រដឹកជញ្ជូន",
+  "Loading customer shipments…": "កំពុងផ្ទុកការដឹកជញ្ជូនរបស់អតិថិជន…",
+  "No matching status": "គ្មានស្ថានភាពដែលត្រូវគ្នា",
+  "Staff not found.": "រកមិនឃើញបុគ្គលិកទេ។",
+  "Delete user": "លុបអ្នកប្រើប្រាស់",
+  General: "ទូទៅ",
+  "General Information": "ព័ត៌មានទូទៅ",
+  Department: "នាយកដ្ឋាន",
+  "Available Credit": "ឥណទានដែលមាន",
+  "Outstanding Balance": "សមតុល្យនៅជំពាក់",
+  Contact: "ទំនាក់ទំនង",
+  "View All": "មើលទាំងអស់",
+  "No orders yet.": "មិនទាន់មានការបញ្ជាទិញទេ។",
+  "Copy ID": "ចម្លងលេខ",
+  "Open full details": "បើកព័ត៌មានលម្អិតពេញលេញ",
+  "Loading customer…": "កំពុងផ្ទុកអតិថិជន…",
+  "Top up": "បញ្ចូលទឹកប្រាក់",
+  "No address saved.": "មិនទាន់មានអាសយដ្ឋានរក្សាទុកទេ។",
+  "Create first location": "បង្កើតទីតាំងដំបូង",
+  Full: "ពេញ",
+  "Points earned per step": "ពិន្ទុដែលទទួលបានក្នុងមួយជំហាន",
+  "Rule: every": "ច្បាប់៖ រាល់",
+  "JPG, PNG or WebP. The photo is resized automatically.":
+    "JPG, PNG ឬ WebP។ រូបភាពនឹងត្រូវបានកែទំហំដោយស្វ័យប្រវត្តិ។",
+  Points: "ពិន្ទុ",
+  Stock: "ស្តុក",
+  "Leave Stock empty for unlimited. Lower “Order” shows first.":
+    "ទុកស្តុកទទេ សម្រាប់គ្មានកំណត់។ “លំដាប់” ទាបបង្ហាញមុន។",
+  "Adjust Points": "កែពិន្ទុ",
+  "Add Reward": "បន្ថែមរង្វាន់",
+  "Out of stock": "អស់ស្តុក",
+  When: "ពេលណា",
+  "No extra details.": "គ្មានព័ត៌មានបន្ថែមទេ។",
+  "Important activity logs — Who, What, When":
+    "កំណត់ហេតុសកម្មភាពសំខាន់ — អ្នកណា អ្វី ពេលណា",
+  Revoked: "បានដកហូត",
+  Grant: "ផ្តល់",
+  "Received:": "បានទទួល៖",
+  "Requests:": "សំណើ៖",
+  "No payments in this period": "គ្មានការទូទាត់ក្នុងអំឡុងពេលនេះទេ",
+  "Not configured": "មិនទាន់កំណត់",
+  "Review now": "ពិនិត្យឥឡូវនេះ",
+  "By payment method": "តាមវិធីទូទាត់",
+  "Total Received": "ទទួលសរុប",
+  Transactions: "ប្រតិបត្តិការ",
+  "Callback URL to give ABA": "Callback URL ដែលត្រូវផ្តល់ឱ្យ ABA",
+  "Wallet transaction": "ប្រតិបត្តិការ Wallet",
+  "Transaction Timeline": "ខ្សែពេលវេលាប្រតិបត្តិការ",
+  "Awaiting payment confirmation": "កំពុងរង់ចាំការបញ្ជាក់ការទូទាត់",
+  "Callback History": "ប្រវត្តិ Callback",
+  "No callbacks received for this payment.":
+    "មិនបានទទួល callback សម្រាប់ការទូទាត់នេះទេ។",
+  "Type DELETE to confirm": "វាយ DELETE ដើម្បីបញ្ជាក់",
+  "Paid by Customer": "បង់ដោយអតិថិជន",
+  "Paid by Admin": "បង់ដោយអ្នកគ្រប់គ្រង",
+  "Balance after deduction": "សមតុល្យក្រោយកាត់",
+  "Service Charge Type": "ប្រភេទថ្លៃសេវា",
+  "No QR uploaded": "មិនទាន់ផ្ទុកឡើង QR",
+  "Withdrawal request not found for this transaction.":
+    "រកមិនឃើញសំណើដកប្រាក់សម្រាប់ប្រតិបត្តិការនេះទេ។",
+  "Bank / Account": "ធនាគារ / គណនី",
+  "Withdrawal Request Details": "ព័ត៌មានលម្អិតសំណើដកប្រាក់",
+  Accept: "ទទួលយក",
+  "Withdrawal request not found.": "រកមិនឃើញសំណើដកប្រាក់ទេ។",
+  Withdraw: "ដកប្រាក់",
+  Bank: "ធនាគារ",
+  "Account Name": "ឈ្មោះគណនី",
+  "Account Number": "លេខគណនី",
+  "Balance after approval": "សមតុល្យក្រោយអនុម័ត",
+  Reversal: "ការត្រឡប់",
+  Online: "អនឡាញ",
+  "Customers with a negative wallet": "អតិថិជនដែលមាន Wallet អវិជ្ជមាន",
+  "Top Up Invoice": "វិក្កយបត្របញ្ចូលទឹកប្រាក់",
+  "Top Up Request Details": "ព័ត៌មានលម្អិតសំណើបញ្ចូលទឹកប្រាក់",
+  "Source of funds": "ប្រភពទឹកប្រាក់",
+  "View in Payment Gateway": "មើលក្នុងច្រកទូទាត់",
+  HUMAN: "មនុស្ស",
+  "Previous request": "សំណើមុន",
+  PREV: "មុន",
+  "Prior reversal": "ការត្រឡប់មុន",
+  REVERSED: "បានត្រឡប់",
+  "No payment proof attached.": "មិនមានភស្តុតាងទូទាត់ភ្ជាប់ទេ។",
+  "Customer ID / Phone": "លេខអតិថិជន / ទូរស័ព្ទ",
+  "Customer not found": "រកមិនឃើញអតិថិជន",
+  "Delivery Address": "អាសយដ្ឋានដឹកជញ្ជូន",
+  "This customer has no address yet": "អតិថិជននេះមិនទាន់មានអាសយដ្ឋានទេ",
+  "No packages in Inbound Warehouse for this customer":
+    "អតិថិជននេះមិនមានកញ្ចប់នៅក្នុងឃ្លាំងចូលទេ",
+  "Selected Tracking Numbers": "លេខ Tracking ដែលបានជ្រើស",
+  "Unpaid shipping fee": "ថ្លៃដឹកជញ្ជូនមិនទាន់បង់",
+  "Edit delivery": "កែការដឹកជញ្ជូន",
+  "View ↗": "មើល ↗",
+  "Loading addresses...": "កំពុងផ្ទុកអាសយដ្ឋាន...",
+  "Required when the fee is $0": "ត្រូវការពេលថ្លៃគឺ $0",
+  "The delivery fee is not set yet. Set it before dispatch.":
+    "មិនទាន់កំណត់ថ្លៃដឹកដល់ផ្ទះទេ។ សូមកំណត់មុនបញ្ជូន។",
+  "Drop-off": "ទម្លាក់",
+  Call: "ហៅទូរស័ព្ទ",
+  "Tracking / Order": "Tracking / ការបញ្ជាទិញ",
+  Waiting: "កំពុងរង់ចាំ",
+  Due: "ត្រូវបង់",
+  "Dispatched At": "បញ្ជូននៅ",
+  "Delivered At": "ដឹកដល់នៅ",
+  "Created Date": "ថ្ងៃបង្កើត",
+  "Delivered rate": "អត្រាដឹកដល់",
+  "Fee pending": "ថ្លៃកំពុងរង់ចាំ",
+  "Tracking Numbers waiting to be requested": "លេខ Tracking កំពុងរង់ចាំការស្នើ",
+  "Counted by delivery requested date": "រាប់តាមថ្ងៃស្នើដឹកដល់ផ្ទះ",
+  "Courier performance": "ប្រសិទ្ធភាពអ្នកដឹក",
+  "No deliveries in this range": "គ្មានការដឹកជញ្ជូនក្នុងចន្លោះនេះទេ",
+  "Fee by payment": "ថ្លៃតាមការទូទាត់",
+  "Delivered only": "តែដែលដឹកដល់",
+  "Delivered per day": "ដឹកដល់ក្នុងមួយថ្ងៃ",
+  "By requested date": "តាមថ្ងៃស្នើ",
+  "Open a report": "បើករបាយការណ៍",
+  "Sale performance": "ប្រសិទ្ធភាពលក់",
+  "Wallet fee": "ថ្លៃ Wallet",
+  "COD fee": "ថ្លៃ COD",
+  "Cash collected": "សាច់ប្រាក់ដែលបានប្រមូល",
+  "No delivered orders in this range":
+    "គ្មានការបញ្ជាទិញដែលបានដឹកដល់ក្នុងចន្លោះនេះទេ",
+  "Delivery not found": "រកមិនឃើញការដឹកជញ្ជូន",
+  "Back to Delivery": "ត្រឡប់ទៅការដឹកជញ្ជូនដល់ផ្ទះ",
+  "Delivery Dashboard": "ផ្ទាំងគ្រប់គ្រងការដឹកជញ្ជូនដល់ផ្ទះ",
+  "All couriers": "គ្រប់អ្នកដឹក",
+  "No deliveries found": "រកមិនឃើញការដឹកជញ្ជូនទេ",
+  Archived: "ទុកក្នុងប័ណ្ណសារ",
+  "No customers found.": "រកមិនឃើញអតិថិជនទេ។",
+  "View Details": "មើលព័ត៌មានលម្អិត",
+  "Retention policy": "គោលនយោបាយរក្សាទុក",
+  "Preserved records": "កំណត់ត្រាដែលបានរក្សាទុក",
+  "Audit trail": "ដានត្រួតពិនិត្យ",
+  "Restore Account": "ស្តារគណនី",
+  "Change Phone Number": "ប្តូរលេខទូរស័ព្ទ",
+  "Account restored. Orders, wallet and history are unchanged.":
+    "បានស្តារគណនី។ ការបញ្ជាទិញ Wallet និងប្រវត្តិមិនប្រែប្រួលទេ។",
+  "Code sent to": "កូដបានផ្ញើទៅ",
+  "Verification code": "កូដផ្ទៀងផ្ទាត់",
+  "New Category": "ប្រភេទថ្មី",
+  "Product photos": "រូបភាពទំនិញ",
+  Main: "មេ",
+  "Make main": "កំណត់ជាមេ",
+  "Details →": "ព័ត៌មានលម្អិត →",
+  More: "ច្រើនទៀត",
+  "New Product": "ផលិតផលថ្មី",
+  "Select…": "ជ្រើសរើស…",
+  Variants: "ប្រភេទ",
+  "Has Color / Size options": "មានជម្រើសពណ៌ / ទំហំ",
+  "Loading variants…": "កំពុងផ្ទុកប្រភេទ…",
+  "Quick add — type colors and sizes, we create every combination":
+    "បន្ថែមរហ័ស — វាយពណ៌ និងទំហំ យើងនឹងបង្កើតគ្រប់បន្សំ",
+  "In Transit": "កំពុងដឹកជញ្ជូន",
+  "In-Transit": "កំពុងដឹកជញ្ជូន",
+  "Approved Purchase": "បានយល់ព្រមបញ្ជាទិញ",
+  "Pending Order Payment": "រង់ចាំការបង់ប្រាក់ការបញ្ជាទិញ",
+  "Pending Shipping Payment": "រង់ចាំការបង់ថ្លៃដឹកជញ្ជូន",
+};
+const ADMIN_KM_ALL = { ...ADMIN_KM_EXTRA, ...ADMIN_KM };
+// Status wording (badges, timelines, tables) differs from the menu wording
+// for the two origin stages. t() keeps the menu text; the page-wide DOM
+// translator uses these.
+const ADMIN_KM_DOM = {
+  ...ADMIN_KM_ALL,
+  "Inbound Origin": "ទំនិញបានចូលឃ្លាំង",
+  "Outbound Origin": "ទំនិញបានដឹកចេញពីឃ្លាំង",
+};
 const ADMIN_ZH = {
   Dashboard: "控制台",
   Operations: "运营",
@@ -20255,12 +21686,28 @@ const ADMIN_ZH_PATTERNS = [
   [/^Showing (\d+)[–-](\d+) of (\d+)/, "显示第 $1–$2 条，共 $3 条"],
   [/^(\d+) selected$/, "已选择 $1 项"],
 ];
-function adminZhOf(text) {
+const ADMIN_KM_PATTERNS = [
+  [/^Balance \$([\d,.]+)$/, "សមតុល្យ $$$1"],
+  [/^Paid \$([\d,.]+)$/, "បានបង់ $$$1"],
+  [/^(\d+) Tracking Numbers?$/, "លេខ Tracking $1"],
+  [/^(\d+) items?$/, "ទំនិញ $1"],
+  [/^Showing (\d+)[–-](\d+) of (\d+)/, "បង្ហាញ $1–$2 នៃ $3"],
+  [/^(\d+) selected$/, "បានជ្រើស $1"],
+  [/^(\d+)d ago$/, "$1 ថ្ងៃមុន"],
+  [/^(\d+) days? ago$/, "$1 ថ្ងៃមុន"],
+  [/^(\d+)h ago$/, "$1 ម៉ោងមុន"],
+  [/^(\d+)m ago$/, "$1 នាទីមុន"],
+  [/^(\d+) ?min ago$/, "$1 នាទីមុន"],
+  [/^(\d+)mo ago$/, "$1 ខែមុន"],
+  [/^just now$/, "ទើបតែ"],
+  [/^today$/, "ថ្ងៃនេះ"],
+];
+function adminZhOf(text, lang = "zh") {
   const k = text.trim();
   if (!k) return null;
-  if (Object.prototype.hasOwnProperty.call(ADMIN_ZH_ALL, k))
-    return ADMIN_ZH_ALL[k];
-  for (const [re, out] of ADMIN_ZH_PATTERNS)
+  const dict = lang === "km" ? ADMIN_KM_DOM : ADMIN_ZH_ALL;
+  if (Object.prototype.hasOwnProperty.call(dict, k)) return dict[k];
+  for (const [re, out] of lang === "km" ? ADMIN_KM_PATTERNS : ADMIN_ZH_PATTERNS)
     if (re.test(k)) return k.replace(re, out);
   return null;
 }
@@ -20269,7 +21716,8 @@ function adminZhOf(text) {
 // switching language restores the original text.
 function useAdminDomTranslate(lang) {
   useEffect(() => {
-    if (lang !== "zh" || typeof document === "undefined") return undefined;
+    if ((lang !== "zh" && lang !== "km") || typeof document === "undefined")
+      return undefined;
     const SKIP = new Set([
       "SCRIPT",
       "STYLE",
@@ -20290,7 +21738,7 @@ function useAdminDomTranslate(lang) {
       )
         return;
       const raw = n.nodeValue;
-      const z = raw ? adminZhOf(raw) : null;
+      const z = raw ? adminZhOf(raw, lang) : null;
       if (z == null) {
         textDone.delete(n);
         return;
@@ -20307,12 +21755,15 @@ function useAdminDomTranslate(lang) {
       for (const a of ATTRS) {
         const raw = el.getAttribute(a);
         if (!raw) continue;
-        const z = adminZhOf(raw);
-        if (z == null) continue;
+        const z = adminZhOf(raw, lang);
+        // Identical result (e.g. "Taobao" → "Taobao") must NOT be written
+        // back: setAttribute with the same value still queues a mutation
+        // record, which re-ran this observer forever and froze the page.
+        if (z == null || z === raw) continue;
         let rec = attrDone.get(el);
         if (!rec) attrDone.set(el, (rec = {}));
         rec[a] = { raw, out: z };
-        el.setAttribute(a, z);
+        if (el.getAttribute(a) !== z) el.setAttribute(a, z);
       }
     };
     const walk = (root) => {
@@ -20329,7 +21780,22 @@ function useAdminDomTranslate(lang) {
       }
     };
     walk(document.body);
+    // Safety net: if something ever makes this observer feed itself, stop
+    // translating instead of freezing the page.
+    let burstStart = Date.now();
+    let burstCount = 0;
     const mo = new MutationObserver((list) => {
+      const now = Date.now();
+      if (now - burstStart > 1000) {
+        burstStart = now;
+        burstCount = 0;
+      }
+      burstCount += list.length;
+      if (burstCount > 20000) {
+        mo.disconnect();
+        console.warn("[admin translate] stopped: mutation loop detected");
+        return;
+      }
       for (const m of list) {
         if (m.type === "childList") m.addedNodes.forEach(walk);
         else if (m.type === "characterData") doText(m.target);
@@ -20471,7 +21937,11 @@ function AdminPrefsProvider({ children }) {
   };
   useAdminDomTranslate(lang);
   const t = (s) =>
-    lang === "km" ? ADMIN_KM[s] || s : lang === "zh" ? ADMIN_ZH_ALL[s] || s : s;
+    lang === "km"
+      ? ADMIN_KM_ALL[s] || s
+      : lang === "zh"
+        ? ADMIN_ZH_ALL[s] || s
+        : s;
 
   return (
     <AdminPrefsCtx.Provider value={{ theme, setTheme, dark, lang, setLang, t }}>
@@ -24421,50 +25891,69 @@ function StaffChangePasswordModal({ onClose }) {
   }
 
   const field = (label, val, set, auto) => (
-    <label className="block">
-      <span className="text-xs font-semibold text-slate-500">{label}</span>
+    <div>
+      <label className={CR_LABEL}>{label}</label>
       <input
         type={show ? "text" : "password"}
         value={val}
         onChange={(e) => set(e.target.value)}
-        className={`${INPUT_CLS} mt-1`}
+        className={CR_FIELD}
+        style={{ outline: "none", boxShadow: "none" }}
         autoComplete={auto}
       />
-    </label>
+    </div>
   );
 
   return (
-    <AppModal
+    <CrModalShell
       title="Change Password"
-      maxW="max-w-md"
+      maxW="max-w-[520px]"
       onClose={onClose}
-      onSubmit={submit}
       busy={busy}
-      error={error}
-      submitLabel="Change Password"
-      busyLabel="Saving…"
+      error={done ? "" : error}
       footer={
         done ? (
-          <button
-            type="button"
-            className="cbx-btn cbx-btn-primary"
-            onClick={onClose}
-          >
+          <button type="button" className={CR_BTN_PRIMARY} onClick={onClose}>
             Close
           </button>
-        ) : undefined
+        ) : (
+          <>
+            <button
+              type="submit"
+              form="change-password-form"
+              disabled={busy}
+              className={CR_BTN_PRIMARY}
+            >
+              {busy ? (
+                <Icons.Loader2 size={15} className="animate-spin" />
+              ) : (
+                <Icons.Check size={16} />
+              )}
+              {busy ? "Saving…" : "Change Password"}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={busy}
+              className={CR_BTN_GHOST}
+            >
+              <Icons.X size={14} />
+              Cancel
+            </button>
+          </>
+        )
       }
     >
       {done ? (
-        <div className="rounded-xl bg-emerald-50 border border-emerald-100 p-4 text-sm font-semibold text-emerald-800">
+        <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-4 text-sm font-semibold text-emerald-800">
           Password was changed successfully.
         </div>
       ) : (
-        <>
+        <form id="change-password-form" className="space-y-5" onSubmit={submit}>
           {field("Current Password", cur, setCur, "current-password")}
           {field("New Password", next, setNext, "new-password")}
           {field("Confirm New Password", again, setAgain, "new-password")}
-          <label className="flex items-center gap-2 text-xs text-slate-500">
+          <label className="flex items-center gap-2 text-sm text-slate-600">
             <input
               type="checkbox"
               checked={show}
@@ -24472,9 +25961,9 @@ function StaffChangePasswordModal({ onClose }) {
             />
             Show passwords
           </label>
-        </>
+        </form>
       )}
-    </AppModal>
+    </CrModalShell>
   );
 }
 
@@ -31562,7 +33051,10 @@ function UpdatePackageDrawer({
                     }}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-2 text-xs font-bold text-white hover:bg-red-700"
                   >
-                    <Icons.Ban size={14} /> Cancel Shipping Payment
+                    {React.createElement(Icons.CreditCardOff || Icons.Ban, {
+                      size: 14,
+                    })}{" "}
+                    Cancel Shipping Payment
                   </button>
                 )}
               </div>
@@ -32304,6 +33796,77 @@ function DeletePackageModal({ open, tk, onClose, onDeleted }) {
           </label>
           <input
             id="del-pkg-tk"
+            autoFocus
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            autoComplete="off"
+            style={WTU_NO_RING}
+            className={CR_FIELD}
+          />
+        </div>
+      </form>
+    </CrModalShell>
+  );
+}
+
+// Type-to-confirm delete dialog for a CN (Parse Link) order. Same look as the
+// "Delete Package" dialog: the admin must type a linked Tracking Number (or the
+// order number when no TK is linked yet) before Delete is enabled.
+function CnOrderDeleteConfirmModal({ orderNo, tks, message, onResult }) {
+  const [typed, setTyped] = useState("");
+  const accepted = tks.length ? tks : [orderNo];
+  const matches = accepted.some(
+    (x) => typed.trim().toLowerCase() === String(x).toLowerCase(),
+  );
+  const label = tks.length ? "Tracking Number" : "Order Number";
+  return (
+    <CrModalShell
+      title="Delete CN Order and Linked Shipment Records?"
+      danger
+      maxW="max-w-[560px]"
+      onClose={() => onResult(false)}
+      footer={
+        <>
+          <button
+            type="submit"
+            form="delete-cn-order-form"
+            disabled={!matches}
+            className="inline-flex h-11 items-center gap-1.5 rounded-lg bg-red-600 px-7 text-sm font-bold text-white transition hover:bg-red-700 disabled:opacity-40"
+          >
+            Delete Order
+          </button>
+          <button
+            type="button"
+            onClick={() => onResult(false)}
+            className={CR_BTN_GHOST}
+          >
+            <Icons.X size={14} />
+            Cancel
+          </button>
+        </>
+      }
+    >
+      <form
+        id="delete-cn-order-form"
+        className="space-y-5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (matches) onResult(true);
+        }}
+      >
+        <p className="text-[15px] leading-relaxed text-slate-700">{message}</p>
+        {tks.length > 0 && (
+          <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+            Linked Tracking Number{tks.length > 1 ? "s" : ""}:{" "}
+            <b className="text-slate-900">{tks.join(", ")}</b>
+          </div>
+        )}
+        <div>
+          <label className={CR_LABEL} htmlFor="del-cn-confirm">
+            Enter {label} to confirm <span className="text-red-500">*</span>
+          </label>
+          <input
+            id="del-cn-confirm"
             autoFocus
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
@@ -34445,6 +36008,7 @@ html.cb-admin-dark .shipment-detail-page .shipment-card .text-slate-400,html.cb-
 function PackageDetail() {
   const { tk } = useParams();
   const [showShipInvoice, setShowShipInvoice] = useState(false);
+  const [showRollbackFee, setShowRollbackFee] = useState(false);
   const { user } = useAuth();
   const {
     getTimeline,
@@ -35021,6 +36585,18 @@ function PackageDetail() {
                   onClose={() => setShowShipInvoice(false)}
                 />
               )}
+              {showRollbackFee && (
+                <RollbackShippingFeeModal
+                  tks={[{ tk: data.tk, paid_amount: data.paid_amount }]}
+                  onClose={() => setShowRollbackFee(false)}
+                  onDone={() =>
+                    window.setTimeout(
+                      () => window.dispatchEvent(new Event("focus")),
+                      200,
+                    )
+                  }
+                />
+              )}
               <div className="relative" ref={actionMenuRef}>
                 <button
                   type="button"
@@ -35087,6 +36663,19 @@ function PackageDetail() {
                       >
                         <Icons.Printer size={18} />
                         Invoice
+                      </button>
+                    )}
+                    {canRollbackShippingFee(user, data) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActionMenuOpen(false);
+                          setShowRollbackFee(true);
+                        }}
+                        className="w-full flex items-center gap-3 whitespace-nowrap px-4 py-3 text-sm font-semibold text-red-600 hover:bg-red-50 text-left"
+                      >
+                        <Icons.RotateCcw size={18} />
+                        Rollback Shipping Fee
                       </button>
                     )}
                     {canCustomerTransfer && !isCompletedStage && (
@@ -37747,6 +39336,7 @@ function ConfirmModal({
   danger,
   askReason,
   fin = false, // same look as the "Complete Order" modal
+  cr = false, // same look as the "Delete Package" / Finance form modals
   onConfirm,
   onClose,
 }) {
@@ -37772,6 +39362,58 @@ function ConfirmModal({
       setErr(e.message || "Unable to complete this action");
       setBusy(false);
     }
+  }
+
+  if (cr) {
+    const okReason = !askReason || reason.trim().length > 0;
+    return (
+      <CrModalShell
+        title={title}
+        danger={!!danger}
+        maxW="max-w-[520px]"
+        onClose={onClose}
+        busy={busy}
+        error={err}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={go}
+              disabled={busy || !okReason}
+              className={`inline-flex h-11 items-center gap-1.5 rounded-lg px-7 text-sm font-bold text-white transition disabled:opacity-40 ${danger ? "bg-red-600 hover:bg-red-700" : "bg-blue-600 hover:bg-blue-700"}`}
+            >
+              {busy && <Icons.Loader2 size={15} className="animate-spin" />}
+              {busy ? "Processing..." : confirmLabel}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={busy}
+              className={CR_BTN_GHOST}
+            >
+              <Icons.X size={14} />
+              Cancel
+            </button>
+          </>
+        }
+      >
+        <p className="text-[15px] leading-relaxed text-slate-700">{message}</p>
+        {askReason && (
+          <div>
+            <label className={CR_LABEL}>
+              Reason <span className="text-red-500">*</span>
+            </label>
+            <textarea
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              rows={3}
+              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-3 text-[15px] font-medium text-slate-900 shadow-sm"
+              style={{ outline: "none", boxShadow: "none" }}
+            />
+          </div>
+        )}
+      </CrModalShell>
+    );
   }
 
   return (
@@ -63547,10 +65189,10 @@ function AirShipmentDetailPage() {
 //   Arrive Destination = rose · Delivery / Shipping to Branch = sky ·
 //   Inbound Warehouse = cyan · Shipping Paid = teal · Completed = green.
 const CUSTOMER_STAGE_TONE = {
-  "Inbound Origin": "bg-orange-50 text-orange-600 border border-orange-200",
-  "Outbound Origin": "bg-purple-50 text-purple-700 border border-purple-200",
-  "Arrive Destination": "bg-rose-50 text-rose-700 border border-rose-200",
-  Delivery: "bg-sky-50 text-sky-700 border border-sky-200",
+  "Inbound Origin": "bg-orange-50 text-orange-700 border border-orange-300",
+  "Outbound Origin": "bg-purple-50 text-purple-600 border border-purple-400",
+  "Arrive Destination": "bg-rose-50 text-rose-700 border border-rose-700",
+  Delivery: "bg-blue-50 text-blue-700 border border-blue-200",
   Completed: "bg-green-50 text-green-700 border border-green-200",
 };
 
@@ -63759,16 +65401,16 @@ function cnStatusTone(status) {
     case "Waiting Payment":
     case "Waiting Order Payment":
       // Match the customer-facing Pending Shipping Payment badge.
-      return "bg-red-50 text-red-600 border border-red-200";
+      return "bg-red-50 text-red-500 border border-red-200";
     case "Approve Purchase":
-      return "bg-indigo-50 text-indigo-700 border border-indigo-200";
+      return "bg-blue-50 text-blue-700 border border-blue-200";
     case "Purchased":
       return "bg-pink-50 text-pink-600 border border-pink-200";
     case "Intransit":
     case "Shipping to China WH":
       return "bg-blue-50 text-blue-700 border border-blue-200";
     case "Shipping Paid":
-      return "bg-teal-50 text-teal-700 border border-teal-200";
+      return "bg-blue-50 text-blue-700 border border-blue-200";
     // Staff, TK and customer screens share ONE style (see CUSTOMER_STAGE_TONE).
     case "Inbound Origin":
     case "Inbound":
@@ -63783,7 +65425,7 @@ function cnStatusTone(status) {
     case "Shipping to Branch":
       return CUSTOMER_STAGE_TONE.Delivery;
     case "Inbound Warehouse":
-      return "bg-cyan-50 text-cyan-700 border border-cyan-200";
+      return "bg-blue-50 text-blue-500 border border-blue-200";
     case "Completed":
     case "Complete Order":
       return CUSTOMER_STAGE_TONE.Completed;
@@ -63930,7 +65572,7 @@ function CnStatusBadge({ status, partial = false, cancelled = false }) {
   return (
     <span className="inline-flex items-center gap-1.5">
       <span
-        className={`inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-bold whitespace-nowrap ${cancelled ? "bg-slate-600 text-white" : cnStatusTone(status)}`}
+        className={`inline-flex items-center rounded-md px-2.5 py-1 text-[13px] font-semibold leading-tight whitespace-nowrap ${cancelled ? "bg-slate-600 text-white" : cnStatusTone(status)}`}
       >
         {cancelled ? "Cancelled" : cnStageLabel(status)}
       </span>
@@ -64909,96 +66551,81 @@ function CnImagesModal({ open, row, onClose }) {
     </div>
   );
   return (
-    <div
-      className="fixed inset-0 z-50 bg-slate-950/40 backdrop-blur-sm flex items-center justify-center p-4"
-      onClick={onClose}
+    <CrModalShell
+      title="Product / Package Images"
+      subtitle={row.order_id}
+      maxW="max-w-[640px]"
+      onClose={onClose}
+      footer={
+        <button type="button" onClick={onClose} className={CR_BTN_GHOST}>
+          <Icons.X size={14} />
+          Close
+        </button>
+      }
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg rounded-2xl bg-white shadow-2xl overflow-hidden"
-      >
-        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-          <div>
-            <h3 className="font-bold text-lg">Product / Package Images</h3>
-            <p className="text-xs text-slate-500 mt-0.5">{row.order_id}</p>
-          </div>
-          <button type="button" onClick={onClose}>
-            <Icons.X size={18} />
-          </button>
-        </div>
-        <div className="p-5 space-y-4 max-h-[70vh] overflow-y-auto">
-          <p className="text-[11px] text-slate-400">
-            Supported: JPG, PNG, WEBP · Max 5MB each · up to {CN_IMG_MAX_COUNT}{" "}
-            images per item. Changes are saved immediately.
-          </p>
-          {items.map((it, i) => (
-            <div
-              key={i}
-              className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-2 text-sm">
-                  <span className="h-5 min-w-5 px-1.5 rounded-full bg-slate-900 text-white text-[11px] font-bold grid place-items-center">
-                    {i + 1}
-                  </span>
-                  <b className="truncate text-slate-800">
-                    {it.product_name || `Item ${i + 1}`}
-                  </b>
-                </div>
-                {grouped.byItem[i].length < CN_IMG_MAX_COUNT && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => pickFor(i + 1)}
-                    className="shrink-0 h-8 px-3 rounded-lg border border-blue-200 bg-white text-blue-600 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
-                  >
-                    {busy ? (
-                      <Loader2 size={13} className="animate-spin" />
-                    ) : (
-                      <Icons.Image size={13} />
-                    )}
-                    + Upload
-                  </button>
-                )}
+      <div className="space-y-5">
+        <p className="text-sm text-slate-600">
+          Supported: JPG, PNG, WEBP · Max 5MB each · up to {CN_IMG_MAX_COUNT}{" "}
+          images per item. Changes are saved immediately.
+        </p>
+        {items.map((it, i) => (
+          <div
+            key={i}
+            className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2 text-sm">
+                <span className="h-5 min-w-5 px-1.5 rounded-full bg-slate-900 text-white text-[11px] font-bold grid place-items-center">
+                  {i + 1}
+                </span>
+                <b className="truncate text-slate-800">
+                  {it.product_name || `Item ${i + 1}`}
+                </b>
               </div>
-              {grouped.byItem[i].length ? (
-                thumbs(grouped.byItem[i], false)
-              ) : (
-                <p className="text-xs text-slate-400">No photo yet.</p>
+              {grouped.byItem[i].length < CN_IMG_MAX_COUNT && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => pickFor(i + 1)}
+                  className="shrink-0 h-8 px-3 rounded-lg border border-blue-200 bg-white text-blue-600 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  {busy ? (
+                    <Loader2 size={13} className="animate-spin" />
+                  ) : (
+                    <Icons.Image size={13} />
+                  )}
+                  + Upload
+                </button>
               )}
             </div>
-          ))}
-          {grouped.loose.length > 0 && (
-            <div className="rounded-xl border border-amber-300 bg-amber-50/50 p-3 space-y-2">
-              <b className="text-sm text-amber-800">
-                Not assigned to an item ({grouped.loose.length})
-              </b>
-              <p className="text-xs text-amber-700">
-                Choose which item each photo belongs to.
-              </p>
-              {thumbs(grouped.loose, true)}
-            </div>
-          )}
-          <input
-            ref={fileRef}
-            type="file"
-            multiple
-            accept="image/jpeg,image/png,image/webp"
-            className="hidden"
-            onChange={(e) => addFiles(e.target.files)}
-          />
-        </div>
-        <div className="px-5 py-4 border-t border-slate-200 flex justify-end">
-          <button
-            type="button"
-            onClick={onClose}
-            className="h-10 px-4 rounded-xl border border-slate-200 text-sm font-semibold"
-          >
-            Close
-          </button>
-        </div>
+            {grouped.byItem[i].length ? (
+              thumbs(grouped.byItem[i], false)
+            ) : (
+              <p className="text-xs text-slate-400">No photo yet.</p>
+            )}
+          </div>
+        ))}
+        {grouped.loose.length > 0 && (
+          <div className="rounded-xl border border-amber-300 bg-amber-50/50 p-3 space-y-2">
+            <b className="text-sm text-amber-800">
+              Not assigned to an item ({grouped.loose.length})
+            </b>
+            <p className="text-xs text-amber-700">
+              Choose which item each photo belongs to.
+            </p>
+            {thumbs(grouped.loose, true)}
+          </div>
+        )}
+        <input
+          ref={fileRef}
+          type="file"
+          multiple
+          accept="image/jpeg,image/png,image/webp"
+          className="hidden"
+          onChange={(e) => addFiles(e.target.files)}
+        />
       </div>
-    </div>
+    </CrModalShell>
   );
 }
 
@@ -71077,6 +72704,8 @@ function CnOrderDetailPage() {
   );
   const [payOpen, setPayOpen] = useState(false);
   const [cnInvoiceOpen, setCnInvoiceOpen] = useState(false);
+  const [cnDelAsk, setCnDelAsk] = useState(null);
+  const [cnRollbackOpen, setCnRollbackOpen] = useState(false);
   const [cnTrackOpen, setCnTrackOpen] = useState(false);
   const [updateOpen, setUpdateOpen] = useState(false);
   const [refundOpen, setRefundOpen] = useState(false);
@@ -71445,11 +73074,14 @@ function CnOrderDetailPage() {
           .filter(Boolean),
       ),
     ];
-    const ok = await confirmDialog({
-      title: "Delete CN Order and Linked Shipment Records?",
-      message: `${row.order_id} will be permanently deleted with its linked ${linkedTks.length} Tracking Number/package record(s). Those Tracking Numbers will be removed from Packages/Tracking Number, Shipment Lookup, customer shipment tracking, sorting and pending delivery items. Active container entries will be marked Removed; unrelated Tracking Numbers in the same container/delivery will remain. CN Order parcels, history and images will also be deleted. This cannot be undone.`,
-      confirmText: "Delete Order + Linked Tracking Numbers",
-    });
+    const ok = await new Promise((resolve) =>
+      setCnDelAsk({
+        orderNo: String(row.order_id || ""),
+        tks: linkedTks,
+        message: `${row.order_id} will be permanently deleted with its linked ${linkedTks.length} Tracking Number/package record(s). Those Tracking Numbers will be removed from Packages/Tracking Number, Shipment Lookup, customer shipment tracking, sorting and pending delivery items. Active container entries will be marked Removed; unrelated Tracking Numbers in the same container/delivery will remain. CN Order parcels, history and images will also be deleted. This cannot be undone.`,
+        resolve,
+      }),
+    );
     if (!ok) return;
 
     // Storage paths are captured before the database cascade, then removed after
@@ -71654,6 +73286,12 @@ function CnOrderDetailPage() {
   const labelTks = parcels
     .filter((p) => p.tk && cnTkLabelReady(p.tk_status || p.status))
     .map((p) => p.tk);
+  const rollbackTks = parcels
+    .filter(
+      (p) =>
+        p.tk && canRollbackShippingFee(user, { ...p, status: p.tk_status }),
+    )
+    .map((p) => ({ tk: p.tk, paid_amount: p.paid_amount }));
   const hasItems =
     Array.isArray(row.cn_order_items) && row.cn_order_items.length > 0;
   const itemUnits = hasItems
@@ -72172,7 +73810,7 @@ function CnOrderDetailPage() {
                   />
                   <div
                     role="menu"
-                    className="absolute right-0 top-11 z-40 w-64 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl"
+                    className="absolute right-0 top-11 z-40 w-max min-w-[16rem] max-w-[92vw] overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl"
                   >
                     <button
                       type="button"
@@ -72199,6 +73837,19 @@ function CnOrderDetailPage() {
                     >
                       <Icons.Printer size={18} /> Invoice
                     </button>
+                    {rollbackTks.length > 0 && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setCnMenuOpen(false);
+                          setCnRollbackOpen(true);
+                        }}
+                        className="flex w-full items-center gap-3 whitespace-nowrap px-4 py-3 text-left text-sm font-semibold text-red-600 hover:bg-red-50"
+                      >
+                        <Icons.RotateCcw size={18} /> Rollback Shipping Fee
+                      </button>
+                    )}
                     {labelTks.map((tk) => (
                       <button
                         key={tk}
@@ -72301,7 +73952,11 @@ function CnOrderDetailPage() {
                           }}
                           className="flex w-full items-center gap-3 whitespace-nowrap px-4 py-3 text-left text-sm font-semibold text-red-600 hover:bg-red-50"
                         >
-                          <Icons.Ban size={18} /> Cancel Shipping Payment
+                          {React.createElement(
+                            Icons.CreditCardOff || Icons.Ban,
+                            { size: 18 },
+                          )}{" "}
+                          Cancel Shipping Payment
                           {arr.length > 1 ? ` · ${r.tk}` : ""}
                         </button>
                       ),
@@ -72815,6 +74470,7 @@ function CnOrderDetailPage() {
             message="Do you want to cancel the pending shipping payment?"
             confirmLabel="Confirm"
             danger
+            cr
             onClose={() => setCancelShipTk(null)}
             onConfirm={async () => {
               if (!(await requestShipPay(cancelShipTk, true)))
@@ -72988,6 +74644,24 @@ function CnOrderDetailPage() {
       )}
       {cnInvoiceOpen && (
         <CnInvoiceModal row={row} onClose={() => setCnInvoiceOpen(false)} />
+      )}
+      {cnDelAsk && (
+        <CnOrderDeleteConfirmModal
+          orderNo={cnDelAsk.orderNo}
+          tks={cnDelAsk.tks}
+          message={cnDelAsk.message}
+          onResult={(v) => {
+            cnDelAsk.resolve(v);
+            setCnDelAsk(null);
+          }}
+        />
+      )}
+      {cnRollbackOpen && (
+        <RollbackShippingFeeModal
+          tks={rollbackTks}
+          onClose={() => setCnRollbackOpen(false)}
+          onDone={() => load()}
+        />
       )}
       {cnTrackOpen && (
         <AppModal
@@ -81783,6 +83457,7 @@ function RequestShipPayControl({ pkg, stage }) {
         message="Do you want to cancel the pending shipping payment?"
         confirmLabel="Confirm"
         danger
+        cr
         onClose={() => setConfirmCancel(false)}
         onConfirm={async () => {
           const msg = await rq.setRequested(true);
@@ -81809,9 +83484,153 @@ function ShipPayCancelMenuItem({ pkg, stage, onPicked }) {
       }}
       className="w-full flex items-center gap-3 whitespace-nowrap px-4 py-3 text-sm font-semibold text-red-600 hover:bg-red-50 text-left border-t border-slate-100"
     >
-      <Icons.Ban size={18} />
+      {React.createElement(Icons.CreditCardOff || Icons.Ban, { size: 18 })}
       Cancel Shipping Payment
     </button>
+  );
+}
+
+const ROLLBACK_FEE_STAGES = [
+  "inbound origin",
+  "outbound origin",
+  "arrived destination",
+  "shipping to branch",
+  "inbound warehouse",
+];
+function canRollbackShippingFee(user, pkg) {
+  if (!user || user.role === "Customer") return false;
+  if (!hasPermission(user, "shipping_fee.rollback")) return false;
+  return (
+    Number(pkg?.paid_amount) > 0 &&
+    ROLLBACK_FEE_STAGES.includes(String(pkg?.status || "").toLowerCase())
+  );
+}
+function RollbackShippingFeeModal({ tks, onClose, onDone }) {
+  const [tk, setTk] = useState(tks[0]?.tk || "");
+  const [reason, setReason] = useState("");
+  const [notes, setNotes] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const cur = tks.find((x) => x.tk === tk);
+  async function submit(e) {
+    e?.preventDefault?.();
+    if (reason.trim().length < 10) {
+      setErr("Reason must be at least 10 characters");
+      return;
+    }
+    setBusy(true);
+    setErr("");
+    const { data, error } = await supabase.rpc("rollback_shipping_fee", {
+      p_tk: tk,
+      p_reason: reason.trim(),
+      p_notes: notes.trim() || null,
+    });
+    setBusy(false);
+    if (error) {
+      setErr(error.message || "Rollback failed");
+      return;
+    }
+    emitCBToast(
+      "ok",
+      "Shipping fee rolled back",
+      `$${Number(data?.refunded || 0).toFixed(2)} refunded to the customer's wallet`,
+    );
+    onDone?.();
+    onClose?.();
+  }
+  const okReason = reason.trim().length >= 10;
+  return (
+    <CrModalShell
+      title="Rollback Shipping Fee"
+      onClose={onClose}
+      busy={busy}
+      error={err}
+      footer={
+        <>
+          <button
+            type="button"
+            onClick={submit}
+            disabled={busy || !okReason || !tk}
+            className={CR_BTN_PRIMARY}
+          >
+            <Icons.Check size={16} />
+            {busy ? "Rolling back..." : "Confirm"}
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={busy}
+            className={CR_BTN_GHOST}
+          >
+            <Icons.X size={16} /> Cancel
+          </button>
+        </>
+      }
+    >
+      <div>
+        <span className={CR_LABEL}>Tracking Number</span>
+        {tks.length > 1 ? (
+          <select
+            value={tk}
+            onChange={(e) => setTk(e.target.value)}
+            className={`${CR_FIELD} cursor-pointer`}
+            style={{ outline: "none", boxShadow: "none" }}
+          >
+            {tks.map((x) => (
+              <option key={x.tk} value={x.tk}>
+                {x.tk} · ${Number(x.paid_amount).toFixed(2)}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <div className="flex h-12 items-center justify-between rounded-lg border border-blue-200 bg-blue-50 px-3.5">
+            <span className="text-[15px] font-bold text-slate-900">{tk}</span>
+            <span className="text-sm font-semibold text-slate-600">
+              Paid{" "}
+              <b className="text-slate-900">
+                ${Number(cur?.paid_amount || 0).toFixed(2)}
+              </b>
+            </span>
+          </div>
+        )}
+      </div>
+      <div>
+        <label className={CR_LABEL}>
+          Reason <span className="text-red-500">*</span>
+        </label>
+        <textarea
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          rows={3}
+          placeholder="Enter reason for rollback (min 10 characters)"
+          className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-3 text-[15px] font-medium text-slate-900 shadow-sm transition placeholder:font-normal placeholder:text-slate-500 focus:border-slate-500"
+          style={{ outline: "none", boxShadow: "none" }}
+        />
+      </div>
+      <div>
+        <div className="mb-2 flex items-center justify-between">
+          <label className="text-[15px] font-semibold text-slate-900">
+            Notes
+          </label>
+          <span className="text-sm text-slate-600">optional</span>
+        </div>
+        <textarea
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          rows={3}
+          placeholder="Additional notes"
+          className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-3 text-[15px] font-medium text-slate-900 shadow-sm transition placeholder:font-normal placeholder:text-slate-500 focus:border-slate-500"
+          style={{ outline: "none", boxShadow: "none" }}
+        />
+      </div>
+      <div className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">
+        <Icons.TriangleAlert size={16} className="mt-0.5 shrink-0" />
+        <span>
+          Rolling back the shipping fee will refund the amount to the customer
+          and send a notification.
+        </span>
+      </div>
+    </CrModalShell>
   );
 }
 
@@ -83863,6 +85682,9 @@ function CustomerDetailPage() {
   const canTopUp = hasPermission(user, "payment.manage");
   const canResetPin = hasPermission(user, "customer.reset_pin");
   const [resetPinOpen, setResetPinOpen] = useState(false);
+  const canResetPassword = hasPermission(user, "customer.reset_password");
+  const [resetPwOpen, setResetPwOpen] = useState(false);
+  const [custMenuOpen, setCustMenuOpen] = useState(false);
   const canCreateAddresses = hasPermission(user, "customer_address.create");
   const canEditAddresses = hasPermission(user, "customer_address.edit");
   const canDeleteAddresses = hasPermission(user, "customer_address.delete");
@@ -84825,6 +86647,13 @@ function CustomerDetailPage() {
           />
         )}
 
+        {resetPwOpen && canResetPassword && (
+          <CustomerResetPasswordModal
+            row={{ id: cust.customer_code, name: cust.name, phone: cust.phone }}
+            onClose={() => setResetPwOpen(false)}
+          />
+        )}
+
         {resetPinOpen && canResetPin && (
           <CustomerResetPinModal
             code={cust.customer_code}
@@ -84930,15 +86759,6 @@ function CustomerDetailPage() {
             </div>
 
             <div className="ml-auto flex items-center gap-2">
-              {canResetPin && (
-                <button
-                  type="button"
-                  onClick={() => setResetPinOpen(true)}
-                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 shadow-sm hover:bg-slate-50"
-                >
-                  <Icons.ShieldCheck size={15} /> Reset PIN
-                </button>
-              )}
               {canTopUp && (
                 <button
                   type="button"
@@ -84947,6 +86767,66 @@ function CustomerDetailPage() {
                 >
                   <Icons.Plus size={15} /> Top up
                 </button>
+              )}
+              {(canResetPin || canResetPassword) && (
+                <div className="relative">
+                  <button
+                    type="button"
+                    aria-label="More actions"
+                    aria-haspopup="menu"
+                    onClick={() => setCustMenuOpen((v) => !v)}
+                    className="grid h-10 w-10 place-items-center rounded-xl border border-slate-300 bg-white text-slate-700 shadow-sm hover:bg-slate-50"
+                  >
+                    <Icons.EllipsisVertical size={18} />
+                  </button>
+                  {custMenuOpen && (
+                    <>
+                      <div
+                        className="fixed inset-0 z-30"
+                        onClick={() => setCustMenuOpen(false)}
+                      />
+                      <div
+                        role="menu"
+                        className="absolute right-0 top-12 z-40 w-max min-w-[15rem] rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl"
+                      >
+                        {canResetPin && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setCustMenuOpen(false);
+                              setResetPinOpen(true);
+                            }}
+                            className="flex w-full items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            {React.createElement(
+                              Icons.Fingerprint || Icons.ShieldCheck,
+                              { size: 16, className: "text-blue-600" },
+                            )}
+                            Reset Customer PIN
+                          </button>
+                        )}
+                        {canResetPassword && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setCustMenuOpen(false);
+                              setResetPwOpen(true);
+                            }}
+                            className="flex w-full items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            <Icons.KeyRound
+                              size={16}
+                              className="text-orange-500"
+                            />
+                            Reset Password
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
               )}
             </div>
           </div>
@@ -98143,7 +100023,7 @@ function CrModalShell({
   }, [busy, onClose]);
   return createPortal(
     <div
-      className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[3px]"
+      className="cb-modal-backdrop fixed inset-0 z-[120] flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[3px]"
       role="dialog"
       aria-modal="true"
       aria-label={typeof title === "string" ? title : undefined}
@@ -98151,7 +100031,7 @@ function CrModalShell({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`flex max-h-[92vh] w-full ${maxW} flex-col rounded-2xl bg-white shadow-2xl`}
+        className={`cb-modal-panel flex max-h-[92vh] w-full ${maxW} flex-col rounded-2xl bg-white shadow-2xl`}
       >
         <div className="flex items-center justify-between border-b border-slate-200 px-7 py-5">
           <div className="min-w-0">
@@ -100515,7 +102395,7 @@ function OrderAuditingPage() {
           )}
           <div className="ml-auto flex items-center gap-3">
             <span className="hidden text-sm text-slate-500 md:inline">
-              Late after <b>{thr}</b> day{thr === 1 ? "" : "s"} · {cur.rule}
+              Late after <b>{thr}</b> {thr === 1 ? "day" : "days"} · {cur.rule}
             </span>
             <button
               type="button"
