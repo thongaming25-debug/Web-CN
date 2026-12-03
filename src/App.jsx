@@ -3229,16 +3229,6 @@ const NAV_SECTIONS = [
       { label: "Customers", icon: "Users", path: "/customers" },
       { label: "Devices", icon: "Smartphone", path: "/devices" },
       {
-        label: "Customer Accounts",
-        icon: "UserCog",
-        path: "/customer-accounts",
-      },
-      {
-        label: "Customer Addresses",
-        icon: "MapPin",
-        path: "/customer-addresses",
-      },
-      {
         label: "Customer ID Transfer",
         icon: "ArrowLeftRight",
         path: "/customer-transfer",
@@ -3267,12 +3257,6 @@ const NAV_SECTIONS = [
     items: [
       { label: "Warehouse Management", icon: "Container", path: "/warehouses" },
       { label: "Address", icon: "MapPin", path: "/addresses" },
-      { label: "Locations", icon: "MapPinned", path: "/locations" },
-      {
-        label: "Warehouse Operations",
-        icon: "Boxes",
-        path: "/warehouse-operations",
-      },
     ],
   },
   {
@@ -5007,9 +4991,9 @@ const MODULES = {
       col("id", "Customer ID", { strong: true }),
       col("name", "Name"),
       col("email", "Email"),
-      col("registered", "Registered"),
+      col("phone", "Phone"),
       col("status", "Status", { status: true }),
-      createdCol(),
+      createdCol("Registered"),
     ],
     rows: [], // live data only — loaded from the server
   },
@@ -5018,11 +5002,62 @@ const MODULES = {
     title: "Customer Addresses",
     subtitle: "Customer China Warehouse addresses",
     columns: [
-      col("customer", "Customer", { strong: true }),
-      col("warehouse", "Warehouse"),
-      col("recipient", "Recipient"),
-      col("version", "Version"),
-      col("status", "Status", { status: true }),
+      col("customer", "Customer", {
+        strong: true,
+        render: (row) => (
+          <div className="leading-tight">
+            <div className="font-semibold text-slate-900">
+              {row.customers?.name || "—"}
+            </div>
+            <div className="text-xs text-slate-500 mt-1">
+              {row.customers?.customer_code
+                ? fmtCustomerId(row.customers.customer_code)
+                : "—"}
+            </div>
+          </div>
+        ),
+        csv: (row) => row.customers?.name || "",
+      }),
+      col("recipient_name", "Recipient", {
+        render: (row) => (
+          <div className="leading-tight">
+            <div className="font-medium text-slate-900">
+              {row.recipient_name || "—"}
+            </div>
+            <div className="text-xs text-slate-500 mt-1">
+              {row.phone || "—"}
+            </div>
+          </div>
+        ),
+      }),
+      col("address", "Address", {
+        render: (row) => (
+          <div className="leading-tight max-w-md">
+            <div className="text-slate-900 truncate">{row.address || "—"}</div>
+            <div className="text-xs text-slate-500 mt-1 truncate">
+              {[row.commune, row.district, row.province]
+                .filter(Boolean)
+                .join(", ") || "—"}
+            </div>
+          </div>
+        ),
+        csv: (row) =>
+          [row.address, row.commune, row.district, row.province]
+            .filter(Boolean)
+            .join(", "),
+      }),
+      col("label", "Label", {
+        render: (row) => (
+          <span>
+            {row.label || "—"}
+            {row.is_default && (
+              <span className="ml-2 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
+                Default
+              </span>
+            )}
+          </span>
+        ),
+      }),
       createdCol(),
     ],
     rows: [], // live data only — loaded from the server
@@ -21777,10 +21812,25 @@ async function fetchAllRows(build, { cap = FETCH_ALL_CAP } = {}) {
 // Loads rows for a module from Supabase. If Supabase isn't configured, or
 // the table doesn't exist yet / errors out, it falls back to the mock rows
 // from MODULES so the UI never breaks.
+// Modules whose rows come from a different table/select than their path.
+const TABLE_SOURCES = {
+  "/customer-accounts": {
+    table: "customers",
+    select: "id:customer_code, name, email, phone, status, created_at",
+    hideArchived: true,
+  },
+  "/customer-addresses": {
+    table: "customer_addresses",
+    select: "*, customers(name, customer_code)",
+  },
+};
 function useTableRows(path, fallbackRows) {
-  const tableName = pathToTable(path);
+  const src = TABLE_SOURCES[path];
+  const tableName = src?.table || pathToTable(path);
   const isCustomers = path === "/customers";
-  const cacheKey = `cargo_bridge_${tableName}`;
+  const cacheKey = src
+    ? `cargo_bridge_v2_${pathToTable(path)}`
+    : `cargo_bridge_${tableName}`;
   const [rows, setRows] = useState(() => {
     try {
       const raw = window.localStorage.getItem(cacheKey);
@@ -21813,10 +21863,10 @@ function useTableRows(path, fallbackRows) {
         let q = supabase
           .from(tableName)
           .select(
-            isCustomers ? CUSTOMERS_DISPLAY_SELECT : "*",
+            isCustomers ? CUSTOMERS_DISPLAY_SELECT : src?.select || "*",
             count ? { count: "exact" } : undefined,
           );
-        if (isCustomers) q = q.or(HIDE_ARCHIVED_CUSTOMERS);
+        if (isCustomers || src?.hideArchived) q = q.or(HIDE_ARCHIVED_CUSTOMERS);
         q = q.order("created_at", { ascending: false });
         return stable ? q.order("id", { ascending: false }) : q;
       },
@@ -21833,7 +21883,7 @@ function useTableRows(path, fallbackRows) {
     }
     // On error (e.g. table not created yet), keep showing the
     // mock rows — no need to break the page over a missing table.
-  }, [tableName, isCustomers]);
+  }, [tableName, isCustomers, src]);
 
   useEffect(() => {
     setReady(!supabase);
@@ -25304,8 +25354,15 @@ function ListPage({
     syncTimelineToStatus,
   } = usePackageTracking();
   // Edit / delete follow the module's own permission (Super Admin always).
-  const canEditRows = hasPermission(user, PATH_ACTIONS[path]?.edit);
-  const canDeleteRows = hasPermission(user, PATH_ACTIONS[path]?.delete);
+  // Accounts are the `customers` table (managed in Customers); addresses are
+  // deletable but not editable from this generic list.
+  const canEditRows =
+    hasPermission(user, PATH_ACTIONS[path]?.edit) &&
+    path !== "/customer-accounts" &&
+    path !== "/customer-addresses";
+  const canDeleteRows =
+    hasPermission(user, PATH_ACTIONS[path]?.delete) &&
+    path !== "/customer-accounts";
   const [editingRow, setEditingRow] = useState(null);
   const [deletingRow, setDeletingRow] = useState(null);
   const [resetPwRow, setResetPwRow] = useState(null);
@@ -83768,6 +83825,8 @@ function CustomerDetailPage() {
   const canViewCnOrders = hasPermission(user, "cn_order.view");
   const [airRows, setAirRows] = useState([]); // AIR (Indonesia) orders of this customer
   const [cnOrderRows, setCnOrderRows] = useState([]); // China purchase orders for this customer
+  const canViewShop = hasPermission(user, "shop.order.review");
+  const [shopRows, setShopRows] = useState([]); // Shop orders + items still in the cart
   const [state, setState] = useState({
     loading: true,
     cust: null,
@@ -83850,7 +83909,64 @@ function CustomerDetailPage() {
               .limit(2000)
           : Promise.resolve({ data: [] }),
       ]);
+      let shopList = [];
+      if (canViewShop) {
+        const [so, ci] = await Promise.all([
+          supabase
+            .from("shop_orders")
+            .select(
+              "id,order_no,status,payment_status,total_amount,created_at,updated_at,shop_order_items(product_name_snapshot,quantity)",
+            )
+            .eq("customer_id", cust.id)
+            .order("created_at", { ascending: false })
+            .limit(500),
+          supabase
+            .from("shop_cart_items")
+            .select(
+              "variant_id,quantity,unit_price_at_add,added_at,updated_at,shop_product_variants(option_color,option_size,shop_products(name))",
+            )
+            .eq("customer_id", cust.id)
+            .order("added_at", { ascending: false }),
+        ]);
+        const cartRows = (ci?.data || []).map((c) => ({
+          kind: "cart",
+          key: `cart-${c.variant_id}`,
+          order_no: "—",
+          items: `${c.shop_product_variants?.shop_products?.name || "Product"}${
+            [
+              c.shop_product_variants?.option_color,
+              c.shop_product_variants?.option_size,
+            ]
+              .filter(Boolean)
+              .join(" / ")
+              ? ` (${[c.shop_product_variants?.option_color, c.shop_product_variants?.option_size].filter(Boolean).join(" / ")})`
+              : ""
+          } × ${c.quantity}`,
+          total: (Number(c.unit_price_at_add) || 0) * (Number(c.quantity) || 0),
+          status: "In Cart",
+          payment_status: "—",
+          created_at: c.added_at,
+          updated_at: c.updated_at || c.added_at,
+        }));
+        const orderRowsShop = (so?.data || []).map((o) => ({
+          kind: "order",
+          key: `order-${o.id}`,
+          id: o.id,
+          order_no: o.order_no,
+          items:
+            (o.shop_order_items || [])
+              .map((i) => `${i.product_name_snapshot} × ${i.quantity}`)
+              .join(", ") || "—",
+          total: Number(o.total_amount) || 0,
+          status: o.status,
+          payment_status: o.payment_status,
+          created_at: o.created_at,
+          updated_at: o.updated_at || o.created_at,
+        }));
+        shopList = [...cartRows, ...orderRowsShop];
+      }
       if (!alive) return;
+      setShopRows(shopList);
       setAirRows(ar?.data || []);
       setCnOrderRows(cn?.data || []);
       setState({
@@ -83865,7 +83981,7 @@ function CustomerDetailPage() {
     return () => {
       alive = false;
     };
-  }, [code, reload]);
+  }, [code, reload, canViewShop]);
 
   const { loading, cust, packages, addrs, tx, error } = state;
 
@@ -84041,6 +84157,63 @@ function CustomerDetailPage() {
       label: "Status",
       search: (r) => r.status || "",
       render: (r) => <StatusBadge label={r.status || "—"} />,
+    },
+  ];
+  const shopCols = [
+    {
+      key: "updated_at",
+      label: "Last Update",
+      search: () => "",
+      render: (r) => (
+        <div>
+          <div className="font-semibold text-slate-800">
+            {cdDate(r.updated_at || r.created_at)}
+          </div>
+          <div className="text-[11px] text-slate-400">
+            {cdAgo(r.updated_at || r.created_at)}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "order_no",
+      label: "Shop Order ID",
+      render: (r) =>
+        r.kind === "order" ? (
+          <span className="font-semibold text-blue-700">{r.order_no}</span>
+        ) : (
+          <span className="text-slate-400">—</span>
+        ),
+    },
+    {
+      key: "items",
+      label: "Items",
+      render: (r) => (
+        <span className="block max-w-xs truncate" title={r.items}>
+          {r.items}
+        </span>
+      ),
+    },
+    {
+      key: "total",
+      label: "Total",
+      search: (r) => String(r.total),
+      render: (r) => <b>{money(r.total)}</b>,
+    },
+    {
+      key: "payment_status",
+      label: "Payment",
+      search: (r) => r.payment_status,
+      render: (r) =>
+        r.kind === "order" ? <ShopBadge text={r.payment_status} /> : "—",
+    },
+    {
+      key: "status",
+      label: "Status",
+      search: (r) => r.status,
+      render: (r) => (
+        <ShopBadge text={r.kind === "cart" ? "Draft" : r.status} />
+      ),
     },
   ];
   const airCols = [
@@ -84479,6 +84652,7 @@ function CustomerDetailPage() {
   ];
   const tabs = [
     ["orders", "Order", orderRows.length],
+    ...(canViewShop ? [["shop", "Shop Order", shopRows.length]] : []),
     ...(canViewAir ? [["air", "AIR · Indonesia", airList.length]] : []),
     ["transactions", "Transactions", tx.length],
     ["addresses", "Addresses", addrs.length],
@@ -84749,6 +84923,16 @@ function CustomerDetailPage() {
                 getStatus={orderStatusForFilter}
                 getRowPath={orderPathOf}
                 empty="No orders or packages for this customer yet."
+              />
+            )}
+            {tab === "shop" && (
+              <CdTable
+                cols={shopCols}
+                rows={shopRows}
+                getRowPath={(r) =>
+                  r.kind === "order" ? `/shop/orders/${r.id}` : null
+                }
+                empty="No shop orders or cart items for this customer yet."
               />
             )}
             {tab === "air" && (
@@ -102467,13 +102651,20 @@ function ShopOrdersPage() {
     "Refunded",
   ]);
   const [method, setMethod] = useState("");
-  const [from, setFrom] = useShopUrlFilter("from");
-  const [to, setTo] = useShopUrlFilter("to");
+  const [urlFrom] = useShopUrlFilter("from");
+  const [urlTo] = useShopUrlFilter("to");
+  const [range, setRange] = useState(() => ({
+    preset: "",
+    from: shopDashValidDay(urlFrom) ? urlFrom : "",
+    to: shopDashValidDay(urlTo) ? urlTo : "",
+  }));
+  const { from, to } = resolveDateRange(range);
   const [staff, setStaff] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [counts, setCounts] = useState({});
   const [reload, setReload] = useState(0);
+  const [viewer, setViewer] = useState(null);
   const [rSpin, rClick] = useSoftReload(setReload, "shop_orders", 30000);
   const [pageSize, setPageSize] = useState(15);
   const PAGE = pageSize;
@@ -102498,24 +102689,20 @@ function ShopOrdersPage() {
   useEffect(() => {
     let alive = true;
     (async () => {
-      const keys = [
-        "Waiting Payment",
-        "Processing",
-        "Accepted / Preparing Order",
-        "Ready for Pickup",
-        "Ready for Delivery",
-        "Delivery",
-      ];
-      const res = await Promise.all(
-        keys.map((k) =>
+      const keys = SHOP_ORDER_STATUSES;
+      const [all, ...res] = await Promise.all([
+        supabase
+          .from("shop_orders")
+          .select("id", { count: "exact", head: true }),
+        ...keys.map((k) =>
           supabase
             .from("shop_orders")
             .select("id", { count: "exact", head: true })
             .eq("status", k),
         ),
-      );
+      ]);
       if (!alive) return;
-      const c = {};
+      const c = { "": all.count || 0 };
       keys.forEach((k, i) => (c[k] = res[i].count || 0));
       setCounts(c);
     })();
@@ -102554,7 +102741,7 @@ function ShopOrdersPage() {
       let q = supabase
         .from("shop_orders")
         .select(
-          "id,order_no,status,payment_status,fulfillment_method,total_amount,created_at,accepted_by_name,customers(customer_code,name),shop_order_items(quantity)" +
+          "id,order_no,status,payment_status,fulfillment_method,total_amount,created_at,updated_at,accepted_by_name,customers(customer_code,name),shop_order_items(quantity,product_name_snapshot,image_snapshot)" +
             (refundFilter ? ",shop_refunds!inner(status)" : ""),
           { count: "exact" },
         )
@@ -102637,20 +102824,31 @@ function ShopOrdersPage() {
         <h1 className="cb-page-title mb-5 text-2xl font-extrabold text-slate-900">
           Shop Orders
         </h1>
-        <div className="mb-4 grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
-          {Object.entries(counts).map(([k, n]) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => setStatus(status === k ? "" : k)}
-              className={`rounded-2xl border p-3 text-left shadow-sm ${status === k ? "border-blue-500 bg-blue-50" : "border-slate-200 bg-white"}`}
-            >
-              <div className="text-[11px] font-semibold text-slate-500">
-                {k === "Processing" ? "Paid — needs review" : k}
-              </div>
-              <div className="text-xl font-extrabold text-slate-900">{n}</div>
-            </button>
-          ))}
+        <div className="mb-4 flex gap-1 overflow-x-auto border-b border-slate-200">
+          {[["", "All"], ...SHOP_ORDER_STATUSES.map((k) => [k, k])].map(
+            ([k, label]) => {
+              const n = counts[k];
+              // Only the statuses staff must act on get the red badge.
+              const urgent = k === "Waiting Payment" || k === "Processing";
+              return (
+                <button
+                  key={k || "all"}
+                  type="button"
+                  onClick={() => setStatus(k)}
+                  className={`-mb-px inline-flex shrink-0 items-center gap-2 cbx-tabline border-b-2 px-4 py-2.5 text-sm font-semibold transition ${status === k ? "border-blue-600 text-blue-700" : "border-transparent text-slate-500 hover:border-blue-600 hover:text-blue-700"}`}
+                >
+                  {label}
+                  {n !== undefined && (
+                    <span
+                      className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${urgent && n > 0 ? "bg-red-50 text-red-600" : status === k ? "bg-blue-50 text-blue-700" : "bg-slate-100 text-slate-500"}`}
+                    >
+                      {n}
+                    </span>
+                  )}
+                </button>
+              );
+            },
+          )}
         </div>
         <div className={SHOP_CARD}>
           {(refundFilter || reviewCutoff) && (
@@ -102687,16 +102885,6 @@ function ShopOrdersPage() {
               onChange={(e) => setSearch(e.target.value)}
             />
             <select
-              className={`${SHOP_FILT} w-52`}
-              value={status}
-              onChange={(e) => setStatus(e.target.value)}
-            >
-              <option value="">All statuses</option>
-              {SHOP_ORDER_STATUSES.map((x) => (
-                <option key={x}>{x}</option>
-              ))}
-            </select>
-            <select
               className={`${SHOP_FILT} w-36`}
               value={pay}
               onChange={(e) => setPay(e.target.value)}
@@ -102715,19 +102903,10 @@ function ShopOrdersPage() {
               <option>Pickup</option>
               <option>Delivery</option>
             </select>
-            <input
-              type="date"
-              className={`${SHOP_FILT} w-40`}
-              value={from}
-              onChange={(e) => setFrom(e.target.value)}
-              aria-label="From date"
-            />
-            <input
-              type="date"
-              className={`${SHOP_FILT} w-40`}
-              value={to}
-              onChange={(e) => setTo(e.target.value)}
-              aria-label="To date"
+            <DateRangeFilter
+              label="Created At"
+              value={range}
+              onChange={setRange}
             />
             <input
               className={`${SHOP_FILT} w-40`}
@@ -102746,17 +102925,19 @@ function ShopOrdersPage() {
             heads={[
               "Order",
               "Customer",
+              "Product Items",
               "Items",
               "Total",
               "Method",
               "Payment",
               "Status",
               "Created",
+              "Updated",
             ]}
             loading={rSpin || (loading && rows.length === 0)}
             error={error}
             empty={rows.length === 0 ? "No orders found." : ""}
-            minW={1000}
+            minW={1350}
           >
             {rows.map((o) => (
               <tr
@@ -102770,21 +102951,78 @@ function ShopOrdersPage() {
                 className="cursor-pointer hover:bg-slate-50 focus:bg-slate-50 focus:outline-none"
               >
                 <td className="px-4 py-3">
-                  <Link
-                    to={`/shop/orders/${o.id}`}
-                    onClick={(e) => e.stopPropagation()}
-                    className="font-bold text-blue-700 hover:underline"
-                  >
-                    {o.order_no}
-                  </Link>
+                  <HoverCopy value={o.order_no} label="Copy order number">
+                    <Link
+                      to={`/shop/orders/${o.id}`}
+                      onClick={(e) => e.stopPropagation()}
+                      className="font-medium text-slate-900 hover:text-blue-700 hover:underline"
+                    >
+                      {o.order_no}
+                    </Link>
+                  </HoverCopy>
                 </td>
                 <td className="px-4 py-3">
                   <div className="font-semibold text-slate-800">
                     {o.customers?.name || "—"}
                   </div>
                   <div className="text-xs text-slate-400">
-                    {fmtCustomerId(o.customers?.customer_code)}
+                    {o.customers?.customer_code ? (
+                      <HoverCopy
+                        value={fmtCustomerId(o.customers.customer_code)}
+                        label="Copy customer ID"
+                      >
+                        <span>{fmtCustomerId(o.customers.customer_code)}</span>
+                      </HoverCopy>
+                    ) : (
+                      "—"
+                    )}
                   </div>
+                </td>
+                <td className="px-4 py-3">
+                  {(() => {
+                    const its = o.shop_order_items || [];
+                    const withImg = its.filter((x) => x.image_snapshot);
+                    const first = its[0];
+                    return (
+                      <div className="flex items-center gap-3">
+                        <div className="relative shrink-0">
+                          <AirImg
+                            src={withImg[0]?.image_snapshot}
+                            alt={first?.product_name_snapshot || o.order_no}
+                            onClick={(e) => {
+                              e?.stopPropagation?.();
+                              if (withImg.length)
+                                setViewer({
+                                  images: withImg.map((x) => ({
+                                    url: x.image_snapshot,
+                                    caption: x.product_name_snapshot,
+                                  })),
+                                  start: 0,
+                                });
+                            }}
+                            className="h-14 w-14 rounded-xl border border-slate-200 bg-white"
+                            fallbackSize={20}
+                            FallbackIcon={Icons.ShoppingBag}
+                          />
+                          {withImg.length > 1 && (
+                            <span className="absolute -bottom-1.5 -right-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-blue-600 px-1.5 text-[10px] font-bold text-white ring-2 ring-white">
+                              +{withImg.length - 1}
+                            </span>
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <span className="block max-w-[180px] truncate text-slate-800">
+                            {first?.product_name_snapshot || "—"}
+                          </span>
+                          {its.length > 1 && (
+                            <span className="text-xs text-slate-400">
+                              {its.length} products
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </td>
                 <td className="px-4 py-3">
                   {(o.shop_order_items || []).reduce(
@@ -102800,8 +103038,11 @@ function ShopOrdersPage() {
                 <td className="px-4 py-3">
                   <ShopBadge text={o.status} />
                 </td>
-                <td className="px-4 py-3 text-xs text-slate-500">
-                  {shopDt(o.created_at)}
+                <td className="px-4 py-3">
+                  <CreatedAtCell iso={o.created_at} />
+                </td>
+                <td className="px-4 py-3">
+                  <CreatedAtCell iso={o.updated_at} />
                 </td>
               </tr>
             ))}
@@ -102815,6 +103056,15 @@ function ShopOrdersPage() {
           />
         </div>
       </div>
+      {viewer &&
+        createPortal(
+          <AirImageViewer
+            images={viewer.images}
+            start={viewer.start}
+            onClose={() => setViewer(null)}
+          />,
+          document.body,
+        )}
     </ShopGate>
   );
 }
