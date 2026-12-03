@@ -48838,14 +48838,18 @@ const CustomerApp = (() => {
 
   // ---------- Wallet · Transaction Details (customer, DRSB look) ----------
   // Needs supabase_customer_wallet_tx_detail.sql (RPC + storage policy).
+  // Remembered per transaction so re-opening shows the details at once and
+  // refreshes quietly in the background (no skeleton flash).
+  const wtdCache = new Map();
   function WalletTxDetailPage() {
     const { id } = useParams();
     const nav = useNavigate();
     const { tr } = useApp();
-    const [d, setD] = useState(null);
-    const [images, setImages] = useState([]);
+    const cached = wtdCache.get(String(id));
+    const [d, setD] = useState(cached?.d || null);
+    const [images, setImages] = useState(cached?.images || []);
     const [viewer, setViewer] = useState(null);
-    const [state, setState] = useState("loading"); // loading | ready | missing
+    const [state, setState] = useState(cached ? "ready" : "loading"); // loading | ready | missing
     useEffect(() => {
       let alive = true;
       (async () => {
@@ -48855,23 +48859,31 @@ const CustomerApp = (() => {
           { p_tx_id: String(id) },
         );
         if (!alive) return;
-        if (error || !data) return setState("missing");
+        if (error || !data) {
+          if (!wtdCache.has(String(id))) setState("missing");
+          return;
+        }
         setD(data);
         setState("ready");
+        wtdCache.set(String(id), {
+          d: data,
+          images: wtdCache.get(String(id))?.images || [],
+        });
         const paths = Array.isArray(data.images) ? data.images : [];
+        if (!paths.length) setImages([]);
         if (paths.length) {
           const { data: signed } = await supabase.storage
             .from(WALLET_PROOF_BUCKET)
             .createSignedUrls(paths, 3600);
           if (!alive) return;
-          setImages(
-            (signed || [])
-              .filter((x) => x?.signedUrl)
-              .map((x, i) => ({
-                url: x.signedUrl,
-                name: `${tr("Payment proof", "ភស្តុតាងបង់ប្រាក់")} ${i + 1} / ${paths.length}`,
-              })),
-          );
+          const imgs = (signed || [])
+            .filter((x) => x?.signedUrl)
+            .map((x, i) => ({
+              url: x.signedUrl,
+              name: `${tr("Payment proof", "ភស្តុតាងបង់ប្រាក់")} ${i + 1} / ${paths.length}`,
+            }));
+          setImages(imgs);
+          wtdCache.set(String(id), { d: data, images: imgs });
         }
       })();
       return () => {
