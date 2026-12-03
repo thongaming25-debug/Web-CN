@@ -1830,6 +1830,16 @@ if (
       !!n.querySelector(
         '[role="dialog"],[role="alertdialog"],.cb-modal-backdrop',
       ));
+  // A node loses its scroll position when React detaches it, so the fading
+  // copy would jump to the top. Remember where each scroller was and put it back.
+  document.addEventListener(
+    "scroll",
+    (e) => {
+      const t = e.target;
+      if (t && t.nodeType === 1) t.__cbScrollTop = t.scrollTop;
+    },
+    true,
+  );
   new MutationObserver((records) => {
     if (reduce()) return;
     for (const r of records) {
@@ -1839,6 +1849,12 @@ if (
           n.classList.add("cb-ghost-out");
           n.setAttribute("aria-hidden", "true");
           document.body.appendChild(n);
+          const scrollers = [n, ...n.querySelectorAll("*")].filter(
+            (el) => el.__cbScrollTop > 0,
+          );
+          scrollers.forEach((el) => {
+            el.scrollTop = el.__cbScrollTop;
+          });
           setTimeout(() => n.parentNode && n.parentNode.removeChild(n), 220);
         } catch {
           /* purely cosmetic */
@@ -65015,7 +65031,7 @@ function CnOrderCreateModal({ open, onClose, onSaved }) {
       files: [],
     },
   ]);
-  const [pricingMode, setPricingMode] = useState("cny");
+  const [pricingMode, setPricingMode] = useState("usd");
   const [price, setPrice] = useState("");
   const [priceUsd, setPriceUsd] = useState("");
   const [domShip, setDomShip] = useState("");
@@ -65056,7 +65072,7 @@ function CnOrderCreateModal({ open, onClose, onSaved }) {
         files: [],
       },
     ]);
-    setPricingMode("cny");
+    setPricingMode("usd");
     setPrice("");
     setPriceUsd("");
     setDomShip("");
@@ -65506,21 +65522,50 @@ function CnOrderCreateModal({ open, onClose, onSaved }) {
       {!isDirect && (
         <div className="space-y-3 rounded-xl border border-blue-100 bg-blue-50/40 p-3">
           <label className={LABEL_CLS}>Pricing Mode</label>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => setPricingMode("usd")}
-              className={`rounded-xl border px-3 py-2.5 text-sm font-bold transition ${pricingMode === "usd" ? "border-blue-600 bg-blue-600 text-white shadow-sm" : "border-slate-200 bg-white text-slate-600 hover:border-blue-300"}`}
-            >
-              USD Direct ($)
-            </button>
-            <button
-              type="button"
-              onClick={() => setPricingMode("cny")}
-              className={`rounded-xl border px-3 py-2.5 text-sm font-bold transition ${pricingMode === "cny" ? "border-blue-600 bg-blue-600 text-white shadow-sm" : "border-slate-200 bg-white text-slate-600 hover:border-blue-300"}`}
-            >
-              CNY Exchange → USD
-            </button>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            {[
+              [
+                "usd",
+                "USD Direct ($)",
+                "Enter the unit price in US dollars",
+                Icons.DollarSign,
+              ],
+              [
+                "cny",
+                "CNY Exchange → USD",
+                "Enter CNY prices, converted by the saved rate",
+                Icons.RefreshCw,
+              ],
+            ].map(([v, title, desc, Ico]) => {
+              const on = pricingMode === v;
+              return (
+                <button
+                  key={v}
+                  type="button"
+                  onClick={() => setPricingMode(v)}
+                  aria-pressed={on}
+                  className={`relative flex items-center gap-3 rounded-xl border-2 px-3 py-3 text-left transition-colors ${on ? "border-[#2563EB] bg-[#EFF6FF]" : "border-slate-200 bg-white hover:border-[#93C5FD]"}`}
+                >
+                  <span
+                    className={`grid h-12 w-12 shrink-0 place-items-center rounded-lg ${on ? "bg-white text-[#2563EB]" : "bg-slate-100 text-slate-500"}`}
+                  >
+                    <Ico size={24} />
+                  </span>
+                  <span className="min-w-0 pr-6">
+                    <span className="block text-sm font-bold text-slate-900">
+                      {title}
+                    </span>
+                    <span className="block text-xs text-slate-500">{desc}</span>
+                  </span>
+                  {on && (
+                    <Icons.CheckCircle2
+                      size={20}
+                      className="absolute right-3 top-3 text-[#2563EB]"
+                    />
+                  )}
+                </button>
+              );
+            })}
           </div>
           <p className="text-xs text-slate-500">
             Set a separate quantity and unit price for every product line. USD
@@ -103156,51 +103201,124 @@ function ShopItemThumb({ src, size = 56, onOpen }) {
 // Customer-facing Invoice / Quotation for ONE shop order (same look as the CN
 // order invoice: logo, customer block, product table, signatures, A4 print).
 function shopOrderInvoiceHtml({ company, order, items, issuedBy, when }) {
+  return shopOrdersInvoiceHtml({
+    company,
+    orders: [{ order, items }],
+    issuedBy,
+    when,
+  });
+}
+
+// One invoice for several shop orders of the same customer (one product line
+// per order item, a grand total at the bottom).
+function shopOrdersInvoiceHtml({ company, orders, issuedBy, when }) {
   const e = htmlEsc;
   const logo = company?.logoUrl || company?.logoDataUrl || "";
   const usd = (n) => `$${(Number(n) || 0).toFixed(2)}`;
-  const cust = order.customers || {};
-  const rows = items
-    .map((i, k) => {
-      const unit = (Number(i.unit_price) || 0) - (Number(i.unit_discount) || 0);
-      const variant = Object.values(i.variant_snapshot || {})
-        .filter(Boolean)
-        .join(" / ");
-      const product = [i.product_name_snapshot, variant]
-        .filter(Boolean)
-        .join(" · ");
-      return `<tr><td>${k + 1}</td><td>${e(order.order_no)}</td><td class="left">${e(product)}</td><td>${e(i.quantity)}</td><td>${usd(unit)}</td><td>${usd(i.line_total)}</td><td>${usd(i.line_total)}</td></tr>`;
-    })
+  const cust = orders[0]?.order?.customers || {};
+  const allItems = orders.flatMap((x) => x.items || []);
+  let n = 0;
+  const rows = orders
+    .flatMap(({ order, items }) =>
+      (items || []).map((i) => {
+        const unit =
+          (Number(i.unit_price) || 0) - (Number(i.unit_discount) || 0);
+        const variant = Object.values(i.variant_snapshot || {})
+          .filter(Boolean)
+          .join(" / ");
+        const product = [i.product_name_snapshot, variant]
+          .filter(Boolean)
+          .join(" · ");
+        n += 1;
+        return `<tr><td>${n}</td><td>${e(order.order_no)}</td><td class="left">${e(product)}</td><td>${e(i.quantity)}</td><td>${usd(unit)}</td><td>${usd(i.line_total)}</td><td>${usd(i.line_total)}</td></tr>`;
+      }),
+    )
     .join("");
+  const sum = (f) =>
+    orders.reduce((t, x) => t + (Number(x.order?.[f]) || 0), 0);
   const extra = (label, val, neg) =>
     `<tr><td colspan="6" class="total">${label}</td><td class="sum">${neg ? "−" : ""}${usd(val)}</td></tr>`;
-  const hasDisc = Number(order.discount_total) > 0;
-  const hasFee = Number(order.delivery_fee) > 0;
-  return `<!doctype html><html><head><meta charset="utf-8"><title>Invoice ${e(order.order_no)}</title>
+  const hasDisc = sum("discount_total") > 0;
+  const hasFee = sum("delivery_fee") > 0;
+  const title =
+    orders.length === 1 ? orders[0].order.order_no : `${orders.length} orders`;
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Invoice ${e(title)}</title>
 <style>
 @page{size:A4;margin:16mm 14mm}*{box-sizing:border-box}body{font-family:'Inter','Noto Sans Khmer',Arial,sans-serif;font-size:14px;color:#111;margin:0}
 .top{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;margin-bottom:22px}.logo img{max-height:60px;max-width:200px;object-fit:contain}.logo b{font-size:20px}.top h1{font-size:22px;font-weight:600;margin:0;text-align:center}.meta{text-align:right;line-height:1.55}.cust{line-height:1.8;margin-bottom:16px;font-size:15px}
 table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:12px}th,td{border:1px solid #9aa3b5;padding:8px 5px;text-align:center;vertical-align:middle;overflow-wrap:anywhere}th{background:#f1f3f6;font-weight:700}.left{text-align:left}.total{text-align:right;font-weight:700;padding-right:14px}.sum{font-weight:700}.sign{display:grid;grid-template-columns:repeat(3,1fr);text-align:center;margin-top:34px;font-size:14px;font-weight:600}.sign div{padding-bottom:48px}.line{border-top:1px solid #d5d9e0;margin-top:18px}
 </style></head><body><div class="top"><div class="logo">${logo ? `<img src="${e(logo)}" alt="">` : `<b>${e(company?.name || "")}</b>`}</div><h1>Shop Order Invoice</h1><div class="meta"><div><b>Date:</b> ${e(when)}</div><div><b>Issued By:</b> ${e(issuedBy)}</div></div></div>
-<div class="cust"><div><b>Customer ID:</b> ${e(fmtCustomerId(cust.customer_code) || "—")}</div><div><b>Customer Name:</b> ${e(cust.name || "—")}</div><div><b>Phone Number:</b> ${e(cust.phone || "—")}</div><div><b>Total Order:</b> ${items.reduce((t, i) => t + (Number(i.quantity) || 0), 0)}</div></div>
+<div class="cust"><div><b>Customer ID:</b> ${e(fmtCustomerId(cust.customer_code) || "—")}</div><div><b>Customer Name:</b> ${e(cust.name || "—")}</div><div><b>Phone Number:</b> ${e(cust.phone || "—")}</div><div><b>Total Order:</b> ${orders.length}</div></div>
 <table><colgroup><col style="width:6%"><col style="width:16%"><col style="width:30%"><col style="width:8%"><col style="width:14%"><col style="width:13%"><col style="width:13%"></colgroup><tr><th>#</th><th>Order ID</th><th>Product / Variant</th><th>Qty</th><th>Unit Price (USD)</th><th>Amount (USD)</th><th>Total (USD)</th></tr>
-${rows}${hasDisc || hasFee ? extra("Subtotal", order.subtotal) : ""}${hasDisc ? extra("Discount", order.discount_total, true) : ""}${hasFee ? extra("Delivery Fee", order.delivery_fee) : ""}<tr><td colspan="6" class="total">Total Amount</td><td class="sum">${usd(order.total_amount)}</td></tr></table><div class="sign"><div>Customer Signature</div><div>Employee Signature</div><div>Authorized Signature</div></div><div class="line"></div></body></html>`;
+${rows}${hasDisc || hasFee ? extra("Subtotal", sum("subtotal")) : ""}${hasDisc ? extra("Discount", sum("discount_total"), true) : ""}${hasFee ? extra("Delivery Fee", sum("delivery_fee")) : ""}<tr><td colspan="6" class="total">Total Amount</td><td class="sum">${usd(sum("total_amount"))}</td></tr></table><div class="sign"><div>Customer Signature</div><div>Employee Signature</div><div>Authorized Signature</div></div><div class="line"></div></body></html>`;
 }
 
+// Pick one or more of the customer's shop orders, then preview / print them
+// as a single invoice (same flow as the CN and Shipment invoices).
 function ShopInvoiceModal({ order, items, onClose }) {
   const { user } = useAuth();
   const company = useSystemSettings()?.company;
-  const html = shopOrderInvoiceHtml({
-    company,
-    order,
-    items,
-    issuedBy: user?.name || user?.email || "—",
-    when: invoiceStamp(),
-  });
-  const framed = html.replace(
-    "</style>",
-    "@media screen{body{padding:28px 32px;background:#fff}}</style>",
-  );
+  const [list, setList] = useState(null);
+  const [picked, setPicked] = useState({ [order.id]: true });
+  const [previewHtml, setPreviewHtml] = useState(null);
+  const current = { ...order, shop_order_items: items };
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      let rows = [];
+      if (supabase && order.customer_id) {
+        const { data, error } = await supabase
+          .from("shop_orders")
+          .select(
+            "*, customers(name, customer_code, phone), shop_order_items(*)",
+          )
+          .eq("customer_id", order.customer_id)
+          .order("created_at", { ascending: false })
+          .limit(200);
+        if (error)
+          emitCBToast(
+            "err",
+            "Orders failed to load",
+            error.message || "Please try again.",
+          );
+        rows = (data || []).filter(
+          (x) =>
+            x.id === order.id ||
+            !["Canceled", "Rejected & Refunded"].includes(x.status),
+        );
+      }
+      if (!rows.some((x) => x.id === order.id)) rows = [current, ...rows];
+      if (alive) setList(rows);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [order.id]);
+  const chosen = (list || []).filter((x) => picked[x.id]);
+  const total = chosen.reduce((t, x) => t + (Number(x.total_amount) || 0), 0);
+  function openPreview() {
+    if (!chosen.length) return;
+    setPreviewHtml(
+      shopOrdersInvoiceHtml({
+        company,
+        orders: chosen.map((x) => ({
+          order: { ...x, customers: x.customers || order.customers },
+          items: x.shop_order_items || [],
+        })),
+        issuedBy: user?.name || user?.email || "—",
+        when: invoiceStamp(),
+      }),
+    );
+  }
+  if (previewHtml)
+    return (
+      <InvoicePreviewModal
+        title="Shop Invoice Preview"
+        html={previewHtml}
+        onClose={onClose}
+      />
+    );
+  const cust = order.customers || {};
   return createPortal(
     <div
       className="fixed inset-0 z-[80] bg-slate-950/40 backdrop-blur-sm flex items-center justify-center p-4"
@@ -103208,51 +103326,85 @@ function ShopInvoiceModal({ order, items, onClose }) {
     >
       <div
         onClick={(ev) => ev.stopPropagation()}
-        className="w-full max-w-5xl rounded-2xl bg-white shadow-2xl overflow-hidden"
+        className="w-full max-w-3xl rounded-2xl bg-white shadow-2xl overflow-hidden"
       >
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-          <h3 className="font-bold text-lg">Invoice Preview</h3>
+          <div>
+            <h3 className="font-bold text-lg">Create Shop Invoice</h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Select orders for {fmtCustomerId(cust.customer_code) || "—"} ·{" "}
+              {cust.name || "customer"}
+            </p>
+          </div>
           <button type="button" onClick={onClose}>
             <Icons.X size={18} />
           </button>
         </div>
-        <div className="p-5 bg-slate-50 max-h-[75vh] overflow-y-auto">
-          <iframe
-            title="Shop invoice preview"
-            srcDoc={framed}
-            onLoad={(ev) => {
-              const el = ev.currentTarget;
-              const h = el.contentDocument?.documentElement?.scrollHeight;
-              if (h) el.style.height = h + "px";
-            }}
-            className="w-full h-[60vh] rounded-lg border border-slate-200 bg-white"
-          />
+        <div className="p-5 max-h-[68vh] overflow-y-auto">
+          {list === null ? (
+            <p className="text-sm text-slate-400 py-6 text-center">
+              Loading customer orders…
+            </p>
+          ) : (
+            <div className="space-y-2">
+              <label className="flex items-center gap-2 text-sm font-semibold text-slate-600 px-1 pb-1">
+                <input
+                  type="checkbox"
+                  className="h-[18px] w-[18px] cursor-pointer accent-blue-600"
+                  checked={list.length > 0 && chosen.length === list.length}
+                  onChange={(ev) =>
+                    setPicked(
+                      Object.fromEntries(
+                        list.map((x) => [x.id, ev.target.checked]),
+                      ),
+                    )
+                  }
+                />{" "}
+                Select all ({list.length})
+              </label>
+              {list.map((x) => (
+                <label
+                  key={x.id}
+                  className={`flex items-center gap-3 rounded-xl border px-4 py-3.5 cursor-pointer transition-colors ${picked[x.id] ? "border-blue-200 bg-blue-50/80 shadow-[inset_3px_0_0_#2563eb]" : "border-slate-200 hover:bg-slate-50"}`}
+                >
+                  <input
+                    type="checkbox"
+                    className="h-[18px] w-[18px] cursor-pointer accent-blue-600"
+                    checked={!!picked[x.id]}
+                    onChange={(ev) =>
+                      setPicked({ ...picked, [x.id]: ev.target.checked })
+                    }
+                  />
+                  <div className="flex-1 min-w-0">
+                    <b className="text-sm block truncate">{x.order_no}</b>
+                    <span className="text-xs text-slate-500 truncate block">
+                      {(x.shop_order_items || [])
+                        .map((i) => i.product_name_snapshot)
+                        .join(", ") || "—"}{" "}
+                      · {x.status}
+                    </span>
+                  </div>
+                  <b className="text-sm">{money(x.total_amount)}</b>
+                </label>
+              ))}
+            </div>
+          )}
         </div>
-        <div className="px-5 py-4 border-t border-slate-200 flex items-center justify-end gap-3">
+        <div className="px-5 py-4 border-t border-slate-200 flex items-center justify-between gap-3">
+          <div className="text-sm">
+            <span className="text-slate-500">Selected:</span>{" "}
+            <b>{chosen.length}</b>
+            <span className="text-slate-500 ml-3">Total:</span>{" "}
+            <b>{money(total)}</b>
+          </div>
           <button
             type="button"
-            onClick={() => {
-              try {
-                printInvoiceHtml(html);
-                onClose();
-              } catch (err) {
-                emitCBToast(
-                  "err",
-                  "Print failed",
-                  err.message || "Unable to print invoice.",
-                );
-              }
-            }}
-            className="h-10 px-5 rounded-xl bg-blue-600 text-white text-sm font-bold inline-flex items-center gap-2"
+            disabled={!chosen.length || list === null}
+            onClick={openPreview}
+            className="h-10 px-5 rounded-xl bg-blue-600 text-white text-sm font-bold disabled:opacity-50 inline-flex items-center gap-2"
           >
-            <Icons.Printer size={15} /> Print / Save PDF
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="h-10 px-5 rounded-xl border border-slate-300 bg-white text-sm font-semibold inline-flex items-center gap-2"
-          >
-            <Icons.X size={15} /> Back
+            <Icons.Printer size={15} />
+            Preview Invoice
           </button>
         </div>
       </div>
