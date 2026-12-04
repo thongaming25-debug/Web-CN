@@ -4981,7 +4981,9 @@ const MODULES = {
                 {row.name || "—"}
               </span>
               <span className="block text-[13px] text-slate-500 mt-1">
-                {row.id}
+                <HoverCopy value={row.id} label="Copy Customer ID">
+                  <span>{row.id}</span>
+                </HoverCopy>
               </span>
             </span>
           </span>
@@ -4990,9 +4992,15 @@ const MODULES = {
       col("phone", "Contact", {
         render: (row) => (
           <div className="leading-tight">
-            <div className="font-medium text-ink-900">{row.phone || "—"}</div>
+            <div className="font-medium text-ink-900">
+              <HoverCopy value={row.phone || ""} label="Copy phone number">
+                <span>{row.phone || "—"}</span>
+              </HoverCopy>
+            </div>
             <div className="text-xs text-ink-600/60 mt-1">
-              {row.email || "—"}
+              <HoverCopy value={row.email || ""} label="Copy email">
+                <span>{row.email || "—"}</span>
+              </HoverCopy>
             </div>
           </div>
         ),
@@ -21693,6 +21701,11 @@ const ADMIN_KM_PATTERNS = [
   [/^(\d+) items?$/, "ទំនិញ $1"],
   [/^Showing (\d+)[–-](\d+) of (\d+)/, "បង្ហាញ $1–$2 នៃ $3"],
   [/^(\d+) selected$/, "បានជ្រើស $1"],
+  [/^The user with (\S+) does not exist$/, "មិនមានអតិថិជនលេខ $1 ទេ"],
+  [/^Tracking Number (\S+) was not found$/, "រកមិនឃើញលេខ Tracking $1"],
+  [/^Order ID (\S+) was not found$/, "រកមិនឃើញលេខការបញ្ជាទិញ $1"],
+  [/^Customer name (.+) was not found$/, "រកមិនឃើញអតិថិជនឈ្មោះ $1"],
+  [/^Phone number (.+) was not found$/, "រកមិនឃើញលេខទូរស័ព្ទ $1"],
   [/^(\d+)d ago$/, "$1 ថ្ងៃមុន"],
   [/^(\d+) days? ago$/, "$1 ថ្ងៃមុន"],
   [/^(\d+)h ago$/, "$1 ម៉ោងមុន"],
@@ -26419,6 +26432,13 @@ const TK_SEARCH_CACHE = new Map();
 const LOOKUP_CACHE = new Map();
 // CN Purchase Orders live search (key = field + query + filters).
 const CN_SEARCH_CACHE = new Map();
+// Customers page live search (key = query).
+const CUST_SEARCH_CACHE = new Map();
+const CUST_SEARCH_FIELDS = [
+  { value: "id", label: "Customer ID" },
+  { value: "name", label: "Customer Name" },
+  { value: "phone", label: "Phone Number" },
+];
 
 const TK_SEARCH_FIELDS = [
   { value: "uid", label: "Customer ID" },
@@ -27362,9 +27382,85 @@ function ListPage({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [liveSearchOn, path, search, searchField, dataVer]);
+  // ── Customers live search (Customer ID / Name / Phone) ───────────────────
+  // Typing queries the real database (debounced), caches each search for the
+  // session, and shows the skeleton briefly so rows don't pop in.
+  const [custField, setCustField] = useState("id");
+  const [custRows, setCustRows] = useState(null);
+  const [custLoading, setCustLoading] = useState(false);
+  const custSearchOn =
+    path === "/customers" &&
+    !!supabase &&
+    user?.role !== "Customer" &&
+    !!search.trim();
+  useEffect(() => {
+    if (!custSearchOn) {
+      setCustRows(null);
+      setCustLoading(false);
+      return undefined;
+    }
+    const term = search.trim();
+    const key = `${custField}|${term.toLowerCase()}`;
+    const hit = CUST_SEARCH_CACHE.get(key);
+    let cancelled = false;
+    setCustLoading(true);
+    const timer = setTimeout(async () => {
+      if (hit) {
+        await new Promise((r) => setTimeout(r, 300));
+        if (cancelled) return;
+        setCustRows(hit);
+        setCustLoading(false);
+        return;
+      }
+      const safe = term.replace(/[%,()"\\*]/g, "").trim();
+      const digits = term.replace(/\D/g, "");
+      const conds = [];
+      if (custField === "id") {
+        if (digits) {
+          conds.push(`customer_code.eq.${digits}`);
+          conds.push(`customer_code.eq.KH-${digits.padStart(6, "0")}`);
+        }
+      } else if (custField === "name") {
+        if (safe) conds.push(`name.ilike.%${safe}%`);
+      } else if (digits) {
+        conds.push(`phone.ilike.%${digits}%`);
+        // Phone saved as 0xxxxxxxx or +855xxxxxxxx — match both forms.
+        const noZero = digits.replace(/^0+/, "");
+        if (noZero && noZero !== digits) conds.push(`phone.ilike.%${noZero}%`);
+      }
+      if (!conds.length) {
+        setCustRows([]);
+        setCustLoading(false);
+        return;
+      }
+      const res = await supabase
+        .from("customers")
+        .select(CUSTOMERS_DISPLAY_SELECT)
+        .or(HIDE_ARCHIVED_CUSTOMERS)
+        .or(conds.join(","))
+        .order("created_at", { ascending: false })
+        .limit(500);
+      if (cancelled) return;
+      if (res.error) {
+        emitCBToast("err", "Search failed", res.error.message || "");
+        setCustRows([]);
+        setCustLoading(false);
+        return;
+      }
+      const out = res.data || [];
+      CUST_SEARCH_CACHE.set(key, out);
+      setCustRows(out);
+      setCustLoading(false);
+    }, 350);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [custSearchOn, search, custField]);
   const [refSpin, setRefSpin] = useState(false);
   const listLoadingBase =
-    liveSearchOn && searchLoading
+    (liveSearchOn && searchLoading) || (custSearchOn && custLoading)
       ? true
       : pkgServerMode
         ? pkgLoading
@@ -27404,13 +27500,15 @@ function ListPage({
   }, [isUsersModule, tableRows]);
   const displayRows = pkgServerMode
     ? pkgRows
-    : isLinkedTk
-      ? liveSearchOn && searchRows
-        ? searchRows
-        : linkedRows
-      : isExceptionsModule
-        ? exceptionRows
-        : numberedUserRows;
+    : custSearchOn && custRows
+      ? custRows
+      : isLinkedTk
+        ? liveSearchOn && searchRows
+          ? searchRows
+          : linkedRows
+        : isExceptionsModule
+          ? exceptionRows
+          : numberedUserRows;
   const statusSeedRows = isLinkedTk
     ? stageForThisPage
       ? [{ status: stageForThisPage }]
@@ -27431,6 +27529,7 @@ function ListPage({
     const matchesSearch =
       !search ||
       (liveSearchOn && searchRows !== null) ||
+      (custSearchOn && custRows !== null) ||
       (isLinkedTk
         ? searchField === "order"
           ? [row.order_no]
@@ -27448,7 +27547,15 @@ function ListPage({
             : usersField === "id"
               ? [row.user_no, row.id]
               : [row.name]
-          : columns.map((c) => row[c.key])
+          : path === "/customers"
+            ? [
+                custField === "id"
+                  ? row.id
+                  : custField === "name"
+                    ? row.name
+                    : row.phone,
+              ]
+            : columns.map((c) => row[c.key])
       ).some((v) =>
         String(v ?? "")
           .toLowerCase()
@@ -27797,6 +27904,59 @@ function ListPage({
                   </button>
                 )}
               </>
+            ) : path === "/customers" ? (
+              <div className="flex h-11 min-w-[300px] items-center rounded-xl border border-slate-200 bg-white transition-colors hover:border-slate-300 focus-within:border-blue-500 focus-within:hover:border-blue-500 sm:w-[430px]">
+                <CbSelect
+                  compact
+                  className="h-full w-[170px] shrink-0 border-r border-slate-200 [&_button]:!h-full [&_button]:!rounded-l-xl [&_button]:!rounded-r-none [&_button]:!border-0 [&_button]:font-medium"
+                  value={custField}
+                  onChange={(v) => {
+                    setCustField(v || "id");
+                    setSearch("");
+                    setSearchDraft("");
+                    setPage(0);
+                  }}
+                  options={CUST_SEARCH_FIELDS}
+                />
+                <input
+                  value={searchDraft}
+                  inputMode={custField === "name" ? "text" : "numeric"}
+                  onChange={(e) => {
+                    const v =
+                      custField === "name"
+                        ? e.target.value
+                        : e.target.value.replace(/\D/g, "");
+                    setSearchDraft(v);
+                    if (!v.trim() && search) {
+                      setSearch("");
+                      setPage(0);
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      setSearch(searchDraft.trim());
+                      setPage(0);
+                    }
+                  }}
+                  placeholder={`Search ${CUST_SEARCH_FIELDS.find((o) => o.value === custField)?.label}`}
+                  aria-label="Search"
+                  style={{ outline: "none", boxShadow: "none", border: 0 }}
+                  className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm placeholder:text-slate-400"
+                />
+                <button
+                  type="button"
+                  title="Search"
+                  aria-label="Search"
+                  onClick={() => {
+                    setSearch(searchDraft.trim());
+                    setPage(0);
+                  }}
+                  className="flex h-full w-10 shrink-0 items-center justify-center border-l border-slate-200 text-slate-400 hover:text-signal-blue"
+                >
+                  <Search size={15} />
+                </button>
+              </div>
             ) : (
               <div className="cbx-searchbox">
                 <Search
@@ -31524,6 +31684,48 @@ function inferLookupField(q) {
   return "tk";
 }
 
+// Round customer avatar for the lookup cards: shows the photo (click = View
+// full size, like Customer detail) or the first letter when there is none.
+function LookupAvatar({ url, name, code }) {
+  const [open, setOpen] = useState(false);
+  const [broken, setBroken] = useState(false);
+  useEffect(() => setBroken(false), [url]);
+  const letter = String(name || "?")
+    .trim()
+    .charAt(0)
+    .toUpperCase();
+  if (!url || broken)
+    return (
+      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-signal-blue/10 text-signal-blue font-bold">
+        {letter}
+      </div>
+    );
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-label="View profile photo"
+        title="View photo"
+        className="h-12 w-12 shrink-0 cursor-zoom-in overflow-hidden rounded-full bg-slate-100 ring-4 ring-slate-50 transition hover:ring-blue-200 focus:outline-none focus-visible:ring-blue-300"
+      >
+        <img
+          src={url}
+          alt=""
+          className="h-full w-full object-cover"
+          onError={() => setBroken(true)}
+        />
+      </button>
+      {open && (
+        <AirImageViewer
+          images={[{ url, name: `${name || code} (${code})` }]}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </>
+  );
+}
+
 function ShipmentLookup() {
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -31541,6 +31743,8 @@ function ShipmentLookup() {
   const [searchValue, setSearchValue] = useState(searchParams.get("q") || "");
   const [rows, setRows] = useState([]);
   const [searched, setSearched] = useState(false);
+  const [foundCustomers, setFoundCustomers] = useState([]);
+  const [lastSearch, setLastSearch] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [searchField, setSearchField] = useState("customer_id");
@@ -31625,6 +31829,7 @@ function ShipmentLookup() {
     const fresh =
       hit && hit.ver === lookupVer.current && Date.now() - hit.at < 600000;
     setSearched(true);
+    setLastSearch({ q: query, field: fieldKey, n: Date.now() });
     setError("");
     setWhFilter("");
     if (hit) {
@@ -31632,12 +31837,14 @@ function ShipmentLookup() {
       setLoading(true);
       setRows([]);
       await new Promise((r) => setTimeout(r, 380));
+      setFoundCustomers(hit.customers || []);
       setRows(hit.rows);
       setLoading(false);
       if (fresh) return;
     } else {
       setLoading(true);
       setRows([]);
+      setFoundCustomers([]);
     }
     const verAtStart = lookupVer.current;
 
@@ -31654,6 +31861,7 @@ function ShipmentLookup() {
         // 1) Customer fields: resolve matching customers first (text columns
         //    only - never ILIKE a UUID), then fetch records by exact UUID.
         let customerIds = [];
+        let customersFound = [];
         if (isCustomerField) {
           const customerCol =
             fieldKey === "customer_id"
@@ -31661,7 +31869,9 @@ function ShipmentLookup() {
               : fieldKey === "customer_name"
                 ? "name"
                 : "phone";
-          let custReq = supabase.from("customers").select("id");
+          let custReq = supabase
+            .from("customers")
+            .select("id, customer_code, name, phone, avatar_url");
           if (fieldKey === "customer_id") {
             // Customer ID = exact match only (4 must not match 14 / 24 / 104)
             const digits = qa.replace(/^KH-?/i, "");
@@ -31680,6 +31890,7 @@ function ShipmentLookup() {
           const { data: custs, error: custErr } = await custReq.limit(100);
           if (custErr) throw custErr;
           customerIds = (custs || []).map((c) => c.id).filter(Boolean);
+          customersFound = custs || [];
         }
         const ids100 = customerIds.slice(0, 100);
 
@@ -31871,10 +32082,12 @@ function ShipmentLookup() {
 
         const outRows = [...chinaRows, ...cnOnlyRows];
         LOOKUP_CACHE.set(cacheKey, {
+          customers: customersFound,
           rows: outRows,
           ver: verAtStart,
           at: Date.now(),
         });
+        setFoundCustomers(customersFound);
         setRows(outRows);
       } else {
         // UI-only fallback: same per-field rule over the local registry.
@@ -31930,9 +32143,10 @@ function ShipmentLookup() {
       const field = LOOKUP_FIELDS.some((f) => f.key === by)
         ? by
         : inferLookupField(q);
+      const qq = field === "customer_id" ? q.replace(/\D/g, "") : q;
       setSearchField(field);
-      setSearchValue(q);
-      runSearch(q, field);
+      setSearchValue(qq);
+      if (qq) runSearch(qq, field);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
@@ -31941,6 +32155,7 @@ function ShipmentLookup() {
   const handleClear = () => {
     setSearchValue("");
     setRows([]);
+    setFoundCustomers([]);
     setSearched(false);
     setError("");
     setStatusTab("processing");
@@ -31951,7 +32166,35 @@ function ShipmentLookup() {
     if (!rows.length) return;
     setStatusTab(rows.every(lookupIsCompleted) ? "completed" : "processing");
   }, [rows]);
-  const noResults = searched && !loading && !error && rows.length === 0;
+  const noResults =
+    searched &&
+    !loading &&
+    !error &&
+    rows.length === 0 &&
+    foundCustomers.length === 0;
+  // Wrong / unknown Customer ID, Tracking Number or Order ID → error toast.
+  useEffect(() => {
+    if (!noResults || !lastSearch) return;
+    const { q, field } = lastSearch;
+    if (field === "customer_id")
+      emitCBToast("error", "Error", `The user with ${q} does not exist`);
+    else if (field === "tk")
+      emitCBToast("error", "Error", `Tracking Number ${q} was not found`);
+    else if (field === "order_id")
+      emitCBToast("error", "Error", `Order ID ${q} was not found`);
+    else if (field === "customer_name")
+      emitCBToast("error", "Error", `Customer name ${q} was not found`);
+    else if (field === "phone")
+      emitCBToast("error", "Error", `Phone number ${q} was not found`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [noResults, lastSearch]);
+  // A customer exists but has no shipment / order yet: still show the account.
+  const accountOnly =
+    searched &&
+    !loading &&
+    !error &&
+    rows.length === 0 &&
+    foundCustomers.length > 0;
   const originRows = rows;
   const processingCount = originRows.filter(
     (r) => !lookupIsCompleted(r),
@@ -31991,6 +32234,27 @@ function ShipmentLookup() {
     : [];
   const headerCode = headerRow?.customer_code_display || headerParts[0] || "";
   const headerName = headerParts.slice(1).join(" · ") || headerCode;
+  const [headerAvatar, setHeaderAvatar] = useState(null);
+  useEffect(() => {
+    setHeaderAvatar(null);
+    const code = String(headerCode || "").trim();
+    if (!supabase || !headerRow || !/^\d+$/.test(code)) return undefined;
+    let alive = true;
+    supabase
+      .from("customers")
+      .select("avatar_url")
+      .or(
+        `customer_code.eq.${Number(code)},customer_code.eq.KH-${code.padStart(6, "0")}`,
+      )
+      .limit(1)
+      .then(({ data }) => {
+        if (alive) setHeaderAvatar(data?.[0]?.avatar_url || null);
+      });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [headerCode, !!headerRow]);
 
   const SkeletonRow = () => (
     <div className="animate-pulse grid grid-cols-[1.05fr_1.15fr_1.25fr_1fr_1.4fr_0.8fr_1fr_1.2fr] gap-4 items-center px-5 py-4 border-t border-mist-100">
@@ -32039,6 +32303,8 @@ function ShipmentLookup() {
                       type="button"
                       onClick={() => {
                         setSearchField(f.key);
+                        if (f.key === "customer_id")
+                          setSearchValue((v) => v.replace(/\D/g, ""));
                         setFieldOpen(false);
                         setRows([]);
                         setSearched(false);
@@ -32055,8 +32321,16 @@ function ShipmentLookup() {
             )}
             <input
               type="text"
+              inputMode={searchField === "customer_id" ? "numeric" : undefined}
               value={searchValue}
-              onChange={(e) => setSearchValue(e.target.value)}
+              onChange={(e) =>
+                setSearchValue(
+                  // Customer ID is a number: letters/symbols are dropped.
+                  searchField === "customer_id"
+                    ? e.target.value.replace(/\D/g, "")
+                    : e.target.value,
+                )
+              }
               onKeyDown={(e) => e.key === "Enter" && handleSearch()}
               placeholder={`Search ${activeField.label}`}
               className="cb-lookup-input min-w-0 flex-1 bg-transparent px-3 py-2 text-sm outline-none"
@@ -32187,16 +32461,75 @@ function ShipmentLookup() {
         </div>
       )}
 
+      {accountOnly && (
+        <div className="cbx-result-in space-y-4">
+          {foundCustomers.slice(0, 20).map((c) => {
+            const code = String(c.customer_code || "").trim();
+            const numeric = /^\d+$/.test(code);
+            return (
+              <div
+                key={c.id}
+                className="bg-white border border-mist-200 rounded-xl shadow-panel p-5"
+              >
+                <div className="flex items-center gap-3 border-b border-dashed border-mist-200 pb-4">
+                  <LookupAvatar url={c.avatar_url} name={c.name} code={code} />
+                  <div className="min-w-0">
+                    <div className="font-semibold text-signal-blue truncate">
+                      {numeric ? (
+                        <Link
+                          to={`/customers/${encodeURIComponent(code)}`}
+                          className="hover:underline"
+                        >
+                          {c.name || "Unnamed customer"}
+                        </Link>
+                      ) : (
+                        c.name || "Unnamed customer"
+                      )}
+                    </div>
+                    <div className="text-xs text-ink-600/55 flex flex-wrap items-center gap-2">
+                      <span>ID {code}</span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const ok = await cnCopyText(code);
+                          if (ok)
+                            emitCBToast(
+                              "success",
+                              "Copied",
+                              `Customer ID ${code}`,
+                            );
+                        }}
+                        className="font-semibold text-signal-blue hover:underline"
+                      >
+                        Copy
+                      </button>
+                      {c.phone && <span>· {c.phone}</span>}
+                    </div>
+                  </div>
+                </div>
+                <div className="py-8 text-center">
+                  <Package size={26} className="mx-auto mb-2 text-ink-600/20" />
+                  <p className="font-medium text-ink-700">No shipments yet</p>
+                  <p className="mt-1 text-sm text-ink-600/45">
+                    This customer exists but has no Shipment or Parse Link
+                    orders yet.
+                  </p>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {!loading && rows.length > 0 && (
         <div className="cbx-result-in bg-white border border-mist-200 rounded-xl shadow-panel p-5 space-y-4">
           {headerRow && (
             <div className="flex items-center gap-3 border-b border-dashed border-mist-200 pb-4">
-              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-signal-blue/10 text-signal-blue font-bold">
-                {String(headerName || "?")
-                  .trim()
-                  .charAt(0)
-                  .toUpperCase()}
-              </div>
+              <LookupAvatar
+                url={headerAvatar}
+                name={headerName}
+                code={headerCode}
+              />
               <div className="min-w-0">
                 <div className="font-semibold text-signal-blue truncate">
                   {headerCode && /^\d+$/.test(String(headerCode).trim()) ? (
@@ -62282,7 +62615,13 @@ function GlobalToastHost() {
       cbToastSeq += 1;
       const item = {
         id: cbToastSeq,
-        type: detail.type || "ok",
+        // Accept the common aliases so "error" is red and "success" is green.
+        type:
+          { error: "err", danger: "err", fail: "err", success: "ok" }[
+            detail.type
+          ] ||
+          detail.type ||
+          "ok",
         title: detail.title || "Action completed",
         text: detail.text || "",
         leaving: false,
@@ -85518,7 +85857,10 @@ function CustomerQuickView({ row, onClose }) {
               </span>
             </div>
             <p className="mt-0.5 text-xs text-slate-500">
-              {row.id} · Joined {cdDate(created)}
+              <HoverCopy value={row.id} label="Copy Customer ID">
+                <span>{row.id}</span>
+              </HoverCopy>{" "}
+              · Joined {cdDate(created)}
             </p>
           </div>
           <button
@@ -85573,12 +85915,20 @@ function CustomerQuickView({ row, onClose }) {
             <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white text-sm text-slate-800">
               <div className="flex items-center gap-3 px-4 py-3">
                 <Icons.Phone size={15} className="shrink-0 text-slate-400" />
-                <span>{cust?.phone || row.phone || "—"}</span>
+                <HoverCopy
+                  value={cust?.phone || row.phone || ""}
+                  label="Copy phone number"
+                >
+                  <span>{cust?.phone || row.phone || "—"}</span>
+                </HoverCopy>
               </div>
               <div className="flex items-center gap-3 px-4 py-3">
                 <Icons.User size={15} className="shrink-0 text-slate-400" />
                 <span>
-                  {row.id} · {isActive ? "Active" : "Inactive"} Customer
+                  <HoverCopy value={row.id} label="Copy Customer ID">
+                    <span>{row.id}</span>
+                  </HoverCopy>{" "}
+                  · {isActive ? "Active" : "Inactive"} Customer
                 </span>
               </div>
               <div className="flex items-start gap-3 px-4 py-3">
@@ -86936,11 +87286,15 @@ function CustomerDetailPage() {
               <div className="flex flex-col items-start gap-2">
                 <span className="inline-flex max-w-full items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm text-slate-700">
                   <Icons.Phone size={14} className="shrink-0 text-slate-400" />
-                  <span className="truncate">{cust.phone || "—"}</span>
+                  <HoverCopy value={cust.phone || ""} label="Copy phone number">
+                    <span className="truncate">{cust.phone || "—"}</span>
+                  </HoverCopy>
                 </span>
                 <span className="inline-flex max-w-full items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm text-slate-700">
                   <Icons.Mail size={14} className="shrink-0 text-slate-400" />
-                  <span className="truncate">{cust.email || "—"}</span>
+                  <HoverCopy value={cust.email || ""} label="Copy email">
+                    <span className="truncate">{cust.email || "—"}</span>
+                  </HoverCopy>
                 </span>
               </div>
             </CdCard>
@@ -97513,7 +97867,13 @@ function DeliveryDetailView({
   onCancel,
 }) {
   const { findPackage } = usePackageTracking();
+  const staffEmailOf = useStaffEmailOf();
   if (!row) return null;
+  const byWho = (n) => {
+    const nm = String(n || "").trim();
+    if (!nm) return "";
+    return staffEmailOf(nm) || nm;
+  };
 
   const items = row.items || [];
   const fee = Number(row.delivery_fee) || 0;
@@ -97542,7 +97902,7 @@ function DeliveryDetailView({
   const timeline = [
     row.requested_at && {
       t: "Requested",
-      sub: row.requested_by ? `by ${row.requested_by}` : "",
+      sub: row.requested_by ? `by ${byWho(row.requested_by)}` : "",
       at: row.requested_at,
     },
     row.dispatched_at && {
