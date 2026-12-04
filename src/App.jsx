@@ -72515,28 +72515,30 @@ function CnOrdersPage() {
         </p>
       )}
       <div
-        className="cb-surface p-1.5 flex gap-1 overflow-x-auto"
+        className="overflow-x-auto border-b border-slate-200"
         role="tablist"
         aria-label="CN purchase workspace"
       >
-        {tabs.map(({ id: tabId, label, icon: TabIcon }) => (
-          <button
-            key={tabId}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === tabId}
-            onClick={() => {
-              setActiveTab(tabId);
-              setStatus("");
-              setTkStatus("");
-              setQuick("");
-            }}
-            className={`shrink-0 h-10 px-4 rounded-lg inline-flex items-center gap-2 text-sm font-bold transition-colors ${activeTab === tabId ? "bg-signal-blue text-white shadow-sm" : "text-ink-700 hover:bg-mist-50"}`}
-          >
-            <TabIcon size={16} />
-            {label}
-          </button>
-        ))}
+        <div className="flex min-w-max gap-1">
+          {tabs.map(({ id: tabId, label, icon: TabIcon }) => (
+            <button
+              key={tabId}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tabId}
+              onClick={() => {
+                setActiveTab(tabId);
+                setStatus("");
+                setTkStatus("");
+                setQuick("");
+              }}
+              className={`-mb-px inline-flex items-center gap-2 whitespace-nowrap cbx-tabline border-b-2 px-4 py-3 text-sm font-semibold transition ${activeTab === tabId ? "border-blue-600 text-blue-700" : "border-transparent text-slate-500 hover:border-blue-600 hover:text-blue-700"}`}
+            >
+              <TabIcon size={16} />
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
       <div className="cb-surface">
         {activeTab === "orders" && (
