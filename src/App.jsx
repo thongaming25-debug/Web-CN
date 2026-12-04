@@ -55754,16 +55754,7 @@ const CustomerApp = (() => {
     typeof crypto !== "undefined" && crypto.randomUUID
       ? crypto.randomUUID()
       : String(Date.now()) + Math.random().toString(36).slice(2);
-  const shopCDate = (x) =>
-    x
-      ? new Date(x).toLocaleString(dateLoc(), {
-          day: "2-digit",
-          month: "short",
-          year: "numeric",
-          hour: "2-digit",
-          minute: "2-digit",
-        })
-      : "—";
+  const shopCDate = (x) => (x ? fmtStamp(x) : "—");
 
   // Motion + touch styles for the shop screens. Everything respects "reduce motion".
   const SHOP_C_CSS = `
@@ -58863,34 +58854,61 @@ const CustomerApp = (() => {
             )}
           </Card>
           <Card className="p-4">
-            <p className="font-bold text-[14px] mb-3">
+            <style>{`
+              @keyframes cbStepIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+              @keyframes cbLineGrow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+              @keyframes cbPop{0%{transform:scale(.4);opacity:0}65%{transform:scale(1.15);opacity:1}100%{transform:scale(1);opacity:1}}
+              @keyframes cbPulse{0%{box-shadow:0 0 0 0 rgba(37,99,235,.35)}70%{box-shadow:0 0 0 10px rgba(37,99,235,0)}100%{box-shadow:0 0 0 0 rgba(37,99,235,0)}}
+              @media (prefers-reduced-motion: reduce){.cb-anim{animation:none!important;opacity:1!important;transform:none!important}}
+            `}</style>
+            <h2 className="font-bold mb-4">
               {tr("Order status", "ស្ថានភាពការបញ្ជាទិញ")}
-            </p>
-            <ol className="space-y-3">
-              {o.timeline.map((t, k) => (
-                <li
+            </h2>
+            {o.timeline.map((t, k) => {
+              const last = k === o.timeline.length - 1;
+              const bad = ["Canceled", "Rejected & Refunded"].includes(
+                t.status,
+              );
+              const finished = o.status === "Complete Order";
+              const cur = last && !bad && !finished;
+              const done = !cur && !bad;
+              return (
+                <div
                   key={k}
-                  className="flex gap-3 cb-shop-up"
-                  style={{ "--d": `${Math.min(k, 8) * 50}ms` }}
+                  className="cb-anim flex gap-3.5"
+                  style={{
+                    animation: `cbStepIn .5s cubic-bezier(.22,1,.36,1) ${Math.min(k, 8) * 110}ms both`,
+                  }}
                 >
-                  <span className="relative mt-1.5 w-2.5 h-2.5 shrink-0">
-                    {k === o.timeline.length - 1 &&
-                      ![
-                        "Complete Order",
-                        "Canceled",
-                        "Rejected & Refunded",
-                      ].includes(o.status) && (
-                        <span
-                          className="absolute inset-0 rounded-full bg-blue-500 opacity-60 animate-ping motion-reduce:hidden"
-                          aria-hidden="true"
-                        />
-                      )}
+                  <div className="flex flex-col items-center">
                     <span
-                      className={`relative block w-2.5 h-2.5 rounded-full ${k === o.timeline.length - 1 ? "bg-blue-600" : "bg-slate-300"}`}
-                    />
-                  </span>
-                  <div>
-                    <p className="text-[13px] font-semibold">
+                      className={`cb-anim w-7 h-7 rounded-full grid place-items-center shrink-0 ${bad ? "bg-red-500 text-white" : done ? "bg-green-500 text-white" : "bg-white border-[6px] border-blue-600"}`}
+                      style={{
+                        animation: cur
+                          ? `cbPop .45s ease-out ${Math.min(k, 8) * 110 + 120}ms both, cbPulse 2.2s ease-out ${Math.min(k, 8) * 110 + 700}ms infinite`
+                          : `cbPop .45s ease-out ${Math.min(k, 8) * 110 + 120}ms both`,
+                      }}
+                    >
+                      {bad ? (
+                        <Icons.X size={16} strokeWidth={3} />
+                      ) : (
+                        done && <Check size={16} strokeWidth={3} />
+                      )}
+                    </span>
+                    {!last && (
+                      <span
+                        className="cb-anim w-0.5 flex-1 min-h-[28px] bg-green-400"
+                        style={{
+                          transformOrigin: "top",
+                          animation: `cbLineGrow .5s ease-out ${Math.min(k, 8) * 110 + 200}ms both`,
+                        }}
+                      />
+                    )}
+                  </div>
+                  <div className={last ? "" : "pb-5"}>
+                    <p
+                      className={`font-semibold text-[15px] ${cur ? "text-blue-700" : bad ? "text-red-600" : "text-slate-900"}`}
+                    >
                       {SHOP_C_STATUS[t.status]
                         ? tr(
                             SHOP_C_STATUS[t.status][0],
@@ -58899,15 +58917,13 @@ const CustomerApp = (() => {
                         : t.status}
                     </p>
                     {t.note && (
-                      <p className="text-[12px] text-slate-500">{t.note}</p>
+                      <p className="text-xs text-slate-500">{t.note}</p>
                     )}
-                    <p className="text-[11px] text-slate-400">
-                      {shopCDate(t.at)}
-                    </p>
+                    <p className="text-xs text-slate-500">{fmtStamp(t.at)}</p>
                   </div>
-                </li>
-              ))}
-            </ol>
+                </div>
+              );
+            })}
           </Card>
         </div>
         {need && (
