@@ -3527,6 +3527,7 @@ const PERMISSION_GROUPS = [
       ["shop.order.review", "View Shop Orders"],
       ["shop.order.accept", "Accept Shop Orders / Cancel Unpaid"],
       ["shop.order.refund", "Reject & Refund Shop Orders"],
+      ["shop.order.delete", "Delete Shop Orders"],
       ["shop.fulfill", "Prepare, Deliver & Complete Shop Orders"],
       ["shop.report", "View Shop Sales Reports"],
       ["shop.settings", "Edit Shop Settings"],
@@ -13510,6 +13511,7 @@ function WHArrivedListing({
   const whKey = isBranch ? "dest_branch_code" : "warehouse";
   const [field, setField] = useState("tk");
   const [query, setQuery] = useState("");
+  const [draft, setDraft] = useState("");
   const [range, setRange] = useState(EMPTY_DATE_RANGE);
   const [wh, setWh] = useState("");
   const [spin, setSpin] = useState(false);
@@ -13521,11 +13523,25 @@ function WHArrivedListing({
     () => [...new Set(rows.map((r) => r[whKey]).filter(Boolean))].sort(),
     [rows, whKey],
   );
-  const filtered = rows.filter((r) => {
+  const liveOn = !!supabase && !!query.trim();
+  const live = useLiveSearch(
+    liveOn,
+    `arr|${arrivedStatus}|${field}|${query.trim().toLowerCase()}`,
+    () =>
+      fetchPackagesSearch({
+        status: arrivedStatus,
+        field: field === "customer" ? "customer" : field,
+        term: query,
+      }),
+    rows,
+  );
+  const liveReady = liveOn && live.rows !== null;
+  const baseRows = liveReady ? live.rows : rows;
+  const filtered = baseRows.filter((r) => {
     if (wh && r[whKey] !== wh) return false;
     if (!dateInRange(atOf(r), range)) return false;
     const q = query.trim().toLowerCase();
-    if (!q) return true;
+    if (!q || liveReady) return true;
     const hay =
       field === "order"
         ? r.order_no
@@ -13645,7 +13661,11 @@ function WHArrivedListing({
           <div className="inline-flex items-stretch rounded-lg border border-mist-300 bg-white focus-within:border-signal-blue focus-within:ring-2 focus-within:ring-signal-blue/20">
             <select
               value={field}
-              onChange={(e) => setField(e.target.value)}
+              onChange={(e) => {
+                setField(e.target.value);
+                setQuery("");
+                setDraft("");
+              }}
               className="h-10 shrink-0 rounded-l-lg bg-transparent pl-3 pr-2 text-sm font-medium text-ink-800 outline-none border-r border-mist-200 cursor-pointer"
             >
               <option value="tk">Tracking Number</option>
@@ -13653,14 +13673,29 @@ function WHArrivedListing({
               <option value="customer">Customer</option>
             </select>
             <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              value={draft}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                if (!e.target.value.trim() && query) setQuery("");
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  setQuery(draft.trim());
+                }
+              }}
               placeholder={`Search ${field === "tk" ? "Tracking Number" : field === "order" ? "Order" : "Customer"}`}
               className="cb-lookup-input h-10 w-56 min-w-0 bg-transparent px-3 text-sm outline-none"
             />
-            <span className="flex shrink-0 items-center rounded-r-lg border-l border-mist-200 px-3 text-ink-600/60">
+            <button
+              type="button"
+              title="Search"
+              aria-label="Search"
+              onClick={() => setQuery(draft.trim())}
+              className="flex shrink-0 items-center rounded-r-lg border-l border-mist-200 px-3 text-ink-600/60 hover:text-signal-blue"
+            >
               <Search size={15} />
-            </span>
+            </button>
           </div>
           <DateRangeFilter
             label={isBranch ? "Shipped At" : "Arrived At"}
@@ -13707,7 +13742,7 @@ function WHArrivedListing({
         <DataTable
           columns={columns}
           rows={filtered}
-          loading={loading}
+          loading={loading || (liveOn && live.loading)}
           skeletonRows={6}
           onRowClick={onRowClick}
         />
@@ -16241,6 +16276,7 @@ function WHReceivedPage() {
   const [tab, setTab] = useState("scan");
   const [field, setField] = useState("uid");
   const [query, setQuery] = useState("");
+  const [draft, setDraft] = useState("");
   const [range, setRange] = useState(EMPTY_DATE_RANGE);
   const [wh, setWh] = useState("");
   const [spin, setSpin] = useState(false);
@@ -16288,11 +16324,20 @@ function WHReceivedPage() {
       [...new Set(rows.map((r) => r.dest_branch_code).filter(Boolean))].sort(),
     [rows],
   );
-  const filtered = rows.filter((r) => {
+  const liveOn = !!supabase && !!query.trim();
+  const live = useLiveSearch(
+    liveOn,
+    `whr|${field}|${query.trim().toLowerCase()}`,
+    () => fetchPackagesSearch({ status: WHR_STATUS, field, term: query }),
+    packages,
+  );
+  const liveReady = liveOn && live.rows !== null;
+  const baseRows = liveReady ? live.rows : rows;
+  const filtered = baseRows.filter((r) => {
     if (wh && r.dest_branch_code !== wh) return false;
     if (!dateInRange(r.updated_at || r.created_at, range)) return false;
     const q = query.trim().toLowerCase();
-    if (!q) return true;
+    if (!q || liveReady) return true;
     const c = tkCustomerParts(r);
     const hay =
       field === "uid"
@@ -16736,24 +16781,46 @@ function WHReceivedPage() {
                 compact
                 className="h-full w-[170px] shrink-0 border-r border-slate-200 [&_button]:!h-full [&_button]:!rounded-l-xl [&_button]:!rounded-r-none [&_button]:!border-0 [&_button]:font-medium"
                 value={field}
-                onChange={(v) => setField(v || "uid")}
+                onChange={(v) => {
+                  setField(v || "uid");
+                  setQuery("");
+                  setDraft("");
+                }}
                 options={fieldOptions}
               />
               <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                value={draft}
+                onChange={(e) => {
+                  setDraft(e.target.value);
+                  if (!e.target.value.trim() && query) setQuery("");
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    setQuery(draft.trim());
+                  }
+                }}
                 placeholder={`Search ${fieldOptions.find((o) => o.value === field)?.label}`}
                 style={{ outline: "none", boxShadow: "none", border: 0 }}
                 className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm placeholder:text-slate-400"
               />
-              <span className="flex h-full w-10 shrink-0 items-center justify-center border-l border-slate-200 text-slate-400">
-                <Search size={15} />
-              </span>
-            </div>
-            {query && (
               <button
                 type="button"
-                onClick={() => setQuery("")}
+                title="Search"
+                aria-label="Search"
+                onClick={() => setQuery(draft.trim())}
+                className="flex h-full w-10 shrink-0 items-center justify-center border-l border-slate-200 text-slate-400 hover:text-signal-blue"
+              >
+                <Search size={15} />
+              </button>
+            </div>
+            {(query || draft) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery("");
+                  setDraft("");
+                }}
                 className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-red-50 px-4 text-sm font-semibold text-red-600 hover:bg-red-100"
               >
                 <Icons.X size={14} /> Clear
@@ -16811,7 +16878,13 @@ function WHReceivedPage() {
           <DataTable
             columns={columns}
             rows={filtered}
-            loading={enter || !ready || spin || (loading && !rows.length)}
+            loading={
+              enter ||
+              !ready ||
+              spin ||
+              (loading && !rows.length) ||
+              (liveOn && live.loading)
+            }
             skeletonRows={6}
             onRowClick={(r) =>
               window.open(pkgRowHref(r), "_blank", "noopener,noreferrer")
@@ -24020,6 +24093,24 @@ function CreateCustomerAccountModal({ open, onClose, onCreated }) {
 // modal body. Click-outside / Esc / Arrow keys + Enter, optional search.
 // options: [{ value, label }]   value: string
 // ------------------------------------------------------------
+// Dropdown / menu click-away layers are full-screen `fixed` elements. The app
+// scrolls inside <main>, so the wheel over such a layer scrolled nothing and
+// the page felt frozen until the menu closed. Hand the wheel to <main>.
+if (typeof document !== "undefined" && !window.__cbWheelFwd) {
+  window.__cbWheelFwd = true;
+  document.addEventListener(
+    "wheel",
+    (e) => {
+      const t = e.target;
+      if (!(t instanceof Element)) return;
+      if (!t.matches(".fixed.inset-0.z-30, .fixed.inset-0.z-40")) return;
+      const main = document.querySelector("main.overflow-y-auto");
+      if (main) main.scrollBy({ top: e.deltaY, left: 0 });
+    },
+    { passive: true },
+  );
+}
+
 function CbSelect({
   id,
   value,
@@ -26439,6 +26530,116 @@ const CUST_SEARCH_FIELDS = [
   { value: "name", label: "Customer Name" },
   { value: "phone", label: "Phone Number" },
 ];
+
+// ── Generic live search (server → session cache) ─────────────────────────
+// `active` turns it on, `key` identifies the search, `fetcher()` returns rows.
+// A cached search still shows the skeleton briefly; `ver` (any value that
+// changes when the data changes) forces a quiet re-read.
+const LIVE_SEARCH_CACHE = new Map();
+function useLiveSearch(active, key, fetcher, ver) {
+  const [rows, setRows] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const fetchRef = useRef(fetcher);
+  fetchRef.current = fetcher;
+  const [tick, setTick] = useState(0);
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    setTick((n) => n + 1);
+  }, [ver]);
+  useEffect(() => {
+    if (!active) {
+      setRows(null);
+      setLoading(false);
+      return undefined;
+    }
+    let cancelled = false;
+    const hit = LIVE_SEARCH_CACHE.get(key);
+    setRows(null);
+    setLoading(true);
+    (async () => {
+      if (hit) {
+        await new Promise((r) => setTimeout(r, 380));
+        if (cancelled) return;
+        setRows(hit.rows);
+        setLoading(false);
+        if (hit.tick === tick) return;
+      }
+      try {
+        const out = await fetchRef.current();
+        if (cancelled) return;
+        LIVE_SEARCH_CACHE.set(key, { rows: out, tick });
+        setRows(out);
+      } catch (e) {
+        if (cancelled) return;
+        emitCBToast("err", "Search failed", e?.message || "");
+        setRows([]);
+      }
+      setLoading(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, key, tick]);
+  return { rows, loading };
+}
+
+// Packages matching a search, straight from the database. field: uid | order
+// | po | tk | shelf | customer (name / phone). `status` limits to one stage.
+async function fetchPackagesSearch({ status, field, term }) {
+  const t = String(term || "").trim();
+  const safe = t.replace(/[%,()"\\*]/g, "").trim();
+  const digits = t.replace(/\D/g, "");
+  let q = supabase.from("packages").select("*");
+  if (status) q = q.eq("status", status);
+  if (field === "uid") {
+    if (!digits) return [];
+    q = q.or(`customer.ilike."${digits} · %",customer.eq."${digits}"`);
+  } else if (field === "order" || field === "po") {
+    if (!safe) return [];
+    q = q.or(`order_no.ilike.%${safe}%,order_id.ilike.%${safe}%`);
+  } else if (field === "tk") {
+    if (!safe) return [];
+    q = q.ilike("tk", `%${safe}%`);
+  } else if (field === "shelf") {
+    if (!safe) return [];
+    q = q.ilike("shelf_number", `%${safe}%`);
+  } else {
+    if (!safe) return [];
+    const conds = [`name.ilike.%${safe}%`];
+    if (digits.length >= 3) conds.push(`phone.ilike.%${digits}%`);
+    const cu = await supabase
+      .from("customers")
+      .select("id")
+      .or(conds.join(","))
+      .limit(200);
+    const ids = (cu.data || []).map((c) => c.id).filter(Boolean);
+    const pc = [`customer.ilike.%${safe}%`];
+    if (ids.length) pc.push(`customer_id.in.(${ids.join(",")})`);
+    q = q.or(pc.join(","));
+  }
+  const res = await q.order("created_at", { ascending: false }).limit(500);
+  if (res.error) throw res.error;
+  const rows = res.data || [];
+  const need = [
+    ...new Set(rows.map((r) => r.cn_order_id).filter(Boolean)),
+  ].filter((cid) => !CN_ORDER_NO_BY_ID[cid]);
+  if (need.length) {
+    const { data: cns } = await supabase
+      .from("cn_orders")
+      .select("id,order_id,shipping_method")
+      .in("id", need);
+    (cns || []).forEach((c) => {
+      CN_ORDER_NO_BY_ID[c.id] = c.order_id;
+      CN_SHIP_METHOD_BY_ID[c.id] = c.shipping_method || "";
+    });
+  }
+  return rows.map(decoratePackageRow);
+}
 
 const TK_SEARCH_FIELDS = [
   { value: "uid", label: "Customer ID" },
@@ -69229,6 +69430,7 @@ function ModalSelect({
                   btnRef.current?.focus();
                 }
               }}
+              style={{ outline: "none", boxShadow: "none", border: 0 }}
               className="mb-1 h-11 w-full rounded-md bg-slate-100 px-3 text-sm text-slate-900 outline-none"
               aria-label={searchLabel}
             />
@@ -70659,6 +70861,7 @@ function FilterDropdown({ value, onChange, options, allLabel, icon: Ico }) {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search"
+              style={{ outline: "none", boxShadow: "none", border: 0 }}
               className="mb-1 h-9 w-full rounded-lg bg-slate-100 px-3 text-sm text-slate-700 outline-none placeholder:text-slate-400"
             />
             <div className="max-h-72 overflow-y-auto">
@@ -84445,9 +84648,19 @@ function CdTable({
   statusGroups,
   getStatus,
   getRowPath,
+  searchFields,
+  onServerSearch,
+  cacheKey = "cd",
+  filterLabel = "All Status",
+  filterIcon: FilterIcon = Icons.CircleDot,
 }) {
   const navigateRow = useNavigate();
   const [q, setQ] = useState("");
+  const [qDraft, setQDraft] = useState("");
+  const [pageSize, setPageSize] = useState(15);
+  const [skel, setSkel] = useState(false);
+  const [sfield, setSfield] = useState(searchFields?.[0]?.value || "");
+  const skelFirst = useRef(true);
   const [stage, setStage] = useState("");
   const [statusOpen, setStatusOpen] = useState(false);
   const [statusQuery, setStatusQuery] = useState("");
@@ -84468,10 +84681,19 @@ function CdTable({
         : []),
     ];
   }, [rows, statusGroups, getStatus]);
+  const serverOn = !!onServerSearch && !!q.trim();
+  const live = useLiveSearch(
+    serverOn,
+    `${cacheKey}|${sfield}|${q.trim().toLowerCase()}`,
+    () => onServerSearch(sfield, q.trim()),
+    rows,
+  );
+  const serverReady = serverOn && live.rows !== null;
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
-    const base = stage ? rows.filter((r) => rowStatus(r) === stage) : rows;
-    if (!s) return base;
+    const src = serverReady ? live.rows : rows;
+    const base = stage ? src.filter((r) => rowStatus(r) === stage) : src;
+    if (!s || serverReady) return base;
     return base.filter((r) =>
       cols.some((c) =>
         String(c.search ? c.search(r) : (r[c.key] ?? ""))
@@ -84479,29 +84701,96 @@ function CdTable({
           .includes(s),
       ),
     );
-  }, [rows, q, cols, stage, getStatus]);
-  useEffect(() => setPage(1), [q, rows, stage]);
-  const pages = Math.max(1, Math.ceil(filtered.length / CD_PAGE));
+  }, [rows, q, cols, stage, getStatus, serverReady, live.rows]);
+  useEffect(() => setPage(1), [q, rows, stage, pageSize]);
+  // A new search / filter / page shows the skeleton briefly (like the other
+  // pages) before the rows appear.
+  useEffect(() => {
+    if (skelFirst.current) {
+      skelFirst.current = false;
+      return undefined;
+    }
+    setSkel(true);
+    const t = setTimeout(() => setSkel(false), 320);
+    return () => clearTimeout(t);
+  }, [q, stage, page, pageSize]);
+  const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const cur = Math.min(page, pages);
-  const slice = filtered.slice((cur - 1) * CD_PAGE, cur * CD_PAGE);
+  const slice = filtered.slice((cur - 1) * pageSize, cur * pageSize);
   const btn =
     "inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-40";
   return (
     <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
       <div className="border-b border-slate-100 p-3">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative max-w-xs flex-1">
-            <Icons.Search
-              size={14}
-              className="absolute left-3 top-2.5 text-slate-400"
-            />
-            <input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Search…"
-              className="h-9 w-full rounded-xl border border-slate-200 pl-8 pr-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
-            />
-          </div>
+          {searchFields ? (
+            <div className="flex h-9 min-w-[280px] max-w-md flex-1 items-center rounded-xl border border-slate-200 bg-white transition-colors hover:border-slate-300 focus-within:border-blue-500 focus-within:hover:border-blue-500">
+              <CbSelect
+                compact
+                className="h-full w-[150px] shrink-0 border-r border-slate-200 [&_button]:!h-full [&_button]:!rounded-l-xl [&_button]:!rounded-r-none [&_button]:!border-0 [&_button]:font-medium"
+                value={sfield}
+                onChange={(v) => {
+                  setSfield(v || searchFields[0].value);
+                  setQ("");
+                  setQDraft("");
+                }}
+                options={searchFields}
+              />
+              <input
+                value={qDraft}
+                onChange={(e) => {
+                  setQDraft(e.target.value);
+                  if (!e.target.value.trim() && q) setQ("");
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    setQ(qDraft.trim());
+                  }
+                }}
+                placeholder={`Search ${searchFields.find((o) => o.value === sfield)?.label || ""}`}
+                aria-label="Search"
+                style={{ outline: "none", boxShadow: "none", border: 0 }}
+                className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm placeholder:text-slate-400"
+              />
+              <button
+                type="button"
+                aria-label="Search"
+                title="Search"
+                onClick={() => setQ(qDraft.trim())}
+                className="flex h-full w-9 shrink-0 items-center justify-center border-l border-slate-200 text-slate-400 hover:text-blue-600"
+              >
+                <Icons.Search size={14} />
+              </button>
+            </div>
+          ) : (
+            <div className="relative max-w-xs flex-1">
+              <button
+                type="button"
+                aria-label="Search"
+                title="Search"
+                onClick={() => setQ(qDraft.trim())}
+                className="absolute left-3 top-2.5 text-slate-400 hover:text-blue-600"
+              >
+                <Icons.Search size={14} />
+              </button>
+              <input
+                value={qDraft}
+                onChange={(e) => {
+                  setQDraft(e.target.value);
+                  if (!e.target.value.trim() && q) setQ("");
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    setQ(qDraft.trim());
+                  }
+                }}
+                placeholder="Search…"
+                className="h-9 w-full rounded-xl border border-slate-200 pl-8 pr-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+              />
+            </div>
+          )}
           {statusGroups && (
             <div className="relative">
               <button
@@ -84512,8 +84801,8 @@ function CdTable({
                 className={`inline-flex h-9 min-w-[142px] items-center justify-between gap-2 rounded-xl border px-3 text-sm font-semibold transition ${stage ? "border-blue-300 bg-blue-50 text-blue-700" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}`}
               >
                 <span className="flex min-w-0 items-center gap-2">
-                  <Icons.CircleDot size={15} />
-                  <span className="truncate">{stage || "All Status"}</span>
+                  <FilterIcon size={15} />
+                  <span className="truncate">{stage || filterLabel}</span>
                 </span>
                 <Icons.ChevronDown size={14} />
               </button>
@@ -84532,7 +84821,8 @@ function CdTable({
                       value={statusQuery}
                       onChange={(e) => setStatusQuery(e.target.value)}
                       placeholder="Search"
-                      className="mb-1 h-9 w-full rounded-lg bg-slate-100 px-3 text-sm text-slate-700 outline-none placeholder:text-slate-400"
+                      style={{ outline: "none", boxShadow: "none", border: 0 }}
+                      className="mb-1 h-9 w-full rounded-lg bg-slate-100 px-3 text-sm text-slate-700 placeholder:text-slate-400"
                     />
                     <div className="max-h-72 overflow-y-auto">
                       {(() => {
@@ -84542,7 +84832,7 @@ function CdTable({
                           s.toLowerCase().includes(needle),
                         );
                         const showAll =
-                          !needle || "all status".includes(needle);
+                          !needle || filterLabel.toLowerCase().includes(needle);
                         const row = (label, value) => (
                           <button
                             key={label}
@@ -84568,7 +84858,7 @@ function CdTable({
                           );
                         return (
                           <>
-                            {showAll && row("All Status", "")}
+                            {showAll && row(filterLabel, "")}
                             {items.map((s) => row(s, s))}
                           </>
                         );
@@ -84617,15 +84907,20 @@ function CdTable({
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {loading ? (
-              <tr>
-                <td
-                  colSpan={cols.length}
-                  className="px-4 py-10 text-center text-slate-400"
-                >
-                  Loading…
-                </td>
-              </tr>
+            {loading || skel || (serverOn && live.loading) ? (
+              Array.from({ length: 5 }).map((_, i) => (
+                <tr key={`sk-${i}`}>
+                  {cols.map((c, k) => (
+                    <td key={c.key} className="px-4 py-4">
+                      <Skeleton
+                        className="h-4"
+                        style={{ width: `${55 + ((i * 7 + k * 13) % 35)}%` }}
+                        delay={i * 60}
+                      />
+                    </td>
+                  ))}
+                </tr>
+              ))
             ) : !slice.length ? (
               <tr>
                 <td
@@ -84665,32 +84960,13 @@ function CdTable({
           </tbody>
         </table>
       </div>
-      <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3 text-xs text-slate-500">
-        <span>
-          {filtered.length} record{filtered.length === 1 ? "" : "s"}
-        </span>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            className={btn}
-            disabled={cur <= 1}
-            onClick={() => setPage(cur - 1)}
-          >
-            <Icons.ChevronLeft size={13} /> Prev
-          </button>
-          <span className="font-semibold">
-            {cur} / {pages}
-          </span>
-          <button
-            type="button"
-            className={btn}
-            disabled={cur >= pages}
-            onClick={() => setPage(cur + 1)}
-          >
-            Next <Icons.ChevronRight size={13} />
-          </button>
-        </div>
-      </div>
+      <ShopPager
+        page={cur - 1}
+        pageSize={pageSize}
+        total={filtered.length}
+        onPage={(p) => setPage(p + 1)}
+        onPageSize={setPageSize}
+      />
     </div>
   );
 }
@@ -86024,6 +86300,65 @@ function CustomerQuickView({ row, onClose }) {
   );
 }
 
+// Customer detail pages already opened (instant re-open, refreshed quietly).
+const CUST_DETAIL_CACHE = new Map();
+function CustomerDetailSkeleton() {
+  return (
+    <SkeletonRegion
+      className="w-full min-w-0 space-y-5 p-1"
+      label="Loading customer…"
+    >
+      <Skeleton className="h-4 w-24" />
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-center gap-6">
+          <Skeleton className="h-14 w-14 rounded-full" />
+          <div className="space-y-2">
+            <Skeleton className="h-3 w-12" />
+            <Skeleton className="h-5 w-40" />
+          </div>
+          <Skeleton className="h-16 w-40 rounded-xl" />
+          <Skeleton className="h-10 w-72" />
+          <Skeleton className="ml-auto h-10 w-28 rounded-xl" />
+        </div>
+      </div>
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="space-y-3">
+          <div className="flex gap-6 border-b border-slate-200 pb-3">
+            {[0, 1, 2, 3].map((i) => (
+              <Skeleton key={i} className="h-5 w-24" delay={i * 60} />
+            ))}
+          </div>
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <Skeleton className="mb-4 h-9 w-64 rounded-xl" />
+            {[0, 1, 2, 3, 4].map((i) => (
+              <div
+                key={i}
+                className="flex items-center gap-6 border-t border-slate-100 py-4"
+              >
+                <Skeleton className="h-4 w-28" delay={i * 70} />
+                <Skeleton className="h-4 w-32" delay={i * 70} />
+                <Skeleton className="h-6 w-20 rounded-full" delay={i * 70} />
+                <Skeleton className="ml-auto h-4 w-16" delay={i * 70} />
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="space-y-4">
+          {[0, 1, 2].map((i) => (
+            <div
+              key={i}
+              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+            >
+              <Skeleton className="mb-4 h-4 w-36" />
+              <SkeletonLines lines={4} />
+            </div>
+          ))}
+        </div>
+      </div>
+    </SkeletonRegion>
+  );
+}
+
 function CustomerDetailPage() {
   const { code } = useParams();
   const navigate = useNavigate();
@@ -86067,11 +86402,31 @@ function CustomerDetailPage() {
 
   useEffect(() => {
     let alive = true;
+    const hit = CUST_DETAIL_CACHE.get(code);
+    const had = !!(state.cust && state.cust.customer_code === code);
+    let fetched = false;
     setState((s) =>
       s.cust && s.cust.customer_code === code
         ? s
         : { ...s, loading: true, error: "" },
     );
+    if (hit && !had) {
+      // Seen before: short skeleton, then the cached page; refreshed below.
+      setTimeout(() => {
+        if (!alive || fetched) return;
+        setShopRows(hit.shopList);
+        setAirRows(hit.ar);
+        setCnOrderRows(hit.cn);
+        setState({
+          loading: false,
+          cust: hit.cust,
+          packages: hit.packages,
+          addrs: hit.addrs,
+          tx: hit.tx,
+          error: "",
+        });
+      }, 380);
+    }
     if (!supabase) {
       setState({
         loading: false,
@@ -86195,6 +86550,16 @@ function CustomerDetailPage() {
         shopList = [...cartRows, ...orderRowsShop];
       }
       if (!alive) return;
+      fetched = true;
+      CUST_DETAIL_CACHE.set(code, {
+        cust,
+        packages: p.data || [],
+        addrs: a.data || [],
+        tx: t.data || [],
+        ar: ar?.data || [],
+        cn: cn?.data || [],
+        shopList,
+      });
       setShopRows(shopList);
       setAirRows(ar?.data || []);
       setCnOrderRows(cn?.data || []);
@@ -86230,9 +86595,7 @@ function CustomerDetailPage() {
       </div>
     );
   }
-  if (loading) {
-    return <div className="p-7 text-sm text-slate-400">Loading customer…</div>;
-  }
+  if (loading) return <CustomerDetailSkeleton />;
 
   const done = packages.filter((p) => p.status === "Completed").length;
   const active = packages.length - done;
@@ -86515,6 +86878,29 @@ function CustomerDetailPage() {
             r.type === "withdraw"
           ? `/withdrawals/tx/${encodeURIComponent(r.id)}`
           : null;
+  const TX_OP_GROUPS = [
+    {
+      name: "Operation Type",
+      items: [
+        "Deposit",
+        "Withdraw",
+        "Refund",
+        "Service Charge",
+        "Shipping Payment",
+        "Order payment",
+      ],
+    },
+  ];
+  const txOpOf = (r) => {
+    const ty = String(r.type || "");
+    if (ty === "top_up") return "Deposit";
+    if (ty === "withdraw") return "Withdraw";
+    if (ty === "service_charge") return "Service Charge";
+    if (/refund/.test(ty) || ty === "top_up_reversal") return "Refund";
+    if (/^shipping_payment/.test(ty)) return "Shipping Payment";
+    if (/^(cn_order|shop_order)_payment/.test(ty)) return "Order payment";
+    return ty ? ty.replace(/_/g, " ") : "Other";
+  };
   const txCols = [
     {
       key: "created_at",
@@ -86554,15 +86940,30 @@ function CustomerDetailPage() {
             cn_order_refund_reversal: "CN order refund reversed",
           }[r.type] || r.type;
         const path = txDetailPath(r);
-        return path ? (
-          <Link
-            to={path}
-            className="font-semibold text-blue-700 hover:underline"
-          >
-            {label}
-          </Link>
-        ) : (
-          label
+        const amt = Number(r.amount) || 0;
+        const cash = /_cash$/.test(r.type || "")
+          ? Number(r.cash_amount) || 0
+          : 0;
+        const inflow = cash > 0 ? true : amt > 0;
+        const Arrow = inflow ? Icons.ArrowDown : Icons.ArrowUp;
+        return (
+          <span className="inline-flex items-center gap-2.5">
+            <span
+              className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg border ${inflow ? "border-emerald-200 bg-emerald-50 text-emerald-600" : "border-red-200 bg-red-50 text-red-500"}`}
+            >
+              <Arrow size={14} />
+            </span>
+            {path ? (
+              <Link
+                to={path}
+                className="font-semibold text-blue-700 hover:underline"
+              >
+                {label}
+              </Link>
+            ) : (
+              label
+            )}
+          </span>
         );
       },
     },
@@ -86887,6 +87288,147 @@ function CustomerDetailPage() {
     ["addresses", "Addresses", addrs.length],
   ];
 
+  // Shop Order tab search (database, cached per search by CdTable).
+  async function searchCustomerShopOrders(field, term) {
+    const safe = String(term || "")
+      .replace(/[%,()"\\*]/g, "")
+      .trim();
+    if (!safe) return [];
+    let q = supabase
+      .from("shop_orders")
+      .select(
+        "id,order_no,status,payment_status,total_amount,created_at,updated_at,shop_order_items(product_name_snapshot,quantity)",
+      )
+      .eq("customer_id", cust.id)
+      .order("created_at", { ascending: false })
+      .limit(200);
+    if (field === "sku") {
+      const it = await supabase
+        .from("shop_order_items")
+        .select("order_id")
+        .ilike("sku_snapshot", `%${safe}%`)
+        .limit(500);
+      if (it.error) throw it.error;
+      const ids = [...new Set((it.data || []).map((r) => r.order_id))];
+      if (!ids.length) return [];
+      q = q.in("id", ids);
+    } else q = q.ilike("order_no", `%${safe}%`);
+    const r = await q;
+    if (r.error) throw r.error;
+    return (r.data || []).map((o) => ({
+      kind: "order",
+      key: `order-${o.id}`,
+      id: o.id,
+      order_no: o.order_no,
+      items:
+        (o.shop_order_items || [])
+          .map((i) => `${i.product_name_snapshot} × ${i.quantity}`)
+          .join(", ") || "—",
+      total: Number(o.total_amount) || 0,
+      status: o.status,
+      payment_status: o.payment_status,
+      created_at: o.created_at,
+      updated_at: o.updated_at || o.created_at,
+    }));
+  }
+
+  // Transactions tab search: Order ID (CN / shop order payments & refunds)
+  // or Tracking Number (shipping payments), straight from the database.
+  async function searchCustomerTx(field, term) {
+    const safe = String(term || "")
+      .replace(/[%,()"\\*]/g, "")
+      .trim();
+    if (!safe) return [];
+    const r = await supabase
+      .from("wallet_transactions")
+      .select("*")
+      .eq("customer_id", String(cust.id))
+      .or(`reference.ilike.%${safe}%,ref_no.ilike.%${safe}%`)
+      .order("created_at", { ascending: false })
+      .limit(500);
+    if (r.error) throw r.error;
+    const isTk = (x) => /^shipping_payment/.test(x.type || "");
+    return (r.data || []).filter((x) => (field === "tk" ? isTk(x) : !isTk(x)));
+  }
+
+  // Order tab search: reads this customer's CN orders / packages straight
+  // from the database (cached per search by CdTable).
+  async function searchCustomerOrders(field, term) {
+    const safe = String(term || "")
+      .replace(/[%,()"\\*]/g, "")
+      .trim();
+    if (!safe) return [];
+    const CN_SEL =
+      "id,order_id,customer_id,order_type,product_name,shop_name,platform,quantity,total_due_usd,amount_paid_usd,payment_status,status,created_at,updated_at";
+    const pk = [];
+    let cnIds = [];
+    let cnRows = [];
+    if (field === "order") {
+      if (canViewCnOrders) {
+        const r = await supabase
+          .from("cn_orders")
+          .select(CN_SEL)
+          .eq("customer_id", cust.id)
+          .ilike("order_id", `%${safe}%`)
+          .order("created_at", { ascending: false })
+          .limit(200);
+        if (r.error) throw r.error;
+        cnRows = r.data || [];
+      }
+      const r2 = await supabase
+        .from("packages")
+        .select("*")
+        .eq("customer_id", cust.id)
+        .is("cn_order_id", null)
+        .or(`order_no.ilike.%${safe}%,order_id.ilike.%${safe}%`)
+        .order("created_at", { ascending: false })
+        .limit(200);
+      if (r2.error) throw r2.error;
+      pk.push(...(r2.data || []));
+    } else {
+      const r = await supabase
+        .from("packages")
+        .select("*")
+        .eq("customer_id", cust.id)
+        .ilike("tk", `%${safe}%`)
+        .order("created_at", { ascending: false })
+        .limit(300);
+      if (r.error) throw r.error;
+      cnIds = [
+        ...new Set((r.data || []).map((p) => p.cn_order_id).filter(Boolean)),
+      ];
+      pk.push(...(r.data || []).filter((p) => !p.cn_order_id));
+      if (cnIds.length && canViewCnOrders) {
+        const c = await supabase
+          .from("cn_orders")
+          .select(CN_SEL)
+          .eq("customer_id", cust.id)
+          .in("id", cnIds);
+        if (c.error) throw c.error;
+        cnRows = c.data || [];
+      }
+    }
+    const tksOf = {};
+    const out = [
+      ...pk.map((r) => ({
+        ...r,
+        _orderKind: "package",
+        _rowKey: `pkg-${r.id || r.tk}`,
+      })),
+      ...cnRows.map((r) => ({
+        ...r,
+        _orderKind: "cn",
+        _rowKey: `cn-${r.id || r.order_id}`,
+        _tks: tksOf[String(r.id)] || "",
+      })),
+    ];
+    return out.sort(
+      (a, b) =>
+        new Date(b.updated_at || b.created_at || 0) -
+        new Date(a.updated_at || a.created_at || 0),
+    );
+  }
+
   async function deleteAddress(address) {
     if (!address?.id || !canDeleteAddresses) return;
     const label = address.label || "this location";
@@ -87206,6 +87748,12 @@ function CustomerDetailPage() {
               <CdTable
                 cols={orderCols}
                 rows={orderRows}
+                cacheKey={`cdo|${cust.id}`}
+                searchFields={[
+                  { value: "order", label: "Order ID" },
+                  { value: "tk", label: "Tracking Number" },
+                ]}
+                onServerSearch={searchCustomerOrders}
                 statusGroups={orderStatusGroups}
                 getStatus={orderStatusForFilter}
                 getRowPath={orderPathOf}
@@ -87216,6 +87764,12 @@ function CustomerDetailPage() {
               <CdTable
                 cols={shopCols}
                 rows={shopRows}
+                cacheKey={`cds|${cust.id}`}
+                searchFields={[
+                  { value: "order", label: "Order ID" },
+                  { value: "sku", label: "SKU" },
+                ]}
+                onServerSearch={searchCustomerShopOrders}
                 getRowPath={(r) =>
                   r.kind === "order" ? `/shop/orders/${r.id}` : null
                 }
@@ -87234,6 +87788,16 @@ function CustomerDetailPage() {
               <CdTable
                 cols={txCols}
                 rows={tx}
+                cacheKey={`cdt|${cust.id}`}
+                statusGroups={TX_OP_GROUPS}
+                getStatus={txOpOf}
+                filterLabel="Operation Type"
+                filterIcon={Icons.ArrowLeftRight}
+                searchFields={[
+                  { value: "order", label: "Order ID" },
+                  { value: "tk", label: "Tracking Number" },
+                ]}
+                onServerSearch={searchCustomerTx}
                 getRowPath={txDetailPath}
                 empty="No wallet transactions yet."
               />
@@ -89296,7 +89860,7 @@ function payTypesFor(f, withTab = true) {
 }
 
 // Search text -> one PostgREST "or" clause (customer, order, tracking, admin).
-async function payResolveSearch(raw) {
+async function payResolveSearch(raw, field = "all") {
   const s = String(raw || "")
     .replace(/[,()"'\\%*]/g, " ")
     .trim();
@@ -89310,31 +89874,50 @@ async function payResolveSearch(raw) {
       return [];
     }
   };
+  const NONE = "id.is.null";
+  const wantC = field === "all" || field === "id";
+  const wantO = field === "all" || field === "order";
+  const wantT = field === "all" || field === "tk";
+  const digitsOnly = s.replace(/\D/g, "");
+  if (field === "id" && !digitsOnly) return NONE;
+  const none = Promise.resolve({ data: [] });
   const [custs, cns, shops, pkgs] = await Promise.all([
-    safe(
-      supabase
-        .from("customers")
-        .select("id")
-        .or(
-          `customer_code.ilike.${like},name.ilike.${like},phone.ilike.${like}`,
+    wantC
+      ? safe(
+          supabase
+            .from("customers")
+            .select("id")
+            .or(
+              field === "id"
+                ? `customer_code.eq.${digitsOnly},customer_code.eq.KH-${digitsOnly.padStart(6, "0")}`
+                : `customer_code.ilike.${like},name.ilike.${like},phone.ilike.${like}`,
+            )
+            .limit(200),
         )
-        .limit(200),
-    ),
-    safe(
-      supabase
-        .from("cn_orders")
-        .select("id,order_id")
-        .ilike("order_id", like)
-        .limit(200),
-    ),
-    safe(
-      supabase
-        .from("shop_orders")
-        .select("id,order_no")
-        .ilike("order_no", like)
-        .limit(200),
-    ),
-    safe(supabase.from("packages").select("tk").ilike("tk", like).limit(200)),
+      : safe(none),
+    wantO
+      ? safe(
+          supabase
+            .from("cn_orders")
+            .select("id,order_id")
+            .ilike("order_id", like)
+            .limit(200),
+        )
+      : safe(none),
+    wantO
+      ? safe(
+          supabase
+            .from("shop_orders")
+            .select("id,order_no")
+            .ilike("order_no", like)
+            .limit(200),
+        )
+      : safe(none),
+    wantT
+      ? safe(
+          supabase.from("packages").select("tk").ilike("tk", like).limit(200),
+        )
+      : safe(none),
   ]);
   const cnIds = cns.map((c) => c.id).filter(Boolean);
   const cnPk = cnIds.length
@@ -89357,17 +89940,22 @@ async function payResolveSearch(raw) {
       .filter((v) => v != null && okVal(v))
       .map(String),
   );
-  const parts = [
-    `reference.ilike.${like}`,
-    `ref_no.ilike.${like}`,
-    `created_by.ilike.${like}`,
-    `note.ilike.${like}`,
-  ];
+  const parts =
+    field === "all"
+      ? [
+          `reference.ilike.${like}`,
+          `ref_no.ilike.${like}`,
+          `created_by.ilike.${like}`,
+          `note.ilike.${like}`,
+        ]
+      : field === "id"
+        ? []
+        : [`reference.ilike.${like}`, `ref_no.ilike.${like}`];
   const custIds = custs.map((c) => c.id).filter((v) => v != null && okVal(v));
   if (custIds.length) parts.push(`customer_id.in.(${custIds.join(",")})`);
   if (refs.size)
     parts.push(`reference.in.(${[...refs].slice(0, 400).join(",")})`);
-  return parts.join(",");
+  return parts.length ? parts.join(",") : NONE;
 }
 
 // Payments are kept in the wallet ledger even after their order was deleted.
@@ -92665,7 +93253,9 @@ function PaymentsPage() {
   const [rSpin, rClick] = useSoftReload(setReload, "payments", 0);
   const [tab, setTab] = useState("All");
   const [search, setSearch] = useState("");
-  const [dq, setDq] = useState(""); // debounced search text
+  const [payDraft, setPayDraft] = useState("");
+  const [payField, setPayField] = useState("id");
+  const [dq, setDq] = useState(""); // committed search text (Enter / icon)
   const [dateRange, setDateRange] = useState(EMPTY_DATE_RANGE);
   const [fType, setFType] = useState("");
   const [fMethod, setFMethod] = useState("");
@@ -92675,8 +93265,7 @@ function PaymentsPage() {
   const [stats, setStats] = useState(null);
 
   useEffect(() => {
-    const t = setTimeout(() => setDq(search.trim()), 350);
-    return () => clearTimeout(t);
+    setDq(search.trim());
   }, [search]);
 
   // Filters changed (or Refresh): resolve the search text once, go back to
@@ -92691,7 +93280,7 @@ function PaymentsPage() {
     (async () => {
       let or = "";
       try {
-        or = await payResolveSearch(dq);
+        or = await payResolveSearch(dq, payField);
       } catch {
         or = "";
       }
@@ -92722,7 +93311,7 @@ function PaymentsPage() {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dq, JSON.stringify(dateRange), fType, fMethod, fBy, reload]);
+  }, [dq, payField, JSON.stringify(dateRange), fType, fMethod, fBy, reload]);
 
   // ONE page from the server (15 rows by default); next page = next request.
   useEffect(() => {
@@ -93016,17 +93605,53 @@ function PaymentsPage() {
 
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="mb-4 flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
-            <Icons.Search
-              size={15}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+          <div className="flex h-10 min-w-[300px] items-center rounded-xl border border-slate-200 bg-white transition-colors hover:border-slate-300 focus-within:border-blue-500 focus-within:hover:border-blue-500 sm:w-[430px]">
+            <CbSelect
+              compact
+              className="h-full w-[170px] shrink-0 border-r border-slate-200 [&_button]:!h-full [&_button]:!rounded-l-xl [&_button]:!rounded-r-none [&_button]:!border-0 [&_button]:font-medium"
+              value={payField}
+              onChange={(v) => {
+                setPayField(v || "id");
+                setSearch("");
+                setPayDraft("");
+              }}
+              options={[
+                { value: "id", label: "Customer ID" },
+                { value: "order", label: "Order ID" },
+                { value: "tk", label: "Tracking Number" },
+              ]}
             />
             <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search customer, order, tracking…"
-              className="h-10 w-full rounded-xl border border-slate-200 pl-9 pr-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+              value={payDraft}
+              inputMode={payField === "id" ? "numeric" : "text"}
+              onChange={(e) => {
+                const v =
+                  payField === "id"
+                    ? e.target.value.replace(/\D/g, "")
+                    : e.target.value;
+                setPayDraft(v);
+                if (!v.trim() && search) setSearch("");
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  setSearch(payDraft.trim());
+                }
+              }}
+              placeholder={`Search ${payField === "id" ? "Customer ID" : payField === "order" ? "Order ID" : "Tracking Number"}`}
+              aria-label="Search"
+              style={{ outline: "none", boxShadow: "none", border: 0 }}
+              className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm placeholder:text-slate-400"
             />
+            <button
+              type="button"
+              title="Search"
+              aria-label="Search"
+              onClick={() => setSearch(payDraft.trim())}
+              className="flex h-full w-10 shrink-0 items-center justify-center border-l border-slate-200 text-slate-400 hover:text-blue-600"
+            >
+              <Icons.Search size={15} />
+            </button>
           </div>
           <DateRangeFilter
             label="Paid Between"
@@ -93079,6 +93704,7 @@ function PaymentsPage() {
               type="button"
               onClick={() => {
                 setSearch("");
+                setPayDraft("");
                 setFType("");
                 setFMethod("");
                 setFBy("");
@@ -95510,6 +96136,8 @@ function WalletTopUpPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+  const [searchDraft, setSearchDraft] = useState("");
+  const [wtuField, setWtuField] = useState("id");
   // Date range (same picker as the other admin pages): presets + custom from/to.
   const [dateRange, setDateRange] = useState({
     preset: "today",
@@ -95574,16 +96202,87 @@ function WalletTopUpPage() {
     };
   }, [reload]);
 
+  // Search reads the database (Customer ID / name / phone / note), so older
+  // top-ups beyond the first 1000 loaded rows are found too.
+  const liveOn = !!supabase && !!search.trim();
+  const live = useLiveSearch(
+    liveOn,
+    `wtu|${wtuField}|${search.trim().toLowerCase()}`,
+    async () => {
+      const t = search.trim();
+      const safe = t.replace(/[%,()"\\*]/g, "").trim();
+      const digits = t.replace(/\D/g, "");
+      if (!safe) return [];
+      const cc = [];
+      if (wtuField === "id") {
+        if (!digits) return [];
+        cc.push(`customer_code.eq.${digits}`);
+        cc.push(`customer_code.eq.KH-${digits.padStart(6, "0")}`);
+      } else if (wtuField === "name") {
+        cc.push(`name.ilike.%${safe}%`);
+      } else {
+        if (!digits) return [];
+        cc.push(`phone.ilike.%${digits}%`);
+        const nz = digits.replace(/^0+/, "");
+        if (nz && nz !== digits) cc.push(`phone.ilike.%${nz}%`);
+      }
+      const cu = await supabase
+        .from("customers")
+        .select("id, customer_code, name, phone")
+        .or(cc.join(","))
+        .limit(300);
+      if (cu.error) throw cu.error;
+      const byId = {};
+      (cu.data || []).forEach((c) => (byId[String(c.id)] = c));
+      const ids = Object.keys(byId);
+      if (!ids.length) return [];
+      const conds = [`customer_id.in.(${ids.join(",")})`];
+      const tx = await supabase
+        .from("wallet_transactions")
+        .select("*")
+        .in("type", ["top_up", "top_up_reversal"])
+        .or(conds.join(","))
+        .order("created_at", { ascending: false })
+        .limit(1000);
+      if (tx.error) throw tx.error;
+      const rest = [
+        ...new Set(
+          (tx.data || [])
+            .map((r) => r.customer_id)
+            .filter((id) => id && !byId[String(id)]),
+        ),
+      ];
+      for (let i = 0; i < rest.length; i += 100) {
+        const { data } = await supabase
+          .from("customers")
+          .select("id, customer_code, name, phone")
+          .in("id", rest.slice(i, i + 100));
+        (data || []).forEach((c) => (byId[String(c.id)] = c));
+      }
+      return (tx.data || []).map((r) => ({
+        ...r,
+        _c: byId[String(r.customer_id)],
+      }));
+    },
+    reload,
+  );
+  const liveReady = liveOn && live.rows !== null;
   const shown = useMemo(() => {
     const s = search.trim().toLowerCase();
-    return rows.filter((r) => {
+    return (liveReady ? live.rows : rows).filter((r) => {
       if (!dateInRange(r.created_at, dateRange)) return false;
-      if (!s) return true;
-      return [r._c?.customer_code, r._c?.name, r._c?.phone, r.note]
+      if (!s || liveReady) return true;
+      return [
+        wtuField === "id"
+          ? r._c?.customer_code
+          : wtuField === "name"
+            ? r._c?.name
+            : r._c?.phone,
+      ]
         .filter(Boolean)
         .some((v) => String(v).toLowerCase().includes(s));
     });
-  }, [rows, search, dateRange]);
+  }, [rows, search, dateRange, liveReady, live.rows, wtuField]);
 
   const total = shown.reduce((a, r) => a + (Number(r.amount) || 0), 0);
   const customers = new Set(shown.map((r) => r.customer_id)).size;
@@ -95625,25 +96324,25 @@ function WalletTopUpPage() {
       ),
     },
     {
-      key: "customer_code",
-      label: "Customer ID",
-      render: (r) =>
-        r._c?.customer_code ? (
-          <Link
-            to={`/customers/${encodeURIComponent(r._c.customer_code)}`}
-            className="font-semibold text-blue-700 hover:underline"
-          >
-            {fmtCustomerId(r._c.customer_code)}
-          </Link>
-        ) : (
-          "—"
-        ),
-    },
-    {
-      key: "customer_name",
-      label: "Customer Name",
+      key: "customer",
+      label: "Customer",
       render: (r) => (
-        <span className="text-slate-800">{r._c?.name || "—"}</span>
+        <div className="leading-tight">
+          <div className="font-bold text-slate-900">{r._c?.name || "—"}</div>
+          {r._c?.customer_code ? (
+            <HoverCopy
+              value={fmtCustomerId(r._c.customer_code)}
+              label="Copy Customer ID"
+            >
+              <Link
+                to={`/customers/${encodeURIComponent(r._c.customer_code)}`}
+                className="text-sm font-medium text-blue-600 hover:underline"
+              >
+                {fmtCustomerId(r._c.customer_code)}
+              </Link>
+            </HoverCopy>
+          ) : null}
+        </div>
       ),
     },
     {
@@ -95778,17 +96477,49 @@ function WalletTopUpPage() {
 
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="mb-4 flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
-            <Icons.Search
-              size={15}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+          <div className="flex h-10 min-w-[300px] items-center rounded-xl border border-slate-200 bg-white transition-colors hover:border-slate-300 focus-within:border-blue-500 focus-within:hover:border-blue-500 sm:w-[430px]">
+            <CbSelect
+              compact
+              className="h-full w-[170px] shrink-0 border-r border-slate-200 [&_button]:!h-full [&_button]:!rounded-l-xl [&_button]:!rounded-r-none [&_button]:!border-0 [&_button]:font-medium"
+              value={wtuField}
+              onChange={(v) => {
+                setWtuField(v || "id");
+                setSearch("");
+                setSearchDraft("");
+              }}
+              options={CUST_SEARCH_FIELDS}
             />
             <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search Customer ID, name, phone…"
-              className="h-10 w-full rounded-xl border border-slate-200 pl-9 pr-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+              value={searchDraft}
+              inputMode={wtuField === "name" ? "text" : "numeric"}
+              onChange={(e) => {
+                const v =
+                  wtuField === "name"
+                    ? e.target.value
+                    : e.target.value.replace(/\D/g, "");
+                setSearchDraft(v);
+                if (!v.trim() && search) setSearch("");
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  setSearch(searchDraft.trim());
+                }
+              }}
+              placeholder={`Search ${CUST_SEARCH_FIELDS.find((o) => o.value === wtuField)?.label}`}
+              aria-label="Search"
+              style={{ outline: "none", boxShadow: "none", border: 0 }}
+              className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm placeholder:text-slate-400"
             />
+            <button
+              type="button"
+              title="Search"
+              aria-label="Search"
+              onClick={() => setSearch(searchDraft.trim())}
+              className="flex h-full w-10 shrink-0 items-center justify-center border-l border-slate-200 text-slate-400 hover:text-blue-600"
+            >
+              <Icons.Search size={15} />
+            </button>
           </div>
           <DateRangeFilter
             label="Date"
@@ -95800,6 +96531,7 @@ function WalletTopUpPage() {
               type="button"
               onClick={() => {
                 setSearch("");
+                setSearchDraft("");
                 setDateRange({ preset: "today", from: "", to: "" });
               }}
               className="flex h-10 items-center gap-1.5 rounded-xl bg-red-50 px-3 text-sm font-semibold text-red-600 hover:bg-red-100"
@@ -95849,7 +96581,11 @@ function WalletTopUpPage() {
             rows={shown}
             rowKey={(r) => r.id}
             rowClassName={walletTxRowCls(sel)}
-            loading={rSpin || (loading && rows.length === 0)}
+            loading={
+              rSpin ||
+              (loading && rows.length === 0) ||
+              (liveOn && live.loading)
+            }
             skeletonRows={6}
             minWidth={820}
             onRowClick={(r) =>
@@ -101226,15 +101962,21 @@ function ShopActionModal({
   fields,
   confirmLabel,
   danger,
+  confirmWord,
   onSubmit,
   onClose,
 }) {
   const [vals, setVals] = useState({});
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [typed, setTyped] = useState("");
   async function submit(ev) {
     ev?.preventDefault?.();
     if (busy) return;
+    if (confirmWord && typed.trim() !== confirmWord) {
+      setErr(`Type ${confirmWord} to confirm.`);
+      return;
+    }
     for (const f of fields)
       if (f.required && !String(vals[f.key] || "").trim()) {
         setErr(`${f.label} is required.`);
@@ -101284,6 +102026,17 @@ function ShopActionModal({
               )}
             </ShopField>
           ))}
+          {confirmWord && (
+            <ShopField label={`Type ${confirmWord} to confirm *`}>
+              <input
+                className={SHOP_INP}
+                value={typed}
+                placeholder={confirmWord}
+                autoComplete="off"
+                onChange={(e) => setTyped(e.target.value)}
+              />
+            </ShopField>
+          )}
         </div>
       </div>
     </AppModal>
@@ -104927,6 +105680,8 @@ function ShopMovementsModal({ row, onClose }) {
 // ------------------------------------------------------------
 // Orders — list
 // ------------------------------------------------------------
+// Shop Orders pages already read (stale-while-revalidate, per session).
+const SHOP_ORDERS_CACHE = new Map();
 function ShopOrdersPage() {
   const navigate = useNavigate();
   const [refundFilter, setRefundFilter] = useShopUrlFilter("refund", [
@@ -104941,6 +105696,9 @@ function ShopOrdersPage() {
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
   const [search, setSearch] = useShopUrlFilter("q");
+  const lastKeyRef = useRef("");
+  const [soField, setSoField] = useState("order");
+  const [soDraft, setSoDraft] = useState(search || "");
   const [status, setStatus] = useShopUrlFilter("status", SHOP_ORDER_STATUSES);
   const [pay, setPay] = useShopUrlFilter("payment", [
     "Unpaid",
@@ -104971,6 +105729,7 @@ function ShopOrdersPage() {
     () => setPage(0),
     [
       s,
+      soField,
       status,
       pay,
       method,
@@ -105011,29 +105770,67 @@ function ShopOrdersPage() {
   useEffect(() => {
     let alive = true;
     (async () => {
-      setLoading(true);
       const term = shopSearchSafe(s);
+      const cacheKey = JSON.stringify([
+        soField,
+        term,
+        status,
+        pay,
+        method,
+        from,
+        to,
+        shopSearchSafe(st),
+        page,
+        pageSize,
+        refundFilter,
+        reviewCutoff,
+      ]);
+      const hit = SHOP_ORDERS_CACHE.get(cacheKey);
+      // A different search / filter / page shows the skeleton (briefly when it
+      // is already cached); a plain refresh of the same view stays quiet.
+      const changed = lastKeyRef.current !== cacheKey;
+      lastKeyRef.current = cacheKey;
+      if (changed) setLoading(true);
+      if (hit) {
+        if (changed) await new Promise((r) => setTimeout(r, 380));
+        if (!alive) return;
+        setRows(hit.rows);
+        setTotal(hit.total);
+        setError("");
+        setLoading(false);
+      } else if (!changed) setLoading(false);
       const ors = [];
       if (term) {
-        ors.push(`order_no.ilike.%${term}%`);
-        const [cu, it] = await Promise.all([
-          supabase
-            .from("customers")
-            .select("id")
-            .or(`customer_code.ilike.%${term}%,name.ilike.%${term}%`)
-            .limit(50),
-          supabase
+        if (soField === "order") {
+          ors.push(`order_no.ilike.%${term}%`);
+        } else if (soField === "id") {
+          const dg = term.replace(/\D/g, "");
+          const cu = dg
+            ? await supabase
+                .from("customers")
+                .select("id")
+                .or(
+                  `customer_code.eq.${dg},customer_code.eq.KH-${dg.padStart(6, "0")}`,
+                )
+                .limit(50)
+            : { data: [] };
+          const cids = (cu.data || []).map((r) => r.id);
+          ors.push(
+            cids.length
+              ? `customer_id.in.(${cids.join(",")})`
+              : "order_no.eq.__none__",
+          );
+        } else {
+          const it = await supabase
             .from("shop_order_items")
             .select("order_id")
-            .or(
-              `sku_snapshot.ilike.%${term}%,product_name_snapshot.ilike.%${term}%`,
-            )
-            .limit(200),
-        ]);
-        const cids = (cu.data || []).map((r) => r.id);
-        const oids = [...new Set((it.data || []).map((r) => r.order_id))];
-        if (cids.length) ors.push(`customer_id.in.(${cids.join(",")})`);
-        if (oids.length) ors.push(`id.in.(${oids.join(",")})`);
+            .ilike("sku_snapshot", `%${term}%`)
+            .limit(300);
+          const oids = [...new Set((it.data || []).map((r) => r.order_id))];
+          ors.push(
+            oids.length ? `id.in.(${oids.join(",")})` : "order_no.eq.__none__",
+          );
+        }
       }
       let q = supabase
         .from("shop_orders")
@@ -105089,11 +105886,17 @@ function ShopOrdersPage() {
       if (sf) q = q.ilike("accepted_by_name", `%${sf}%`);
       const { data, error: e, count } = await q;
       if (!alive) return;
-      if (e) setError(shopErr(e));
-      else {
+      if (e) {
+        if (!hit) setError(shopErr(e));
+        else emitCBToast("err", "Search failed", shopErr(e));
+      } else {
         setError("");
         setRows(data || []);
         setTotal(count || 0);
+        SHOP_ORDERS_CACHE.set(cacheKey, {
+          rows: data || [],
+          total: count || 0,
+        });
       }
       setLoading(false);
     })();
@@ -105102,6 +105905,7 @@ function ShopOrdersPage() {
     };
   }, [
     s,
+    soField,
     status,
     pay,
     method,
@@ -105175,12 +105979,54 @@ function ShopOrdersPage() {
             </div>
           )}
           <div className="mb-4 flex flex-wrap gap-2">
-            <input
-              className={`${SHOP_FILT} w-64`}
-              placeholder="Order ID, customer, product, SKU…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
+            <div className="flex h-10 min-w-[300px] items-center rounded-xl border border-slate-200 bg-white transition-colors hover:border-slate-300 focus-within:border-blue-500 focus-within:hover:border-blue-500 sm:w-[400px]">
+              <CbSelect
+                compact
+                className="h-full w-[150px] shrink-0 border-r border-slate-200 [&_button]:!h-full [&_button]:!rounded-l-xl [&_button]:!rounded-r-none [&_button]:!border-0 [&_button]:font-medium"
+                value={soField}
+                onChange={(v) => {
+                  setSoField(v || "order");
+                  setSearch("");
+                  setSoDraft("");
+                }}
+                options={[
+                  { value: "id", label: "Customer ID" },
+                  { value: "order", label: "Order ID" },
+                  { value: "sku", label: "SKU" },
+                ]}
+              />
+              <input
+                value={soDraft}
+                inputMode={soField === "id" ? "numeric" : "text"}
+                onChange={(e) => {
+                  const v =
+                    soField === "id"
+                      ? e.target.value.replace(/\D/g, "")
+                      : e.target.value;
+                  setSoDraft(v);
+                  if (!v.trim() && search) setSearch("");
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    setSearch(soDraft.trim());
+                  }
+                }}
+                placeholder={`Search ${soField === "id" ? "Customer ID" : soField === "order" ? "Order ID" : "SKU"}`}
+                aria-label="Search"
+                style={{ outline: "none", boxShadow: "none", border: 0 }}
+                className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm placeholder:text-slate-400"
+              />
+              <button
+                type="button"
+                title="Search"
+                aria-label="Search"
+                onClick={() => setSearch(soDraft.trim())}
+                className="flex h-full w-10 shrink-0 items-center justify-center border-l border-slate-200 text-slate-400 hover:text-blue-600"
+              >
+                <Icons.Search size={15} />
+              </button>
+            </div>
             <select
               className={`${SHOP_FILT} w-36`}
               value={pay}
@@ -105231,7 +106077,7 @@ function ShopOrdersPage() {
               "Created",
               "Updated",
             ]}
-            loading={rSpin || (loading && rows.length === 0)}
+            loading={rSpin || loading}
             error={error}
             empty={rows.length === 0 ? "No orders found." : ""}
             minW={1350}
@@ -105752,7 +106598,133 @@ function ShopOrderDetailSkeleton() {
   );
 }
 
+// Right-side "Tracking History" drawer for a Shop order: Timeline + History,
+// same look as the CN order drawer. Actors show as the staff e-mail.
+function ShopHistoryDrawer({ order, hist, isPickup, onClose }) {
+  const emailOf = useStaffEmailOf();
+  const [tab, setTab] = useState("timeline");
+  const rows = [...(hist || [])].sort(
+    (a, b) => new Date(a.created_at) - new Date(b.created_at),
+  );
+  const who = (h) => {
+    const n = h?.actor_name || "";
+    if (!n)
+      return h?.actor_type === "customer" ? "Customer" : h?.actor_type || "";
+    return emailOf(n) || n;
+  };
+  const chain = isPickup
+    ? [
+        "Waiting Payment",
+        "Processing",
+        "Accepted / Preparing Order",
+        "Ready for Pickup",
+        "Complete Order",
+      ]
+    : [
+        "Waiting Payment",
+        "Processing",
+        "Accepted / Preparing Order",
+        "Ready for Delivery",
+        "Delivery",
+        "Complete Order",
+      ];
+  const terminal = ["Canceled", "Rejected & Refunded"].includes(order.status);
+  const found = (st) => rows.find((h) => h.new_status === st);
+  const mk = (st, state) => {
+    const h = found(st);
+    return {
+      label: st,
+      state,
+      time: h
+        ? shopDt(h.created_at)
+        : state === "active"
+          ? shopDt(order.updated_at)
+          : "",
+      proceedBy: h ? who(h) : "",
+    };
+  };
+  let steps;
+  if (terminal) {
+    steps = [
+      ...chain.filter((st) => found(st)).map((st) => mk(st, "done")),
+      mk(order.status, "active"),
+    ];
+  } else {
+    const idx = chain.indexOf(order.status);
+    steps = chain.map((st, i) =>
+      mk(
+        st,
+        idx < 0
+          ? "pending"
+          : i < idx
+            ? "done"
+            : i === idx
+              ? "active"
+              : "pending",
+      ),
+    );
+  }
+  const tabs = (
+    <div className="flex gap-6 border-b border-slate-200 px-6">
+      {[
+        ["timeline", "Timeline"],
+        ["history", "History"],
+      ].map(([k, label]) => (
+        <button
+          key={k}
+          type="button"
+          onClick={() => setTab(k)}
+          className={`-mb-px cbx-tabline border-b-2 py-3 text-[15px] font-semibold ${tab === k ? "border-blue-600 text-blue-700" : "border-transparent text-slate-500 hover:border-blue-600 hover:text-blue-700"}`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+  return (
+    <TrackingDrawerShell status={order.status} onClose={onClose} tabs={tabs}>
+      {tab === "timeline" ? (
+        <Timeline steps={steps} />
+      ) : (
+        <div className="divide-y divide-slate-100">
+          {!rows.length && (
+            <p className="py-6 text-center text-sm text-slate-400">
+              No history.
+            </p>
+          )}
+          {[...rows].reverse().map((h) => (
+            <div key={h.id} className="py-3 text-sm">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[15px] font-semibold text-slate-900">
+                  {h.new_status || h.event}
+                </span>
+                <span className="text-xs text-slate-500">
+                  {shopDt(h.created_at)}
+                </span>
+              </div>
+              {h.new_payment_status &&
+                h.new_payment_status !== h.previous_payment_status && (
+                  <p className="mt-0.5 text-slate-700">
+                    Payment: {h.new_payment_status}
+                  </p>
+                )}
+              {h.note && <p className="mt-0.5 text-slate-700">{h.note}</p>}
+              {h.internal_note && (
+                <p className="mt-0.5 text-xs text-amber-700">
+                  Internal: {h.internal_note}
+                </p>
+              )}
+              <p className="mt-0.5 text-xs text-slate-500">{who(h)}</p>
+            </div>
+          ))}
+        </div>
+      )}
+    </TrackingDrawerShell>
+  );
+}
+
 function ShopOrderDetailPage() {
+  const navigate = useNavigate();
   const { id } = useParams();
   const { user } = useAuth();
   const can = (k) => hasPermission(user, k);
@@ -105768,6 +106740,8 @@ function ShopOrderDetailPage() {
   const [itemViewer, setItemViewer] = useState(-1);
   const [invoiceOpen, setInvoiceOpen] = useState(false);
   const [detailTab, setDetailTab] = useState("details");
+  const [soMenuOpen, setSoMenuOpen] = useState(false);
+  const [shopHistOpen, setShopHistOpen] = useState(false);
   const [orderCopied, setOrderCopied] = useState(false);
 
   useEffect(() => {
@@ -105830,6 +106804,9 @@ function ShopOrderDetailPage() {
     );
 
   const isPickup = o.fulfillment_method === "Pickup";
+  const canDeleteOrder =
+    o.payment_status !== "Paid" &&
+    ["Canceled", "Rejected & Refunded"].includes(o.status);
   const actions = [];
   if (o.status === "Waiting Payment" && can("shop.order.accept"))
     actions.push({ k: "cancel", label: "Cancel unpaid order", tone: "ghost" });
@@ -105909,6 +106886,26 @@ function ShopOrderDetailPage() {
           p_order_id: o.id,
           p_reason: v.reason,
         }),
+    },
+    delete: {
+      title: "Delete order",
+      intro: `This permanently deletes ${o.order_no} with its items, history and refund records. It cannot be undone.`,
+      fields: [
+        { key: "reason", label: "Reason", required: true, multiline: true },
+      ],
+      confirmLabel: "Delete order",
+      danger: true,
+      confirmWord: o.order_no,
+      submit: async (v) => {
+        const { error: e } = await supabase.rpc("shop_delete_order", {
+          p_order_id: o.id,
+          p_reason: v.reason,
+        });
+        if (e) return shopErr(e);
+        emitCBToast("ok", "Order deleted", o.order_no);
+        navigate("/shop/orders");
+        return "";
+      },
     },
     ready_pickup: {
       title: "Ready for Pickup",
@@ -106086,32 +107083,108 @@ function ShopOrderDetailPage() {
               </div>
             </div>
             <div className="cn-detail-actions shop-detail-actions">
-              <ShopBadge text={o.status} />
-              <ShopBadge text={o.payment_status} />
+              {actions
+                .filter((a) => a.tone === "primary")
+                .map((a) => (
+                  <button
+                    key={a.k}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setDlg(a.k)}
+                    className={SHOP_BTN_PRIMARY}
+                  >
+                    {a.label}
+                  </button>
+                ))}
               <button
                 type="button"
-                onClick={() => setInvoiceOpen(true)}
-                className={SHOP_BTN_GHOST}
+                onClick={() => setShopHistOpen(true)}
+                className={`${SHOP_BTN_GHOST} inline-flex items-center gap-1.5`}
               >
-                <Icons.Printer size={15} /> Print Invoice
+                <Icons.History size={15} /> History
               </button>
-              {actions.map((a) => (
+              <div className="relative">
                 <button
-                  key={a.k}
                   type="button"
-                  disabled={busy}
-                  onClick={() => setDlg(a.k)}
-                  className={
-                    a.tone === "danger"
-                      ? SHOP_BTN_DANGER
-                      : a.tone === "ghost"
-                        ? SHOP_BTN_GHOST
-                        : SHOP_BTN_PRIMARY
-                  }
+                  onClick={() => setSoMenuOpen((v) => !v)}
+                  aria-haspopup="menu"
+                  aria-expanded={soMenuOpen}
+                  className={`${SHOP_BTN_GHOST} inline-flex items-center gap-1.5`}
                 >
-                  {a.label}
+                  Actions{" "}
+                  <Icons.ChevronDown
+                    size={15}
+                    className={`transition-transform duration-200 ${soMenuOpen ? "rotate-180" : ""}`}
+                  />
                 </button>
-              ))}
+                {soMenuOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-30"
+                      onClick={() => setSoMenuOpen(false)}
+                    />
+                    <div
+                      role="menu"
+                      className="absolute right-0 top-11 z-40 w-max min-w-[16rem] max-w-[92vw] overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl"
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setSoMenuOpen(false);
+                          setInvoiceOpen(true);
+                        }}
+                        className="flex w-full items-center gap-3 whitespace-nowrap px-4 py-3 text-left text-sm font-semibold text-slate-900 hover:bg-slate-50"
+                      >
+                        <Icons.Printer size={18} /> Print Invoice
+                      </button>
+                      {actions
+                        .filter((a) => a.tone !== "primary")
+                        .map((a) => (
+                          <button
+                            key={a.k}
+                            type="button"
+                            role="menuitem"
+                            disabled={busy}
+                            onClick={() => {
+                              setSoMenuOpen(false);
+                              setDlg(a.k);
+                            }}
+                            className={`flex w-full items-center gap-3 whitespace-nowrap px-4 py-3 text-left text-sm font-semibold disabled:opacity-50 ${a.tone === "danger" ? "text-red-600 hover:bg-red-50" : "text-slate-900 hover:bg-slate-50"}`}
+                          >
+                            {a.k === "reject" ? (
+                              <Icons.Undo2 size={18} />
+                            ) : (
+                              <Icons.X size={18} />
+                            )}{" "}
+                            {a.label}
+                          </button>
+                        ))}
+                      {can("shop.order.delete") && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={busy || !canDeleteOrder}
+                          title={
+                            canDeleteOrder
+                              ? undefined
+                              : o.payment_status === "Paid"
+                                ? "A paid order cannot be deleted. Reject & refund it first."
+                                : "Cancel or reject this order first."
+                          }
+                          onClick={() => {
+                            setSoMenuOpen(false);
+                            setDlg("delete");
+                          }}
+                          className="flex w-full items-center gap-3 whitespace-nowrap border-t border-slate-100 px-4 py-3 text-left text-sm font-semibold text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+                        >
+                          <Icons.Trash2 size={18} /> Delete Order
+                        </button>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
           </header>
           <div
@@ -106503,8 +107576,17 @@ function ShopOrderDetailPage() {
             fields={d.fields}
             confirmLabel={d.confirmLabel}
             danger={d.danger}
+            confirmWord={d.confirmWord}
             onClose={() => setDlg(null)}
             onSubmit={d.submit}
+          />
+        )}
+        {shopHistOpen && (
+          <ShopHistoryDrawer
+            order={o}
+            hist={hist}
+            isPickup={isPickup}
+            onClose={() => setShopHistOpen(false)}
           />
         )}
         {invoiceOpen && (
@@ -109322,6 +110404,9 @@ html.cb-admin-dark .cb-app :is(.cb-card,.cb-surface,.cbx-card){box-shadow:0 2px 
 .cb-app main table tbody tr:hover{background:var(--cbx-hover);}
 .cb-table-scroll{max-width:100%;overscroll-behavior-x:contain;border-radius:12px;}
 .cb-table-scroll:focus-visible{outline:2px solid var(--cbx-blue);outline-offset:2px;}
+/* Table text lines up with the toolbar above it (px-5) instead of hugging the card edge. */
+.cb-card .cb-table-scroll table :is(th,td):first-child,.cb-page-enter .cb-table-scroll table :is(th,td):first-child{padding-left:20px!important;}
+.cb-card .cb-table-scroll table :is(th,td):last-child,.cb-page-enter .cb-table-scroll table :is(th,td):last-child{padding-right:20px!important;}
 .cb-cell-wrap{white-space:normal;min-width:160px;max-width:320px;overflow-wrap:anywhere;}
 .cb-info-label{color:var(--cbx-muted);font-size:12px;font-weight:500;line-height:1.6;}
 .cb-info-value{color:var(--cbx-text);font-size:14px;font-weight:500;line-height:1.6;overflow-wrap:anywhere;}
