@@ -3445,7 +3445,20 @@ const PERMISSION_GROUPS = [
     label: "Cambodia Operations",
     perms: [
       ...crudPerms("arrival", "Arrival"),
-      ["wh_arrived.view", "View W.H Arrived"],
+      ["wh_arrived.view", "W.H Arrived: view page & listing (read only)"],
+      ["wh_arrived.scan", "W.H Arrived: scan Tracking Number / QR code"],
+      [
+        "wh_arrived.confirm",
+        "W.H Arrived: Verify & Confirm arrival (size form)",
+      ],
+      [
+        "wh_arrived.auto",
+        "W.H Arrived: use Scan Auto (arrive as System, no form)",
+      ],
+      [
+        "wh_arrived.advance",
+        "W.H Arrived: Update → Shipping To Branch from listing",
+      ],
       ["ship_branch.view", "Shipping To Branch: view listing (read only)"],
       [
         "ship_branch.scan",
@@ -3455,7 +3468,16 @@ const PERMISSION_GROUPS = [
       ["sorting.view", "View Sorting"],
       ["sorting.scan", "Scan Tracking Number for Sorting"],
       ["sorting.process", "Confirm Sorting"],
+      ["wh_received.view", "W.H Received: view page & listing (read only)"],
+      ["wh_received.assign", "W.H Received: scan / assign or change shelf"],
+      [
+        "wh_received.process",
+        "W.H Received: confirm receiving into Cambodia warehouse",
+      ],
       ...crudPerms("delivery", "Delivery"),
+      ["delivery.dispatch", "Delivery: Dispatch (assign driver → In Delivery)"],
+      ["delivery.complete", "Delivery: mark Delivered"],
+      ["delivery.cancel", "Delivery: Cancel a delivery"],
     ],
   },
   {
@@ -3658,7 +3680,7 @@ const PATH_VIEW = {
   "/shipping-to-branch": "ship_branch.view",
   "/kh-warehouse": "kh_warehouse.view",
   "/sorting": "sorting.view",
-  "/wh-received": "sorting.view",
+  "/wh-received": "wh_received.view",
   "/delivery": "delivery.view",
   "/customers": "customer.view",
   "/customer-accounts": "customer_account.view",
@@ -13959,6 +13981,9 @@ function ScanConfirmPage({
   // Optional permission keys: who may scan a TK into the queue / confirm it.
   permScan = null,
   permProcess = null,
+  // Optional: who may flip "Scan Auto" / use the Listing "Update →" button.
+  permAuto = null,
+  permAdvance = null,
   // Scan alone moves the TK to `toStatus` (no queue / Verify / Confirm step).
   autoConfirm = false,
   // Shows a "Scan Auto" switch on the scan tab. When ON, a scan whose size /
@@ -13974,7 +13999,11 @@ function ScanConfirmPage({
   const { user } = useAuth();
   const canScanTk = !permScan || hasPermission(user, permScan);
   const canConfirmTk = !permProcess || hasPermission(user, permProcess);
-  const [tab, setTab] = useState(drsbLayout ? "listing" : "scan");
+  const canAutoTk = !permAuto || hasPermission(user, permAuto);
+  const canAdvanceTk = !permAdvance || hasPermission(user, permAdvance);
+  const [tabRaw, setTab] = useState(drsbLayout ? "listing" : "scan");
+  // No scan permission -> the Scan tab is hidden, only the Listing is shown.
+  const tab = !canScanTk && tabRaw === "scan" ? "listing" : tabRaw;
   // First visit: refetch from the server and show skeletons until it lands
   // (same behaviour as Packages / TK, Inbound / Outbound Origin).
   const { ready: pkgsReady, loading: pkgsLoading } = usePackageTracking();
@@ -14023,7 +14052,7 @@ function ScanConfirmPage({
       }
       return !v;
     });
-  const switchAuto = !!autoToggle && autoOn;
+  const switchAuto = !!autoToggle && autoOn && canAutoTk;
   const [verifyTk, setVerifyTk] = useState(null);
   const [updatingTk, setUpdatingTk] = useState(null);
   const [rowError, setRowError] = useState(null);
@@ -14068,6 +14097,10 @@ function ScanConfirmPage({
   // "Update to <nextStatus>" button on a Listing row — skips Order Detail
   // entirely for the common case of just advancing a TK one stage.
   async function handleAdvanceFromListing(tk) {
+    if (!canAdvanceTk) {
+      setRowError("You do not have permission to update this Tracking Number.");
+      return;
+    }
     setRowError(null);
     setUpdatingTk(tk);
     try {
@@ -14231,16 +14264,18 @@ function ScanConfirmPage({
             {listingRows.length}
           </span>
         </button>
-        <button
-          onClick={() => setTab("scan")}
-          className={`text-sm font-semibold pb-3 cbx-tabline border-b-2 -mb-px transition-colors duration-200 ${
-            tab === "scan"
-              ? "text-signal-blue border-signal-blue"
-              : "text-ink-600/50 border-transparent hover:text-signal-blue hover:border-signal-blue"
-          }`}
-        >
-          {scanTabLabel}
-        </button>
+        {canScanTk && (
+          <button
+            onClick={() => setTab("scan")}
+            className={`text-sm font-semibold pb-3 cbx-tabline border-b-2 -mb-px transition-colors duration-200 ${
+              tab === "scan"
+                ? "text-signal-blue border-signal-blue"
+                : "text-ink-600/50 border-transparent hover:text-signal-blue hover:border-signal-blue"
+            }`}
+          >
+            {scanTabLabel}
+          </button>
+        )}
       </div>
 
       {tab === "listing" && drsbLayout ? (
@@ -14249,7 +14284,7 @@ function ScanConfirmPage({
           loading={enterLoading || !pkgsReady}
           rows={listingRows}
           arrivedStatus={toStatus}
-          nextStatus={nextStatus}
+          nextStatus={canAdvanceTk ? nextStatus : undefined}
           nextStatusLabel={nextStatusLabel}
           updatingTk={updatingTk}
           onAdvance={handleAdvanceFromListing}
@@ -14286,23 +14321,24 @@ function ScanConfirmPage({
               },
               SHIPPING_FEE_COL,
               { key: "status", label: "Status", status: true },
-              nextStatus && {
-                key: "actions",
-                label: "",
-                render: (row) => (
-                  <button
-                    type="button"
-                    onClick={() => handleAdvanceFromListing(row.tk)}
-                    disabled={updatingTk === row.tk}
-                    className="flex items-center gap-1.5 bg-signal-blue text-white text-xs font-medium px-2.5 py-1.5 rounded-md hover:bg-signal-blue/90 disabled:opacity-60 whitespace-nowrap"
-                  >
-                    <ArrowRight size={13} />
-                    {updatingTk === row.tk
-                      ? "Updating..."
-                      : nextStatusLabel || `Update → ${nextStatus}`}
-                  </button>
-                ),
-              },
+              nextStatus &&
+                canAdvanceTk && {
+                  key: "actions",
+                  label: "",
+                  render: (row) => (
+                    <button
+                      type="button"
+                      onClick={() => handleAdvanceFromListing(row.tk)}
+                      disabled={updatingTk === row.tk}
+                      className="flex items-center gap-1.5 bg-signal-blue text-white text-xs font-medium px-2.5 py-1.5 rounded-md hover:bg-signal-blue/90 disabled:opacity-60 whitespace-nowrap"
+                    >
+                      <ArrowRight size={13} />
+                      {updatingTk === row.tk
+                        ? "Updating..."
+                        : nextStatusLabel || `Update → ${nextStatus}`}
+                    </button>
+                  ),
+                },
             ].filter(Boolean)}
             rows={doneRows}
             onRowClick={openPkgRow(navigate)}
@@ -14323,7 +14359,7 @@ function ScanConfirmPage({
                     scan={scan}
                   />
                 </form>
-                {autoToggle && (
+                {autoToggle && canAutoTk && (
                   <div className="flex items-center justify-between gap-4 rounded-lg border border-signal-blue/15 bg-signal-blue/[0.06] px-4 py-3 lg:w-[360px] shrink-0">
                     <div>
                       <div className="text-sm font-semibold text-ink-900">
@@ -14421,18 +14457,16 @@ function ScanConfirmPage({
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <StatusBadge label={row.status} />
-                      {!autoConfirm && !doneTks.includes(row.tk) && (
-                        <button
-                          onClick={() => setVerifyTk(row.tk)}
-                          disabled={!canConfirmTk}
-                          title={
-                            canConfirmTk ? undefined : "No Confirm permission"
-                          }
-                          className="flex items-center gap-1.5 bg-signal-blue text-white text-sm font-medium px-3 py-1.5 rounded-md hover:bg-signal-blue/90 disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                          Verify
-                        </button>
-                      )}
+                      {!autoConfirm &&
+                        !doneTks.includes(row.tk) &&
+                        canConfirmTk && (
+                          <button
+                            onClick={() => setVerifyTk(row.tk)}
+                            className="flex items-center gap-1.5 bg-signal-blue text-white text-sm font-medium px-3 py-1.5 rounded-md hover:bg-signal-blue/90 disabled:opacity-50 disabled:cursor-not-allowed"
+                          >
+                            Verify
+                          </button>
+                        )}
                       {!autoConfirm && !doneTks.includes(row.tk) && (
                         <button
                           onClick={() => removeFromQueue(row.tk)}
@@ -16224,6 +16258,10 @@ function WHArrivedPage() {
       nextStatusLabel="Update → Shipping To Branch"
       allowRemeasure
       autoToggle
+      permScan="wh_arrived.scan"
+      permProcess="wh_arrived.confirm"
+      permAuto="wh_arrived.auto"
+      permAdvance="wh_arrived.advance"
       drsbLayout
     />
   );
@@ -16262,18 +16300,20 @@ function ShippingToBranchPage() {
 // "Warehouse Received (Destination)": every TK that is physically at the
 // Cambodia warehouse (status "Inbound Warehouse", i.e. after Sorting) with the
 // shelf it sits on. Scan Receive assigns / changes the shelf only - it never
-// changes a TK's status. Uses the existing Sorting permissions.
+// changes a TK's status. Permissions: wh_received.view / .assign / .process.
 const WHR_STATUS = "Inbound Warehouse";
 function WHReceivedPage() {
   const { user } = useAuth();
   const { packages, findPackage, upsertPackage, refetch, ready, loading } =
     usePackageTracking();
   const { rows: warehouseRows } = useWarehouses();
-  const canScan = hasPermission(user, "sorting.scan");
-  const canProcess = hasPermission(user, "sorting.process");
+  const canScan = hasPermission(user, "wh_received.assign");
+  const canProcess = hasPermission(user, "wh_received.process");
   const canChangeBranch = hasPermission(user, "order.change_branch");
   const navigate = useNavigate();
-  const [tab, setTab] = useState("scan");
+  const [tabRaw, setTab] = useState("scan");
+  // No assign permission -> hide the Scan Receive tab, show only the Listing.
+  const tab = !canScan && tabRaw === "scan" ? "listing" : tabRaw;
   const [field, setField] = useState("uid");
   const [query, setQuery] = useState("");
   const [draft, setDraft] = useState("");
@@ -16641,7 +16681,9 @@ function WHReceivedPage() {
       key: "shelf",
       label: "Shelf Number",
       render: (r) =>
-        r.shelf_number ? (
+        !canScan ? (
+          <span className="text-ink-700">{r.shelf_number || "—"}</span>
+        ) : r.shelf_number ? (
           <button
             type="button"
             disabled={!canScan}
@@ -16769,7 +16811,7 @@ function WHReceivedPage() {
         Warehouse Received (Destination)
       </h1>
       <div className="flex items-center gap-5 border-b border-mist-200">
-        {tabBtn("scan", "Scan Receive")}
+        {canScan && tabBtn("scan", "Scan Receive")}
         {tabBtn("listing", "Listing", rows.length)}
       </div>
 
@@ -29303,7 +29345,11 @@ function Login() {
         : ` No staff record matches "${user?.email}" in the users table.`;
       logout();
       setSubmitting(false);
-      setError("This account is not a staff account." + why);
+      emitCBToast(
+        "err",
+        "Login Failed",
+        "This account is not a staff account." + why,
+      );
     }
   }, [strayCustomer]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -29317,14 +29363,26 @@ function Login() {
     e.preventDefault();
     setError("");
     if (!email || !password) {
-      setError(t("Please enter your email and password."));
+      emitCBToast(
+        "err",
+        t("Login Failed"),
+        t("Please enter your email and password."),
+      );
       return;
     }
     setSubmitting(true);
     const { error } = await login(email, password);
     if (error) {
       setSubmitting(false);
-      setError(error.message || t("Incorrect email or password."));
+      const raw = String(error.message || "");
+      const badCreds =
+        !raw ||
+        /invalid login credentials|invalid credentials|incorrect/i.test(raw);
+      emitCBToast(
+        "err",
+        t("Login Failed"),
+        badCreds ? t("The user credentials were incorrect.") : raw,
+      );
     }
     // On success the redirect above runs as soon as the session is set;
     // the button keeps its spinner until then.
@@ -29469,20 +29527,17 @@ function Login() {
                   type="button"
                   className="text-[13px] font-medium text-signal-blue transition-colors hover:text-blue-700"
                   onClick={() =>
-                    setError(t("Contact an Admin to reset your password."))
+                    emitCBToast(
+                      "err",
+                      t("Forgot password?"),
+                      t("Contact an Admin to reset your password."),
+                    )
                   }
                 >
                   {t("Forgot password?")}
                 </button>
               </div>
             </div>
-
-            {error && (
-              <div className="flex items-start gap-2 rounded-md bg-signal-red/10 px-3 py-2.5 text-sm text-signal-red">
-                <TriangleAlert size={14} className="mt-0.5 shrink-0" />
-                {error}
-              </div>
-            )}
 
             <button
               type="submit"
@@ -45853,6 +45908,15 @@ const CustomerApp = (() => {
     const [notice, setNotice] = useState("");
     const [busy, setBusy] = useState(false);
     const [overlay, setOverlay] = useState(null); // null | "loading" | "success"
+    // Orange top toast for sign-in errors (replaces the inline red box).
+    const [topToast, setTopToast] = useState(null);
+    const failToast = (title, text) =>
+      setTopToast({ title, text, k: Date.now() });
+    useEffect(() => {
+      if (!topToast) return undefined;
+      const t = setTimeout(() => setTopToast(null), 4200);
+      return () => clearTimeout(t);
+    }, [topToast]);
     const s = (k) => (v) => setF((p) => ({ ...p, [k]: v }));
     // Stay on this page while the sign-in animation plays.
     if (me && !overlay) return <Navigate to={P()} replace />;
@@ -45879,7 +45943,8 @@ const CustomerApp = (() => {
         return;
       }
       if (mode === "signup" && !(f.name && f.phone && f.pw.length >= 6)) {
-        setErr(
+        failToast(
+          tr("Missing information", "ព័ត៌មានមិនគ្រប់គ្រាន់"),
           tr(
             "Please enter your name, phone number and a password (at least 6 characters).",
             "សូមបំពេញឈ្មោះ លេខទូរស័ព្ទ និងលេខសម្ងាត់ (យ៉ាងតិច 6 តួ)។",
@@ -45888,7 +45953,8 @@ const CustomerApp = (() => {
         return;
       }
       if (mode === "login" && !(f.id && f.pw)) {
-        setErr(
+        failToast(
+          tr("Missing information", "ព័ត៌មានមិនគ្រប់គ្រាន់"),
           tr(
             "Please enter your phone number and password.",
             "សូមបញ្ចូលលេខទូរស័ព្ទ និងលេខសម្ងាត់។",
@@ -45897,13 +45963,12 @@ const CustomerApp = (() => {
         return;
       }
       setBusy(true);
-      setOverlay("loading");
       const t0 = Date.now();
       const e =
         mode === "login"
           ? await login(f.id, f.pw)
           : await signup(f.name, f.phone, f.email, f.pw);
-      const wait = 700 - (Date.now() - t0); // avoid a flash on fast networks
+      const wait = 400 - (Date.now() - t0); // avoid a flash on fast networks
       if (wait > 0) await new Promise((r) => setTimeout(r, wait));
       if (e) {
         setBusy(false);
@@ -45916,13 +45981,27 @@ const CustomerApp = (() => {
               "គណនីបានបង្កើត សូមចូលម្ដងទៀត។",
             ),
           );
-        } else setErr(e);
+        } else if (
+          mode === "login" &&
+          /^Incorrect phone number|មិនត្រឹមត្រូវ/.test(String(e))
+        )
+          failToast(
+            tr("Invalid credential", "ព័ត៌មានចូលមិនត្រឹមត្រូវ"),
+            tr(
+              "The user credentials were incorrect.",
+              "លេខទូរស័ព្ទ ឬលេខសម្ងាត់មិនត្រឹមត្រូវ។",
+            ),
+          );
+        else
+          failToast(
+            mode === "login"
+              ? tr("Login failed", "ចូលគណនីមិនបាន")
+              : tr("Sign up failed", "ចុះឈ្មោះមិនបាន"),
+            String(e),
+          );
         return;
       }
-      setOverlay("success");
-      await new Promise((r) => setTimeout(r, 1100));
-      setBusy(false);
-      setOverlay(null); // → <Navigate/> above takes over
+      setBusy(false); // → <Navigate/> above takes over
     };
 
     const heading =
@@ -45946,26 +46025,6 @@ const CustomerApp = (() => {
 
     return (
       <div className="min-h-screen" style={FONT}>
-        {overlay && (
-          <AuthTransition
-            phase={overlay}
-            icon={Ship}
-            title={
-              overlay === "success"
-                ? tr("Welcome!", "សូមស្វាគមន៍!")
-                : mode === "signup"
-                  ? tr("Creating your account…", "កំពុងបង្កើតគណនី…")
-                  : tr("Signing you in…", "កំពុងចូលគណនី…")
-            }
-            subtitle={
-              overlay === "success"
-                ? tr("Taking you to your portal", "កំពុងនាំអ្នកទៅកាន់ផតថល")
-                : mode === "signup"
-                  ? tr("Just a moment", "សូមរង់ចាំបន្តិច")
-                  : tr("Preparing your portal", "កំពុងរៀបចំផតថលរបស់អ្នក")
-            }
-          />
-        )}
         <div className="max-w-md mx-auto pb-10">
           {/* Header — same as the customer Home page */}
           <header
@@ -46122,15 +46181,32 @@ const CustomerApp = (() => {
                 </div>
               )}
 
-              {err && (
-                <div
-                  role="alert"
-                  className="cb-auth-rise flex items-start gap-2 rounded-xl bg-red-50 px-3 py-2.5 text-[13px] text-red-600"
-                >
-                  <TriangleAlert size={15} className="mt-0.5 shrink-0" />
-                  <span>{err}</span>
-                </div>
-              )}
+              {topToast &&
+                createPortal(
+                  <div
+                    key={topToast.k}
+                    role="alert"
+                    onClick={() => setTopToast(null)}
+                    className="fixed inset-x-3 z-[100000] mx-auto flex max-w-[520px] items-start gap-3 rounded-2xl bg-orange-500 px-4 py-3.5 text-white shadow-lg"
+                    style={{
+                      top: "calc(env(safe-area-inset-top, 0px) + 12px)",
+                      animation:
+                        "cbTopToast .35s cubic-bezier(.22,1,.36,1) both",
+                    }}
+                  >
+                    <style>{`@keyframes cbTopToast{from{opacity:0;transform:translateY(-16px)}to{opacity:1;transform:none}}`}</style>
+                    <TriangleAlert size={22} className="mt-0.5 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-[15px] font-medium leading-tight">
+                        {topToast.title}
+                      </p>
+                      <p className="mt-1 text-[15px] leading-snug">
+                        {topToast.text}
+                      </p>
+                    </div>
+                  </div>,
+                  document.body,
+                )}
               {notice && (
                 <div
                   role="status"
@@ -98615,6 +98691,9 @@ function DeliveryDetailView({
   row,
   onBack,
   canEdit = false,
+  canDispatch = false,
+  canComplete = false,
+  canCancel = false,
   onEdit,
   onDispatch,
   onDelivered,
@@ -98677,7 +98756,8 @@ function DeliveryDetailView({
     "text-[11px] font-semibold uppercase tracking-wide text-slate-500";
 
   const canAct =
-    canEdit && (row.status === "Pending" || row.status === "In Delivery");
+    (canEdit || canDispatch || canComplete || canCancel) &&
+    (row.status === "Pending" || row.status === "In Delivery");
   return (
     <div className="space-y-4">
       <header className="flex flex-wrap items-start justify-between gap-3">
@@ -98706,7 +98786,7 @@ function DeliveryDetailView({
         </div>
         {canAct && (
           <div className="flex gap-2">
-            {row.status === "Pending" && onEdit ? (
+            {row.status === "Pending" && onEdit && canEdit ? (
               <button
                 type="button"
                 className={CT_BTN_GHOST}
@@ -98716,30 +98796,34 @@ function DeliveryDetailView({
                 Edit
               </button>
             ) : null}
-            <button
-              type="button"
-              className={CT_BTN_DANGER}
-              onClick={() => onCancel?.(row)}
-            >
-              Cancel
-            </button>
-            {row.status === "Pending" ? (
+            {canCancel && (
               <button
                 type="button"
-                className={CT_BTN_PRIMARY}
-                onClick={() => onDispatch?.(row)}
+                className={CT_BTN_DANGER}
+                onClick={() => onCancel?.(row)}
               >
-                Dispatch
-              </button>
-            ) : (
-              <button
-                type="button"
-                className={CT_BTN_OK}
-                onClick={() => onDelivered?.(row)}
-              >
-                Delivered
+                Cancel
               </button>
             )}
+            {row.status === "Pending"
+              ? canDispatch && (
+                  <button
+                    type="button"
+                    className={CT_BTN_PRIMARY}
+                    onClick={() => onDispatch?.(row)}
+                  >
+                    Dispatch
+                  </button>
+                )
+              : canComplete && (
+                  <button
+                    type="button"
+                    className={CT_BTN_OK}
+                    onClick={() => onDelivered?.(row)}
+                  >
+                    Delivered
+                  </button>
+                )}
           </div>
         )}
       </header>
@@ -99977,6 +100061,9 @@ function DeliveryPage() {
 
   const canCreate = hasPermission(user, "delivery.create");
   const canEdit = hasPermission(user, "delivery.edit");
+  const canDispatch = hasPermission(user, "delivery.dispatch");
+  const canComplete = hasPermission(user, "delivery.complete");
+  const canCancel = hasPermission(user, "delivery.cancel");
   const operator = user?.name || user?.email || "System";
 
   // AIR orders sitting at the Cambodia Warehouse (waiting to be delivered).
@@ -100093,6 +100180,8 @@ function DeliveryPage() {
   }
 
   async function doDispatch(row, driver) {
+    if (!canDispatch)
+      throw new Error("You do not have permission to dispatch deliveries");
     await patch(row.id, {
       status: "In Delivery",
       driver,
@@ -100102,6 +100191,10 @@ function DeliveryPage() {
   }
 
   async function doDelivered(row) {
+    if (!canComplete)
+      throw new Error(
+        "You do not have permission to mark deliveries as delivered",
+      );
     await patch(row.id, {
       status: "Delivered",
       delivered_at: new Date().toISOString(),
@@ -100136,6 +100229,8 @@ function DeliveryPage() {
   }
 
   async function doCancel(row, reason) {
+    if (!canCancel)
+      throw new Error("You do not have permission to cancel deliveries");
     await patch(row.id, { status: "Cancelled", cancel_reason: reason });
   }
 
@@ -100201,48 +100296,57 @@ function DeliveryPage() {
     },
   ];
 
-  const actions = canEdit
-    ? (r) => (
-        <div className="flex gap-1.5 justify-end">
-          {r.status === "Pending" && (
-            <>
-              <button
-                type="button"
-                className={CT_BTN_PRIMARY + " !px-2.5 !py-1 !text-xs"}
-                onClick={() => setDispatch(r)}
-              >
-                Dispatch
-              </button>
-              <button
-                type="button"
-                className={CT_BTN_DANGER + " !px-2.5 !py-1 !text-xs"}
-                onClick={() => setConfirm({ row: r, kind: "cancel" })}
-              >
-                Cancel
-              </button>
-            </>
-          )}
-          {r.status === "In Delivery" && (
-            <>
-              <button
-                type="button"
-                className={CT_BTN_OK + " !px-2.5 !py-1 !text-xs"}
-                onClick={() => setConfirm({ row: r, kind: "done" })}
-              >
-                Delivered
-              </button>
-              <button
-                type="button"
-                className={CT_BTN_DANGER + " !px-2.5 !py-1 !text-xs"}
-                onClick={() => setConfirm({ row: r, kind: "cancel" })}
-              >
-                Cancel
-              </button>
-            </>
-          )}
-        </div>
-      )
-    : undefined;
+  const actions =
+    canDispatch || canComplete || canCancel
+      ? (r) => (
+          <div className="flex gap-1.5 justify-end">
+            {r.status === "Pending" && (
+              <>
+                {canDispatch && (
+                  <button
+                    type="button"
+                    className={CT_BTN_PRIMARY + " !px-2.5 !py-1 !text-xs"}
+                    onClick={() => setDispatch(r)}
+                  >
+                    Dispatch
+                  </button>
+                )}
+                {canCancel && (
+                  <button
+                    type="button"
+                    className={CT_BTN_DANGER + " !px-2.5 !py-1 !text-xs"}
+                    onClick={() => setConfirm({ row: r, kind: "cancel" })}
+                  >
+                    Cancel
+                  </button>
+                )}
+              </>
+            )}
+            {r.status === "In Delivery" && (
+              <>
+                {canComplete && (
+                  <button
+                    type="button"
+                    className={CT_BTN_OK + " !px-2.5 !py-1 !text-xs"}
+                    onClick={() => setConfirm({ row: r, kind: "done" })}
+                  >
+                    Delivered
+                  </button>
+                )}
+                {canCancel && (
+                  <button
+                    type="button"
+                    className={CT_BTN_DANGER + " !px-2.5 !py-1 !text-xs"}
+                    onClick={() => setConfirm({ row: r, kind: "cancel" })}
+                  >
+                    Cancel
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        )
+      : undefined;
 
   const modals = (
     <>
@@ -100298,6 +100402,9 @@ function DeliveryPage() {
           <DeliveryDetailView
             row={row}
             canEdit={canEdit}
+            canDispatch={canDispatch}
+            canComplete={canComplete}
+            canCancel={canCancel}
             onBack={() => navigate("/delivery")}
             onEdit={(r) => setEditRow(r)}
             onDispatch={(r) => setDispatch(r)}
