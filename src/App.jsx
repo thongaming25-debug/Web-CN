@@ -2193,7 +2193,7 @@ html.cb-admin-dark .cbx-act.is-on{ background:rgba(74,222,128,.14); border-color
   -webkit-backdrop-filter:blur(5px); backdrop-filter:blur(5px);
 }
 .cbx-modal{
-  width:100%; max-height:90dvh; display:flex; flex-direction:column; overflow:hidden;
+  width:100%; max-height:90dvh; display:flex; flex-direction:column; overflow:hidden; overflow:clip;
   background:var(--cbx-card); color:var(--cbx-text);
   border:1px solid var(--cbx-border); border-radius:var(--cbx-radius-lg);
   box-shadow:var(--cbx-modal-shadow);
@@ -31910,6 +31910,7 @@ function groupLookupRows(chinaRows) {
         warehouse_code: list[0].warehouse_code,
         warehouse_name: list[0].warehouse_name,
         warehouse_list: uniqueWarehouses(list),
+        shelf_list: uniqueShelves(list.flatMap((r) => r.shelf_list || [])),
       });
     } else {
       grouped.push({
@@ -31918,6 +31919,7 @@ function groupLookupRows(chinaRows) {
         tk_extra: list.length - 1,
         parcels: list.length,
         warehouse_list: uniqueWarehouses(list),
+        shelf_list: uniqueShelves(list.flatMap((r) => r.shelf_list || [])),
       });
     }
   });
@@ -32047,6 +32049,7 @@ function ShipmentLookup() {
           order?.shipping_method ||
           "—",
         status_display: pkg.status || "—",
+        shelf_list: pkg.shelf_number ? [String(pkg.shelf_number)] : [],
         updated_at: pkg.updated_at || pkg.created_at || null,
         completed: pkg.status === "Completed",
         parcels: 1,
@@ -32878,6 +32881,7 @@ function ShipmentLookup() {
                   <thead>
                     <tr className="bg-mist-50 border-b border-mist-200 text-left">
                       {[
+                        "Shelf Number",
                         "Updated At",
                         "Order ID",
                         "Tracking Number",
@@ -32910,6 +32914,9 @@ function ShipmentLookup() {
                           }
                           className="cursor-pointer border-b border-mist-100 last:border-b-0 hover:bg-mist-50/70 transition"
                         >
+                          <td className="px-5 py-3.5 whitespace-nowrap">
+                            <ShelfList shelves={row.shelf_list} />
+                          </td>
                           <td className="px-5 py-3.5 whitespace-nowrap">
                             <CreatedAtCell iso={lookupUpdatedAt(row)} />
                           </td>
@@ -35987,6 +35994,160 @@ function DetailBlock({ title, children, className = "" }) {
   );
 }
 
+// Shelf Number (DRSB style): shown from "Arrive Destination" onwards, and
+// whenever a shelf has already been assigned.
+const SHELF_STAGE_RE =
+  /arriv|shipping to branch|inbound warehouse|pending shipping payment|ready for pick|deliver|complete|received at cambodia|sorting/i;
+const stageHasShelf = (status) => SHELF_STAGE_RE.test(String(status || ""));
+const uniqueShelves = (list) => [
+  ...new Set((list || []).map((x) => String(x || "").trim()).filter(Boolean)),
+];
+function ShelfBadge({ code }) {
+  return (
+    <span className="inline-flex items-center rounded-md border-2 border-blue-600 bg-white px-2 py-0.5 text-sm font-bold leading-tight text-blue-700">
+      {code}
+    </span>
+  );
+}
+function ShelfList({ shelves }) {
+  const list = uniqueShelves(shelves);
+  if (!list.length) return <span className="text-slate-400">—</span>;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      {list.map((c) => (
+        <ShelfBadge key={c} code={c} />
+      ))}
+    </span>
+  );
+}
+// Shelf Number row for the detail pages. Staff with "wh_received.assign" get
+// an "Update" link that opens the same Assign / Change Shelf modal as the
+// W.H Received listing.  items: [{ tk, shelf }]
+function DetailShelfRow({ status, items = [], onSaved }) {
+  const { user } = useAuth();
+  const canEdit = hasPermission(user, "wh_received.assign");
+  const [open, setOpen] = useState(false);
+  const shelves = uniqueShelves(items.map((x) => x.shelf));
+  if (!stageHasShelf(status) && !shelves.length) return null;
+  const editable = canEdit && items.some((x) => x.tk);
+  return (
+    <div>
+      <dt>Shelf Number</dt>
+      <dd className="flex flex-wrap items-center gap-3">
+        <ShelfList shelves={shelves} />
+        {editable && (
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            className="text-sm font-semibold text-blue-600 hover:text-blue-700 hover:underline"
+          >
+            {shelves.length ? "Update" : "Assign"}
+          </button>
+        )}
+      </dd>
+      {open && (
+        <ShelfEditModal
+          items={items.filter((x) => x.tk)}
+          onClose={() => setOpen(false)}
+          onSaved={(vals) => {
+            setOpen(false);
+            onSaved?.(vals);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function ShelfEditModal({ items, onClose, onSaved }) {
+  const { user } = useAuth();
+  const [vals, setVals] = useState(() =>
+    Object.fromEntries(items.map((x) => [x.tk, String(x.shelf || "")])),
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const norm = (v) =>
+    String(v || "")
+      .trim()
+      .toUpperCase();
+  const ok = (v) => /^[A-Z0-9][A-Z0-9\-_/]{0,11}$/.test(v);
+  async function save(e) {
+    e.preventDefault();
+    if (busy) return;
+    const out = {};
+    for (const x of items) {
+      const code = norm(vals[x.tk]);
+      if (code && !ok(code))
+        return setError("Use letters, numbers, - _ / (max 12)");
+      out[x.tk] = code;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      for (const x of items) {
+        if (out[x.tk] === norm(x.shelf)) continue;
+        const { data, error: err } = await supabase
+          .from("packages")
+          .update({
+            shelf_number: out[x.tk] || null,
+            updated_by: user?.name || user?.email || "System",
+          })
+          .eq("tk", x.tk)
+          .select("tk");
+        if (err) throw err;
+        if (!data?.length)
+          throw new Error("Could not save the shelf (no access).");
+      }
+      emitCBToast(
+        "ok",
+        "Shelf updated",
+        items.map((x) => `${x.tk} → ${out[x.tk] || "no shelf"}`).join(" · "),
+      );
+      onSaved(out);
+    } catch (er) {
+      setError(er.message || "Save failed");
+      setBusy(false);
+    }
+  }
+  return (
+    <AppModal
+      title={items.some((x) => x.shelf) ? "Change Shelf" : "Assign Shelf"}
+      className="cbx-modal-fin"
+      onClose={onClose}
+      onSubmit={save}
+      error={error}
+      busy={busy}
+      submitLabel="Save"
+      busyLabel="Saving…"
+    >
+      <div className="space-y-3">
+        {items.map((x) => (
+          <div key={x.tk}>
+            <label className={LABEL_CLS}>
+              Shelf Number{items.length > 1 ? ` — ${x.tk}` : ""}
+            </label>
+            <input
+              autoFocus={x === items[0]}
+              value={vals[x.tk] ?? ""}
+              maxLength={12}
+              onChange={(e) =>
+                setVals((v) => ({ ...v, [x.tk]: e.target.value.toUpperCase() }))
+              }
+              placeholder="e.g. A9 (empty = remove)"
+              className={INPUT_CLS}
+            />
+            {items.length === 1 && (
+              <p className="mt-1 text-xs text-slate-500">
+                Tracking Number: <b>{x.tk}</b>
+              </p>
+            )}
+          </div>
+        ))}
+      </div>
+    </AppModal>
+  );
+}
+
 // Shipping method / Internal Warehouse / Customer Address rows.
 // Rendered inside a <dl className="cn-detail-info"> on BOTH detail pages.
 function DetailShippingRows({
@@ -37481,6 +37642,16 @@ function PackageDetail() {
                         />
                       </dd>
                     </div>
+                    <DetailShelfRow
+                      status={currentStage}
+                      items={[{ tk: data.tk, shelf: data.shelf_number }]}
+                      onSaved={(v) =>
+                        setLivePackage((p) => ({
+                          ...(p || data),
+                          shelf_number: v[data.tk] || null,
+                        }))
+                      }
+                    />
                     <div>
                       <dt>Destination</dt>
                       <dd>{destinationValue}</dd>
@@ -60185,108 +60356,88 @@ function CreateRoleModal({ open, roles, onClose, onCreate }) {
   }
 
   return (
-    <div
-      className="fixed inset-0 bg-ink-900/40 z-50 flex items-center justify-center px-4"
-      onClick={onClose}
-    >
-      <form
-        onSubmit={submit}
-        onClick={(e) => e.stopPropagation()}
-        className="bg-white rounded-md shadow-lg w-full max-w-md max-h-[90vh] overflow-y-auto"
-      >
-        <div className="px-5 py-4 border-b border-mist-200">
-          <h3 className="font-display font-bold text-base text-ink-900">
-            Create Role
-          </h3>
-        </div>
-        <div className="p-5 space-y-3.5">
-          {error && <p className="text-xs text-signal-red">{error}</p>}
-          <div>
-            <label className={LABEL_CLS}>Role Name</label>
+    <WalletModal title="Create Role" onClose={onClose}>
+      <form onSubmit={submit}>
+        <label className="block text-xs font-bold uppercase tracking-wide text-slate-500">
+          Role Name
+          <input
+            autoFocus
+            className="mt-1 h-11 w-full rounded-xl border border-slate-200 px-3 text-sm font-normal normal-case outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+            value={f.name ?? ""}
+            onChange={(e) => setF((v) => ({ ...v, name: e.target.value }))}
+          />
+        </label>
+        <div className="grid grid-cols-2 gap-3">
+          <label className="mt-3.5 block text-xs font-bold uppercase tracking-wide text-slate-500">
+            Level (hierarchy)
             <input
-              autoFocus
-              className={INPUT_CLS}
-              value={f.name ?? ""}
-              onChange={(e) => setF((v) => ({ ...v, name: e.target.value }))}
+              type="number"
+              min={1}
+              className="mt-1 h-11 w-full rounded-xl border border-slate-200 px-3 text-sm font-normal normal-case outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+              value={f.level ?? ""}
+              onChange={(e) => setF((v) => ({ ...v, level: e.target.value }))}
             />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className={LABEL_CLS}>Level (hierarchy)</label>
-              <input
-                type="number"
-                min={1}
-                className={INPUT_CLS}
-                value={f.level ?? ""}
-                onChange={(e) => setF((v) => ({ ...v, level: e.target.value }))}
+          </label>
+          <div className="mt-3.5 block text-xs font-bold uppercase tracking-wide text-slate-500">
+            Data Scope
+            <div className="mt-1 normal-case font-normal">
+              <CbSelect
+                value={f.scope}
+                onChange={(v) => setF((x) => ({ ...x, scope: v }))}
+                options={ROLE_SCOPES.map((x) => ({ value: x, label: x }))}
               />
             </div>
-            <div>
-              <label className={LABEL_CLS}>Data Scope</label>
-              <select
-                className={INPUT_CLS}
-                value={f.scope}
-                onChange={(e) => setF((v) => ({ ...v, scope: e.target.value }))}
-              >
-                {ROLE_SCOPES.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-            </div>
           </div>
-          <div>
-            <label className={LABEL_CLS}>Copy permissions from</label>
-            <select
-              className={INPUT_CLS}
+        </div>
+        <div className="mt-3.5 block text-xs font-bold uppercase tracking-wide text-slate-500">
+          Copy permissions from
+          <div className="mt-1 normal-case font-normal">
+            <CbSelect
               value={f.copyFrom}
-              onChange={(e) =>
-                setF((v) => ({ ...v, copyFrom: e.target.value }))
-              }
-            >
-              <option value="">— Start empty —</option>
-              {roles
-                .filter((r) => r.name !== SUPER_ADMIN)
-                .map((r) => (
-                  <option key={r.name} value={r.name}>
-                    {r.name}
-                  </option>
-                ))}
-            </select>
-          </div>
-          <div>
-            <label className={LABEL_CLS}>Description</label>
-            <input
-              className={INPUT_CLS}
-              value={f.description ?? ""}
-              onChange={(e) =>
-                setF((v) => ({ ...v, description: e.target.value }))
-              }
+              onChange={(v) => setF((x) => ({ ...x, copyFrom: v }))}
+              options={[
+                { value: "", label: "— Start empty —" },
+                ...roles
+                  .filter((r) => r.name !== SUPER_ADMIN)
+                  .map((r) => ({ value: r.name, label: r.name })),
+              ]}
             />
           </div>
-          <p className="text-xs text-ink-600/50">
-            Level is only for the organization hierarchy — permissions are
-            controlled explicitly in the matrix.
-          </p>
         </div>
-        <div className="flex items-center justify-end gap-2 px-5 py-4 border-t border-mist-200">
+        <label className="mt-3.5 block text-xs font-bold uppercase tracking-wide text-slate-500">
+          Description
+          <input
+            className="mt-1 h-11 w-full rounded-xl border border-slate-200 px-3 text-sm font-normal normal-case outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+            value={f.description ?? ""}
+            onChange={(e) =>
+              setF((v) => ({ ...v, description: e.target.value }))
+            }
+          />
+        </label>
+        <p className="mt-3 text-xs text-slate-500">
+          Level is only for the organization hierarchy — permissions are
+          controlled explicitly in the matrix.
+        </p>
+        {error && (
+          <p className="mt-3 text-xs font-semibold text-red-600">{error}</p>
+        )}
+        <div className="mt-5 flex justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
-            className="text-sm font-medium text-ink-700 px-3.5 py-2 rounded-md hover:bg-mist-50"
+            className="h-10 rounded-xl border border-slate-200 px-4 text-sm font-bold text-slate-600 hover:bg-slate-50"
           >
             Cancel
           </button>
           <button
             disabled={busy}
-            className="text-sm font-medium bg-signal-blue text-white px-3.5 py-2 rounded-md disabled:opacity-60"
+            className="h-10 rounded-xl bg-blue-600 px-5 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-40"
           >
-            Create Role
+            {busy ? "Saving…" : "Create Role"}
           </button>
         </div>
       </form>
-    </div>
+    </WalletModal>
   );
 }
 
@@ -73513,7 +73664,7 @@ function CnOrderDetailPage() {
           supabase
             .from("packages")
             .select(
-              "tk,status,freight_fee,paid_amount,package_type,size_class,length_cm,width_cm,height_cm,cbm,package_count,freight_overridden",
+              "tk,status,shelf_number,freight_fee,paid_amount,package_type,size_class,length_cm,width_cm,height_cm,cbm,package_count,freight_overridden",
             )
             .eq("cn_order_id", data.id),
           // "Request Shipping Payment" flag (needs cn-ship-pay-request.sql;
@@ -73544,6 +73695,7 @@ function CnOrderDetailPage() {
               tk: m.tk,
               status: TK_TO_CN_STATUS[m.status] || m.status,
               tk_status: m.status,
+              shelf_number: m.shelf_number,
               freight_fee: m.freight_fee,
               paid_amount: m.paid_amount,
               package_type: m.package_type,
@@ -74760,6 +74912,15 @@ function CnOrderDetailPage() {
                       )}
                     </dd>
                   </div>
+                  {!isPlaceholder && (
+                    <DetailShelfRow
+                      status={cnStaffTableStatus(row)}
+                      items={parcels
+                        .filter((x) => x.tk)
+                        .map((x) => ({ tk: x.tk, shelf: x.shelf_number }))}
+                      onSaved={() => load()}
+                    />
+                  )}
                   {!hasItems && (
                     <>
                       <div>
@@ -102845,7 +103006,7 @@ function ShopImageManager({ images, onChange, disabled }) {
         ))}
         {!disabled && images.length < SHOP_MAX_IMAGES && (
           <label
-            className={`grid aspect-square cursor-pointer place-items-center rounded-xl border-2 border-dashed border-slate-300 text-center text-xs font-semibold text-slate-500 hover:border-blue-400 hover:text-blue-600 ${busy ? "pointer-events-none opacity-60" : ""}`}
+            className={`relative grid aspect-square cursor-pointer place-items-center overflow-hidden rounded-xl border-2 border-dashed border-slate-300 text-center text-xs font-semibold text-slate-500 hover:border-blue-400 hover:text-blue-600 ${busy ? "pointer-events-none opacity-60" : ""}`}
           >
             <span>
               <Icons.ImagePlus size={22} className="mx-auto mb-1" />
@@ -102855,7 +103016,7 @@ function ShopImageManager({ images, onChange, disabled }) {
               type="file"
               multiple
               accept="image/jpeg,image/png,image/webp"
-              className="sr-only"
+              className="absolute left-0 top-0 h-px w-px opacity-0"
               aria-label="Upload photos"
               disabled={busy}
               onChange={onFiles}
