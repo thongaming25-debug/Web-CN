@@ -53767,6 +53767,69 @@ const CustomerApp = (() => {
     );
   }
 
+  // Telegram bot link (Settings): deep link  t.me/<bot>?start=<code>
+  function TelegramMenuRow() {
+    const { tr } = useApp();
+    const [st, setSt] = useState(null); // { linked, username, bot_username }
+    const [busy, setBusy] = useState(false);
+    const load = async () => {
+      if (!supabase) return;
+      const { data } = await supabase.rpc("telegram_my_status");
+      setSt(data || null);
+    };
+    useEffect(() => {
+      load();
+      const onVis = () => document.visibilityState === "visible" && load();
+      document.addEventListener("visibilitychange", onVis);
+      return () => document.removeEventListener("visibilitychange", onVis);
+    }, []);
+    if (!st || !st.bot_username) return null; // bot not set up yet
+    const onClick = async () => {
+      if (busy) return;
+      setBusy(true);
+      try {
+        if (st.linked) {
+          const { error } = await supabase.rpc("telegram_unlink");
+          if (error) throw error;
+          emitCBToast("ok", tr("Telegram unlinked", "បានផ្តាច់ Telegram"));
+          await load();
+        } else {
+          const { data: code, error } =
+            await supabase.rpc("telegram_link_code");
+          if (error || !code) throw error || new Error("No code");
+          window.open(
+            `https://t.me/${st.bot_username}?start=${code}`,
+            "_blank",
+            "noopener",
+          );
+        }
+      } catch (e) {
+        emitCBToast(
+          "err",
+          tr("Could not change Telegram", "មិនអាចប្តូរ Telegram បានទេ"),
+          e?.message || "",
+        );
+      } finally {
+        setBusy(false);
+      }
+    };
+    return (
+      <MenuRow
+        icon={Icons.Send}
+        tone="sky"
+        label={tr("Telegram notifications", "ការជូនដំណឹង Telegram")}
+        value={
+          st.linked
+            ? st.username
+              ? `@${st.username}`
+              : tr("Linked", "បានភ្ជាប់")
+            : tr("Link", "ភ្ជាប់")
+        }
+        onClick={onClick}
+      />
+    );
+  }
+
   // ---------- Profile ----------
   // Account overview only. Language / Appearance / Change Password / Log Out
   // live on the Settings page (gear icon, top right).
@@ -54266,6 +54329,7 @@ const CustomerApp = (() => {
               onClick={() => setLangOpen(true)}
             />
             <PushMenuRow />
+            <TelegramMenuRow />
             <InstallMenuRow />
             <MenuRow
               icon={Icons.Snowflake || Icons.Sparkles}
@@ -59670,6 +59734,286 @@ create policy customer_roles_manage_current on public.customer_roles
 // supabase_telegram_register_bot.sql. The token is write-only: it is saved in
 // the database and never sent back to the browser.
 // ============================================================
+// Customer notification bot (shipment / shop order updates sent to each customer).
+// Token is write-only; "Save & Connect" registers the webhook and reads the bot's name.
+function CustomerBotCard({ canManage }) {
+  const [loading, setLoading] = useState(true);
+  const [info, setInfo] = useState(null);
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const [rules, setRules] = useState([]); // [{kind,status,enabled}]
+  const input =
+    "h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-blue-500 disabled:bg-slate-50";
+
+  const load = async () => {
+    if (!supabase) return setLoading(false);
+    const { data, error } = await supabase.rpc("tg_cust_bot_get");
+    if (error) setMsg({ ok: false, text: error.message });
+    else setInfo(data);
+    const { data: rl } = await supabase.rpc("tg_status_list");
+    if (Array.isArray(rl)) setRules(rl);
+    setLoading(false);
+  };
+  const setRule = async (r) => {
+    const next = !r.enabled;
+    setRules((cur) =>
+      cur.map((x) =>
+        x.kind === r.kind && x.status === r.status
+          ? { ...x, enabled: next }
+          : x,
+      ),
+    );
+    const { error } = await supabase.rpc("tg_status_set", {
+      p_kind: r.kind,
+      p_status: r.status,
+      p_enabled: next,
+    });
+    if (error) {
+      setMsg({ ok: false, text: error.message });
+      load();
+    }
+  };
+  const SHOP_LABEL = {
+    "Accepted / Preparing Order": "Accepted / Preparing Order",
+    Delivery: "Out for Delivery",
+    "Complete Order": "Completed",
+  };
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const waitFor = async (rid) => {
+    for (let i = 0; i < 12; i += 1) {
+      await new Promise((r) => setTimeout(r, 1000));
+      const { data: res } = await supabase.rpc("tg_cust_bot_result", {
+        p_id: rid,
+      });
+      if (res?.done) return res;
+    }
+    return null;
+  };
+
+  const connect = async (rpc, args) => {
+    setBusy(true);
+    setMsg(null);
+    const { data: rid, error } = await supabase.rpc(rpc, args);
+    if (error) {
+      setBusy(false);
+      return setMsg({ ok: false, text: error.message });
+    }
+    if (rid) {
+      const res = await waitFor(rid);
+      const b = res?.body;
+      if (b?.ok)
+        setMsg({
+          ok: true,
+          text: `Connected to @${b.bot}. Customers can now link from the app (Settings → Telegram).`,
+        });
+      else
+        setMsg({
+          ok: false,
+          text:
+            b?.error ||
+            (res
+              ? `Could not connect (HTTP ${res.status})`
+              : "No answer yet — press Reconnect."),
+        });
+    } else setMsg({ ok: true, text: "Saved." });
+    setToken("");
+    setBusy(false);
+    load();
+  };
+
+  const toggle = async () => {
+    setBusy(true);
+    const { error } = await supabase.rpc("tg_cust_bot_save", {
+      p_token: "",
+      p_enabled: !info.enabled,
+    });
+    setBusy(false);
+    if (error) return setMsg({ ok: false, text: error.message });
+    load();
+  };
+
+  const exists = !!info?.exists;
+  return (
+    <div className="mt-6 max-w-2xl rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="flex items-center justify-between gap-4 border-b border-slate-100 pb-4">
+        <div>
+          <div className="font-extrabold text-slate-900">
+            Customer notification bot
+          </div>
+          <div className="text-xs text-slate-500">
+            {loading
+              ? "Loading…"
+              : !exists
+                ? "Not set up yet"
+                : info.enabled
+                  ? `Enabled${info.bot_username ? ` — @${info.bot_username}` : ""}`
+                  : "Disabled — customers cannot link and no messages are sent"}
+          </div>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={!!info?.enabled}
+          disabled={!canManage || !exists || busy}
+          title={exists ? "Enable / disable" : "Save the bot token first"}
+          onClick={toggle}
+          className={`relative h-7 w-12 shrink-0 rounded-full transition-colors disabled:opacity-40 ${info?.enabled ? "bg-emerald-500" : "bg-slate-300"}`}
+        >
+          <span
+            className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${info?.enabled ? "left-[22px]" : "left-0.5"}`}
+          />
+        </button>
+      </div>
+
+      <p className="pt-4 text-sm text-slate-500">
+        Sends Shipment / Parse Link / Shop order updates to each customer who
+        links Telegram in the app — in the customer's own language (Khmer,
+        English or Chinese).
+      </p>
+
+      <div className="space-y-4 pt-4">
+        <label className="block">
+          <span className="mb-1 block text-sm font-bold text-slate-700">
+            Bot Token
+          </span>
+          <input
+            type="password"
+            autoComplete="off"
+            disabled={!canManage || loading}
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+            placeholder={
+              exists
+                ? `Saved (ends with …${info.token_hint}) — leave blank to keep`
+                : "123456789:ABC-DEF… (from @BotFather)"
+            }
+            className={`${input} font-mono`}
+          />
+        </label>
+        {exists && info.bot_username && (
+          <div className="grid grid-cols-3 gap-3 text-center text-sm">
+            <div className="rounded-xl bg-slate-50 p-3">
+              <div className="text-xs text-slate-500">Bot</div>
+              <a
+                href={`https://t.me/${info.bot_username}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-bold text-blue-600 hover:underline"
+              >
+                @{info.bot_username}
+              </a>
+            </div>
+            <div className="rounded-xl bg-slate-50 p-3">
+              <div className="text-xs text-slate-500">Linked customers</div>
+              <div className="font-bold text-slate-900">{info.linked}</div>
+            </div>
+            <div className="rounded-xl bg-slate-50 p-3">
+              <div className="text-xs text-slate-500">Failed / pending</div>
+              <div className="font-bold text-slate-900">
+                {info.failed} / {info.pending}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {rules.length > 0 && (
+        <div className="mt-5 border-t border-slate-100 pt-4">
+          <div className="mb-1 text-sm font-extrabold text-slate-900">
+            Send a message when status changes to
+          </div>
+          <p className="mb-3 text-xs text-slate-500">
+            Turn a status off to skip it — customers will not get a message for
+            it.
+          </p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {[
+              ["package", "Shipment / Parse Link"],
+              ["shop", "Shop Order (starts when we accept the order)"],
+            ].map(([kind, title]) => (
+              <div
+                key={kind}
+                className="rounded-xl border border-slate-200 p-3"
+              >
+                <div className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">
+                  {title}
+                </div>
+                <div className="space-y-1.5">
+                  {rules
+                    .filter((r) => r.kind === kind)
+                    .map((r) => (
+                      <label
+                        key={r.status}
+                        className="flex cursor-pointer items-center justify-between gap-3 rounded-lg px-2 py-1.5 hover:bg-slate-50"
+                      >
+                        <span className="text-sm font-medium text-slate-800">
+                          {kind === "shop"
+                            ? SHOP_LABEL[r.status] || r.status
+                            : r.status}
+                        </span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={r.enabled}
+                          disabled={!canManage}
+                          onClick={() => setRule(r)}
+                          className={`relative h-6 w-10 shrink-0 rounded-full transition-colors disabled:opacity-40 ${r.enabled ? "bg-emerald-500" : "bg-slate-300"}`}
+                        >
+                          <span
+                            className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${r.enabled ? "left-[18px]" : "left-0.5"}`}
+                          />
+                        </button>
+                      </label>
+                    ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {msg && (
+        <p
+          className={`mt-4 rounded-xl px-3 py-2.5 text-sm font-semibold ${msg.ok ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`}
+        >
+          {msg.text}
+        </p>
+      )}
+
+      <div className="mt-5 flex flex-wrap gap-2">
+        <button
+          type="button"
+          disabled={
+            !canManage ||
+            busy ||
+            (!exists && !token.trim()) ||
+            (exists && !token.trim())
+          }
+          onClick={() =>
+            connect("tg_cust_bot_save", { p_token: token, p_enabled: true })
+          }
+          className="h-11 rounded-xl bg-blue-600 px-5 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-40"
+        >
+          {busy ? "Connecting…" : "Save & Connect"}
+        </button>
+        <button
+          type="button"
+          disabled={!canManage || !exists || busy}
+          onClick={() => connect("tg_cust_bot_setup", {})}
+          className="h-11 rounded-xl border border-slate-200 bg-white px-5 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+        >
+          Reconnect
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function TelegramBotsPage() {
   const { user } = useAuth();
   const canManage = hasPermission(user, "role.manage");
@@ -59902,6 +60246,7 @@ function TelegramBotsPage() {
           </button>
         </div>
       </div>
+      <CustomerBotCard canManage={canManage} />
     </div>
   );
 }
