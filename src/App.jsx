@@ -13362,7 +13362,7 @@ function BranchSummaryStrip({ rows }) {
     "mt-1 font-display text-[28px] leading-tight font-bold text-ink-900 tabular-nums";
   const subCls = "mt-3 text-xs text-ink-600/70";
   return (
-    <div className="cbx-kpi-strip">
+    <div className="cbx-kpi-strip cbx-kpi-pro">
       <div className="cbx-kpi-cell">
         <div className={labelCls}>Fee to collect</div>
         <div className={valueCls}>{usd(fee)}</div>
@@ -13470,7 +13470,7 @@ function ArrivedSummaryStrip({ rows, arrivedStatus }) {
     </div>
   );
   return (
-    <div className="cbx-kpi-strip">
+    <div className="cbx-kpi-strip cbx-kpi-pro">
       <div className="cbx-kpi-cell">
         <div className={labelCls}>Shipping fee</div>
         <div className={valueCls}>{usd(fee)}</div>
@@ -13522,7 +13522,7 @@ function ArrivedListingSkeleton() {
           ))}
         </div>
       </div>
-      <div className="cbx-kpi-strip">
+      <div className="cbx-kpi-strip cbx-kpi-pro">
         {[0, 1, 2].map((i) => (
           <div key={i} className="cbx-kpi-cell space-y-3">
             <Skeleton className="h-3 w-20" delay={i * 70} />
@@ -19054,18 +19054,26 @@ const TONES = {
 };
 
 // One connected KPI strip (cells separated by thin dividers). Used by list pages.
+const STAT_TONE_HEX = {
+  blue: "#2563eb",
+  amber: "#d97706",
+  teal: "#059669",
+  red: "#dc2626",
+  ink: "#475569",
+  violet: "#7c3aed",
+};
+
 function StatStrip({ items }) {
   return (
-    <div className="cbx-kpi-strip">
+    <div className="cbx-kpi-strip cbx-kpi-pro">
       {items.map((s) => {
         const Icon = Icons[s.icon] || Icons.Circle;
+        const kc = STAT_TONE_HEX[s.tone || "ink"] || STAT_TONE_HEX.ink;
         const inner = (
           <>
             <div className="flex items-center gap-2.5">
-              <span
-                className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${TONES[s.tone || "ink"] || TONES.ink}`}
-              >
-                <Icon size={17} />
+              <span className="cbx-kpi-ico">
+                <Icon size={18} strokeWidth={2} />
               </span>
               <span className="text-[14px] font-medium text-ink-600/70 leading-tight">
                 {s.label}
@@ -19099,12 +19107,13 @@ function StatStrip({ items }) {
             key={s.label}
             to={s.to}
             className="cbx-kpi-cell cbx-kpi-link"
+            style={{ "--kc": kc }}
             aria-label={`${s.label}: ${s.value}`}
           >
             {inner}
           </Link>
         ) : (
-          <div key={s.label} className="cbx-kpi-cell">
+          <div key={s.label} className="cbx-kpi-cell" style={{ "--kc": kc }}>
             {inner}
           </div>
         );
@@ -19117,12 +19126,13 @@ function StatCard({ icon, label, value, unit, tone = "ink", delta, to }) {
   const Icon = Icons[icon] || Icons.Circle;
   const Arrow = Icons.ArrowUpRight || Icons.ChevronRight || Icons.Circle;
   const card = (
-    <div className="cb-surface cb-card cb-stat p-4 shadow-panel">
+    <div
+      className="cb-surface cb-card cb-stat cb-stat-pro p-4 shadow-panel"
+      style={{ "--kc": STAT_TONE_HEX[tone] || STAT_TONE_HEX.ink }}
+    >
       <div className="flex items-center gap-3">
-        <div
-          className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ring-4 ring-white shadow-sm ${TONES[tone]}`}
-        >
-          <Icon size={18} strokeWidth={2.25} />
+        <div className="cbx-kpi-ico">
+          <Icon size={18} strokeWidth={2} />
         </div>
         <div className="text-[13px] font-medium text-ink-600/70 leading-tight">
           {label}
@@ -26278,7 +26288,7 @@ function OutboundFeeStrip({ rows, lead }) {
   const valueCls =
     "mt-1 font-display text-[28px] leading-tight font-bold text-ink-900 tabular-nums";
   return (
-    <div className="cbx-kpi-strip">
+    <div className="cbx-kpi-strip cbx-kpi-pro">
       {lead && (
         <div className="cbx-kpi-cell">
           <div className={labelCls}>{lead.label}</div>
@@ -30183,41 +30193,85 @@ function finPurchaseCost(row) {
 
 // One titled group of figures (Top Up, Payment By Wallet, ...). The item
 // flagged `grand` is the total of the group and is highlighted.
+const FIN_GROUP_PALETTE = [
+  "#2563eb",
+  "#7c3aed",
+  "#d97706",
+  "#0891b2",
+  "#db2777",
+  "#4f46e5",
+];
+const FIN_GROUP_ICONS = ["Wallet", "Receipt", "CircleDollarSign", "Coins"];
 function FinancialGroup({ icon, title, items, note }) {
+  const gi =
+    [...String(title)].reduce((n, c) => n + c.charCodeAt(0), 0) %
+    FIN_GROUP_PALETTE.length;
+  const gc = FIN_GROUP_PALETTE[gi];
   return (
-    <section className="jz-fin-group cb-surface overflow-hidden rounded-2xl border border-mist-100">
-      <div className="flex items-center gap-3 border-b border-mist-100 px-4 py-3.5 sm:px-5">
-        <Icon name={icon} size={18} className="text-ink-800" />
-        <h2 className="font-semibold text-ink-900">{title}</h2>
+    <section className="jz-fin-group space-y-3" style={{ "--kc": gc }}>
+      <div className="flex items-center gap-3">
+        <span className="jz-pro-gicon">
+          <Icon name={icon} size={19} />
+        </span>
+        <h2 className="text-base font-semibold text-ink-900">{title}</h2>
       </div>
-      <div className="grid grid-cols-2 lg:grid-cols-4">
-        {items.map((it) => (
-          <div
-            key={it.label}
-            className={`min-w-0 border-b border-r border-mist-100 px-4 py-4 sm:px-5 ${it.grand ? "bg-emerald-50/50" : ""}`}
-          >
-            <p className="truncate text-sm text-ink-600/70">{it.label}</p>
-            <p
-              className={`mt-2 text-2xl font-semibold tabular-nums ${it.grand ? (it.tone === "red" ? "text-red-700" : "text-emerald-700") : "text-ink-900"}`}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {items.map((it, i) => {
+          const kc = it.grand
+            ? it.tone === "red"
+              ? "#dc2626"
+              : "#059669"
+            : FIN_GROUP_PALETTE[(gi + i + 1) % FIN_GROUP_PALETTE.length];
+          return (
+            <div
+              key={it.label}
+              className={`jz-pro-stat jz-fin-stat min-w-0 rounded-2xl border border-mist-100 p-4 sm:p-5 ${it.grand ? "is-grand" : ""}`}
+              style={{ "--kc": kc }}
             >
-              {it.value}
-            </p>
-            {it.hint && (
-              <p className="mt-1 text-[11px] leading-4 text-ink-600/50">
-                {it.hint}
+              <div className="flex items-start justify-between gap-3">
+                <p className="text-sm font-medium text-ink-600/75">
+                  {it.label}
+                </p>
+                <span className="cbx-kpi-ico">
+                  <Icon
+                    name={
+                      it.grand
+                        ? it.tone === "red"
+                          ? "TrendingDown"
+                          : "TrendingUp"
+                        : FIN_GROUP_ICONS[i % FIN_GROUP_ICONS.length]
+                    }
+                    size={17}
+                  />
+                </span>
+              </div>
+              <p
+                className={`mt-3 text-2xl font-semibold tabular-nums ${it.grand ? (it.tone === "red" ? "text-red-700" : "text-emerald-700") : "text-ink-900"}`}
+              >
+                {it.value}
               </p>
-            )}
-          </div>
-        ))}
+              {it.hint && (
+                <p className="mt-1 text-xs leading-5 text-ink-600/55">
+                  {it.hint}
+                </p>
+              )}
+            </div>
+          );
+        })}
       </div>
-      {note && (
-        <p className="px-4 py-2.5 text-[11px] leading-4 text-ink-600/55 sm:px-5">
-          {note}
-        </p>
-      )}
+      {note && <p className="text-[11px] leading-4 text-ink-600/55">{note}</p>}
     </section>
   );
 }
+
+const FIN_TONE_HEX = {
+  blue: "#2563eb",
+  green: "#059669",
+  amber: "#d97706",
+  red: "#dc2626",
+  violet: "#7c3aed",
+  slate: "#475569",
+};
 
 function FinancialStat({ label, value, detail, tone = "blue", icon }) {
   const tones = {
@@ -30229,14 +30283,15 @@ function FinancialStat({ label, value, detail, tone = "blue", icon }) {
     slate: "bg-slate-100 text-slate-600 ring-slate-200",
   };
   return (
-    <div className="jz-fin-stat cb-surface min-w-0 rounded-2xl border border-mist-100 p-4 sm:p-5 shadow-sm">
+    <div
+      className="jz-fin-stat jz-pro-stat cb-surface min-w-0 rounded-2xl border border-mist-100 p-4 sm:p-5 shadow-sm"
+      style={{ "--kc": FIN_TONE_HEX[tone] || FIN_TONE_HEX.blue }}
+    >
       <div className="flex items-start justify-between gap-3">
         <p className="text-xs sm:text-sm font-medium text-ink-600/70">
           {label}
         </p>
-        <span
-          className={`jz-fin-icon grid h-9 w-9 shrink-0 place-items-center rounded-xl ring-1 ${tones[tone] || tones.blue}`}
-        >
+        <span className="jz-fin-icon cbx-kpi-ico">
           <Icon name={icon || "Wallet"} size={17} />
         </span>
       </div>
@@ -72734,17 +72789,22 @@ function CnOrdersPage() {
           be incomplete.
         </div>
       )}
-      <div className="cbx-kpi-strip">
+      <div className="cbx-kpi-strip cbx-kpi-pro">
         {stats.map(([label, value, color, quickKey]) => {
           const StatIcon = Icons[CN_STAT_ICONS[label]];
+          const accent =
+            (/(red|rose)/.test(color) && "#dc2626") ||
+            (/sky/.test(color) && "#0284c7") ||
+            (/violet|purple/.test(color) && "#7c3aed") ||
+            (/emerald|green|teal/.test(color) && "#059669") ||
+            (/amber|orange|yellow/.test(color) && "#d97706") ||
+            "#2563eb";
           const body = (
             <>
               <div className="flex items-center gap-2.5">
                 {StatIcon && (
-                  <span
-                    className={`w-8 h-8 shrink-0 rounded-full bg-mist-100 grid place-items-center ${color}`}
-                  >
-                    <StatIcon size={17} />
+                  <span className="cbx-kpi-ico">
+                    <StatIcon size={18} strokeWidth={2} />
                   </span>
                 )}
                 <p className="text-[14px] font-medium text-ink-600/70 leading-tight">
@@ -72760,7 +72820,11 @@ function CnOrdersPage() {
           );
           if (activeTab !== "orders" || quickKey === undefined)
             return (
-              <div key={label} className="cbx-kpi-cell min-w-0">
+              <div
+                key={label}
+                className="cbx-kpi-cell min-w-0"
+                style={{ "--kc": accent }}
+              >
                 {body}
               </div>
             );
@@ -72771,6 +72835,7 @@ function CnOrdersPage() {
               type="button"
               onClick={() => setQuick(isOn ? "" : quickKey)}
               title={quickKey ? "Click to filter the table" : "Show all orders"}
+              style={{ "--kc": accent }}
               className={`cbx-kpi-cell cbx-kpi-link min-w-0 text-left${isOn ? " is-on" : ""}`}
             >
               {body}
@@ -80721,7 +80786,19 @@ function BoKpi({ label, value, hint, tone = "slate" }) {
     amber: "text-amber-600",
   };
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+    <div
+      className="jz-pc rounded-2xl p-4"
+      style={{
+        "--kc":
+          {
+            slate: "#475569",
+            green: "#059669",
+            red: "#dc2626",
+            blue: "#2563eb",
+            amber: "#d97706",
+          }[tone] || "#2563eb",
+      }}
+    >
       <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
         {label}
       </div>
@@ -89628,10 +89705,19 @@ function LoyaltyPage() {
   const stat = (icon, tone, label, value) => {
     const Ic = Icons[icon];
     return (
-      <div className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div
-          className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${tone}`}
-        >
+      <div
+        className="jz-pc flex items-center gap-4 rounded-2xl p-5"
+        style={{
+          "--kc": /emerald/.test(tone)
+            ? "#059669"
+            : /red/.test(tone)
+              ? "#dc2626"
+              : /amber/.test(tone)
+                ? "#d97706"
+                : "#2563eb",
+        }}
+      >
+        <div className="cbx-kpi-ico" style={{ width: 48, height: 48 }}>
           <Ic size={22} />
         </div>
         <div className="min-w-0">
@@ -92145,10 +92231,23 @@ function PaymentGatewayPage() {
   const stat = (icon, tone, label, value, hint) => {
     const Ic = Icons[icon] || Icons.Circle;
     return (
-      <div className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div
-          className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-white ${tone}`}
-        >
+      <div
+        className="jz-pc flex items-center gap-4 rounded-2xl p-5"
+        style={{
+          "--kc": /emerald|green|teal/.test(tone)
+            ? "#059669"
+            : /red|rose/.test(tone)
+              ? "#dc2626"
+              : /amber|orange|yellow/.test(tone)
+                ? "#d97706"
+                : /violet|purple|indigo/.test(tone)
+                  ? "#7c3aed"
+                  : /slate|gray/.test(tone)
+                    ? "#475569"
+                    : "#2563eb",
+        }}
+      >
+        <div className="cbx-kpi-ico" style={{ width: 48, height: 48 }}>
           <Ic size={20} />
         </div>
         <div className="min-w-0">
@@ -93909,8 +94008,8 @@ function PaymentsPage() {
         Payments
       </h1>
 
-      <div className="mb-5 grid overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm sm:grid-cols-2 xl:grid-cols-4">
-        <div className="border-b border-slate-200 p-5 xl:border-b-0 xl:border-r">
+      <div className="mb-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="jz-pc rounded-2xl p-5" style={{ "--kc": "#2563eb" }}>
           <div className="text-xs font-semibold text-slate-500">Paid (net)</div>
           <div className="mt-1 text-2xl font-medium text-slate-900">
             {ready ? money(st.net) : "—"}
@@ -93932,7 +94031,7 @@ function PaymentsPage() {
             </div>
           </div>
         </div>
-        <div className="border-b border-slate-200 p-5 sm:border-l-0 xl:border-b-0 xl:border-r">
+        <div className="jz-pc rounded-2xl p-5" style={{ "--kc": "#059669" }}>
           <div className="text-xs font-semibold text-slate-500">
             Paid by Customer
           </div>
@@ -93944,7 +94043,7 @@ function PaymentsPage() {
             {dash(st.customerN)} payments
           </div>
         </div>
-        <div className="border-b border-slate-200 p-5 sm:border-b-0 xl:border-r">
+        <div className="jz-pc rounded-2xl p-5" style={{ "--kc": "#7c3aed" }}>
           <div className="text-xs font-semibold text-slate-500">
             Paid by Admin
           </div>
@@ -93956,7 +94055,7 @@ function PaymentsPage() {
             {dash(st.adminN)} payments
           </div>
         </div>
-        <div className="p-5">
+        <div className="jz-pc rounded-2xl p-5" style={{ "--kc": "#d97706" }}>
           <div className="text-xs font-semibold text-slate-500">Payments</div>
           <div className="mt-1 text-2xl font-medium text-slate-900">
             {ready ? st.count.toLocaleString("en-US") : "—"}
@@ -96658,10 +96757,23 @@ function WalletTopUpPage() {
   const stat = (icon, tone, label, value) => {
     const Ic = Icons[icon];
     return (
-      <div className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div
-          className={`flex h-12 w-12 items-center justify-center rounded-xl text-white ${tone}`}
-        >
+      <div
+        className="jz-pc flex items-center gap-4 rounded-2xl p-5"
+        style={{
+          "--kc": /emerald|green|teal/.test(tone)
+            ? "#059669"
+            : /red|rose/.test(tone)
+              ? "#dc2626"
+              : /amber|orange|yellow/.test(tone)
+                ? "#d97706"
+                : /violet|purple|indigo/.test(tone)
+                  ? "#7c3aed"
+                  : /slate|gray/.test(tone)
+                    ? "#475569"
+                    : "#2563eb",
+        }}
+      >
+        <div className="cbx-kpi-ico" style={{ width: 48, height: 48 }}>
           <Ic size={20} />
         </div>
         <div>
@@ -105570,7 +105682,20 @@ function ShopInventoryPage() {
   const lowN = lean.filter((r) => stateOf(r) === "low").length;
   const outN = lean.filter((r) => stateOf(r) === "out").length;
   const stat = (label, value, tone) => (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+    <div
+      className="jz-pc rounded-2xl p-4"
+      style={{
+        "--kc": /red/.test(tone || "")
+          ? "#dc2626"
+          : /amber/.test(tone || "")
+            ? "#d97706"
+            : {
+                Variants: "#2563eb",
+                "On hand (units)": "#059669",
+                "Reserved (units)": "#7c3aed",
+              }[label] || "#475569",
+      }}
+    >
       <div className="text-xs font-semibold text-slate-500">{label}</div>
       <div className={`text-2xl font-extrabold ${tone || "text-slate-900"}`}>
         {value}
@@ -108381,7 +108506,11 @@ function useShopRange(initial = "30d") {
 function ShopKpi({ label, value, hint, tone, sub, to }) {
   const body = (
     <div
-      className={`h-full rounded-2xl border bg-white p-4 shadow-sm ${tone === "warn" ? "border-amber-300" : tone === "bad" ? "border-red-300" : "border-slate-200"}`}
+      className="jz-pc h-full rounded-2xl p-4"
+      style={{
+        "--kc":
+          tone === "warn" ? "#d97706" : tone === "bad" ? "#dc2626" : "#2563eb",
+      }}
       title={hint}
     >
       <div className="text-xs font-semibold text-slate-500">{label}</div>
@@ -110969,6 +111098,46 @@ html.cb-admin-dark .cb-app :is(.cb-card,.cb-surface,.cbx-card){background:var(--
 .cb-app .cbx-kpi-cell{padding:22px 24px;}
 .cb-app .cbx-kpi-cell.is-on{box-shadow:inset 0 -3px 0 var(--cbx-blue);background:var(--cbx-blue-soft);}
 .cb-app .cbx-kpi-cell:focus-visible{outline:2px solid var(--cbx-blue);outline-offset:-3px;}
+/* Premium KPI cards (CN Purchase Orders): separate soft cards, tinted icon tile, accent bar. */
+.cb-app .cbx-kpi-strip.cbx-kpi-pro{gap:16px;background:transparent;border:0;box-shadow:none;overflow:visible;border-radius:0;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));}
+.cb-app .cbx-kpi-pro .cbx-kpi-cell{position:relative;overflow:hidden;border:1px solid var(--cbx-border,#e8edf4);border-radius:18px;padding:20px 22px 22px;background:linear-gradient(160deg,color-mix(in srgb,var(--kc) 7%,#fff) 0%,var(--cbx-card,#fff) 58%);box-shadow:0 1px 2px rgba(15,23,42,.04),0 6px 18px -8px rgba(15,23,42,.10);transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease;}
+.cb-app .cbx-kpi-pro .cbx-kpi-cell::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:linear-gradient(90deg,var(--kc),color-mix(in srgb,var(--kc) 35%,transparent));opacity:.9;}
+.cb-app .cbx-kpi-pro .cbx-kpi-cell::after{content:"";position:absolute;right:-28px;top:-28px;width:96px;height:96px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--kc) 14%,transparent),transparent 70%);pointer-events:none;}
+.cb-app .cbx-kpi-pro .cbx-kpi-link:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--kc) 35%,var(--cbx-border,#e8edf4));box-shadow:0 2px 4px rgba(15,23,42,.05),0 14px 28px -10px color-mix(in srgb,var(--kc) 35%,transparent);}
+.cb-app .cbx-kpi-pro .cbx-kpi-cell.is-on{background:linear-gradient(160deg,color-mix(in srgb,var(--kc) 13%,#fff),var(--cbx-card,#fff) 70%);box-shadow:0 0 0 2px var(--kc),0 10px 24px -10px color-mix(in srgb,var(--kc) 40%,transparent);}
+.cb-app .cbx-kpi-pro .cbx-kpi-ico{display:grid;place-items:center;width:36px;height:36px;flex:none;border-radius:11px;color:var(--kc);background:color-mix(in srgb,var(--kc) 12%,#fff);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--kc) 18%,transparent);}
+.cb-app .cbx-kpi-pro .cbx-kpi-cell p:first-child{font-size:13px;font-weight:600;letter-spacing:.01em;}
+.cb-app .cbx-kpi-pro .cbx-kpi-cell :is(p,span,div).font-display{font-size:34px;letter-spacing:-.02em;margin-top:16px;position:relative;z-index:1;}
+.cb-app .cbx-kpi-pro .cbx-kpi-cell{--kc:#2563eb;}
+.cb-app .cb-stat.cb-stat-pro{position:relative;overflow:hidden;border:1px solid var(--cbx-border,#e8edf4);border-top:1px solid var(--cbx-border,#e8edf4);border-radius:18px;padding:20px 22px 22px;background:linear-gradient(160deg,color-mix(in srgb,var(--kc) 7%,#fff) 0%,var(--cbx-card,#fff) 58%);box-shadow:0 1px 2px rgba(15,23,42,.04),0 6px 18px -8px rgba(15,23,42,.10)!important;transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease;}
+.cb-app .cb-stat.cb-stat-pro::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:linear-gradient(90deg,var(--kc),color-mix(in srgb,var(--kc) 35%,transparent));}
+.cb-app .cb-stat.cb-stat-pro::after{content:"";position:absolute;right:-28px;top:-28px;width:96px;height:96px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--kc) 14%,transparent),transparent 70%);pointer-events:none;}
+.cb-app .cbx-kpi-link:hover .cb-stat.cb-stat-pro{transform:translateY(-2px);border-color:color-mix(in srgb,var(--kc) 35%,var(--cbx-border,#e8edf4));box-shadow:0 2px 4px rgba(15,23,42,.05),0 14px 28px -10px color-mix(in srgb,var(--kc) 35%,transparent)!important;}
+.cb-app .cb-stat.cb-stat-pro .cbx-kpi-ico{display:grid;place-items:center;width:36px;height:36px;flex:none;border-radius:11px;color:var(--kc);background:color-mix(in srgb,var(--kc) 12%,#fff);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--kc) 18%,transparent);}
+.jz-pc{position:relative;overflow:hidden;border:1px solid var(--cbx-border,#e8edf4);background:linear-gradient(160deg,color-mix(in srgb,var(--kc,#2563eb) 7%,#fff) 0%,var(--cbx-card,#fff) 58%);box-shadow:0 1px 2px rgba(15,23,42,.04),0 6px 18px -8px rgba(15,23,42,.10);transition:transform .18s ease,box-shadow .18s ease;}
+.jz-pc::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:linear-gradient(90deg,var(--kc,#2563eb),color-mix(in srgb,var(--kc,#2563eb) 35%,transparent));}
+.jz-pc::after{content:"";position:absolute;right:-28px;top:-28px;width:96px;height:96px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--kc,#2563eb) 14%,transparent),transparent 70%);pointer-events:none;}
+.jz-pc:hover{transform:translateY(-2px);box-shadow:0 2px 4px rgba(15,23,42,.05),0 14px 28px -10px color-mix(in srgb,var(--kc,#2563eb) 30%,transparent);}
+.jz-pc .cbx-kpi-ico{display:grid;place-items:center;flex:none;border-radius:12px;color:var(--kc);background:color-mix(in srgb,var(--kc) 12%,#fff);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--kc) 18%,transparent);}
+.shop-dashboard .sd-feature{position:relative;overflow:hidden;border-radius:18px;background:linear-gradient(160deg,color-mix(in srgb,var(--kc) 7%,#fff) 0%,var(--sd-bg,#fff) 58%);box-shadow:0 1px 2px rgba(15,23,42,.04),0 6px 18px -8px rgba(15,23,42,.10)}
+.shop-dashboard .sd-feature::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:linear-gradient(90deg,var(--kc),color-mix(in srgb,var(--kc) 35%,transparent))}
+.shop-dashboard .sd-feature:nth-child(1){--kc:#2563eb}.shop-dashboard .sd-feature:nth-child(2){--kc:#7c3aed}.shop-dashboard .sd-feature:nth-child(3){--kc:#059669}.shop-dashboard .sd-feature:nth-child(4){--kc:#d97706}
+.shop-dashboard .sd-feature .sd-feature-icon{background:color-mix(in srgb,var(--kc) 12%,#fff);color:var(--kc);border-radius:12px;width:38px;height:38px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--kc) 18%,transparent)}
+.cb-app .cb-stat.cb-stat-pro .font-display{font-size:32px;letter-spacing:-.02em;position:relative;z-index:1;}
+.cb-app .jz-pro-stat{position:relative;overflow:hidden;border-radius:18px;border:1px solid var(--cbx-border,#e8edf4);background:linear-gradient(160deg,color-mix(in srgb,var(--kc) 7%,#fff) 0%,var(--cbx-card,#fff) 58%);box-shadow:0 1px 2px rgba(15,23,42,.04),0 6px 18px -8px rgba(15,23,42,.10)!important;}
+.cb-app .jz-pro-stat::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:linear-gradient(90deg,var(--kc),color-mix(in srgb,var(--kc) 35%,transparent));}
+.cb-app .jz-pro-stat::after{content:"";position:absolute;right:-28px;top:-28px;width:96px;height:96px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--kc) 14%,transparent),transparent 70%);pointer-events:none;}
+.cb-app .jz-pro-stat .cbx-kpi-ico,.cb-app .jz-pro-head .cbx-kpi-ico{display:grid;place-items:center;width:40px;height:40px;flex:none;border-radius:12px;color:var(--kc);background:color-mix(in srgb,var(--kc) 12%,#fff);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--kc) 18%,transparent);}
+.cb-app .jz-pro-stat .cbx-kpi-ico svg{width:20px;height:20px;}
+.cb-app .jz-pro-stat>p.tabular-nums{position:relative;z-index:1;font-size:30px;letter-spacing:-.02em;}
+.cb-app .jz-pro{border-radius:18px;border:1px solid var(--cbx-border,#e8edf4);box-shadow:0 1px 2px rgba(15,23,42,.04),0 6px 18px -8px rgba(15,23,42,.10);position:relative;}
+.cb-app .jz-pro::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:linear-gradient(90deg,var(--kc),color-mix(in srgb,var(--kc) 30%,transparent));z-index:1;}
+.cb-app .jz-pro-head{background:linear-gradient(180deg,color-mix(in srgb,var(--kc) 6%,#fff),var(--cbx-card,#fff));padding-top:16px;padding-bottom:14px;}
+.cb-app .jz-pro-head h2{font-size:17px;letter-spacing:-.01em;}
+.cb-app .jz-pro-cell.is-grand{background:linear-gradient(160deg,color-mix(in srgb,var(--kc) 12%,#fff),color-mix(in srgb,var(--kc) 4%,#fff));box-shadow:inset 3px 0 0 var(--kc);}
+.cb-app .jz-pro-gicon{display:grid;place-items:center;width:40px;height:40px;flex:none;border-radius:12px;color:var(--kc);background:color-mix(in srgb,var(--kc) 12%,#fff);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--kc) 18%,transparent);}
+.cb-app .jz-pro-stat.is-grand{background:linear-gradient(160deg,color-mix(in srgb,var(--kc) 13%,#fff),color-mix(in srgb,var(--kc) 4%,#fff));border-color:color-mix(in srgb,var(--kc) 30%,var(--cbx-border,#e8edf4));}
+.cb-app .jz-fin-group .jz-pro-stat>p.tabular-nums{font-size:28px;}
 /* Shared controls keep destructive/status colors intact. */
 .cb-app :is(.cbx-btn,.cbx-chip,.cbx-select,.cbx-searchbox){min-height:44px;border-radius:12px;}
 .cb-app .cbx-chip.is-active{color:var(--cbx-text);background:var(--cbx-blue-soft);}
