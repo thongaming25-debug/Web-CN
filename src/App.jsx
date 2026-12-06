@@ -3581,6 +3581,8 @@ const PERMISSION_GROUPS = [
       ["audit.view", "View Audit Logs"],
       ["report.view", "View Reports"],
       ["payment.manage", "Top Up Wallet & Record Shipping Payments"],
+      ["shipping_fee.pay_wallet", "Shipping Fee: Pay from Customer Wallet"],
+      ["shipping_fee.pay_manual", "Shipping Fee: Mark as Paid (Cash / Bank)"],
       [
         "shipping_fee.rollback",
         "Rollback Shipping Fee (refund to customer wallet)",
@@ -5751,6 +5753,15 @@ function cnShipFeeCustomerRows(tks) {
 
 // Every TK of a CN order that already has a shipping fee (any stage), plus
 // totals — used by the staff Order summary / Payment cards.
+// Date line under a Shipping Fee payment row: paid date once paid, otherwise
+// the request date, otherwise the last time the package was updated.
+function shipFeeDateLine({ paid, paidAt, requestedAt, updatedAt }) {
+  if (paid && paidAt) return `Paid · ${formatDbTimestamp(paidAt)}`;
+  if (requestedAt) return `Requested · ${formatDbTimestamp(requestedAt)}`;
+  if (updatedAt) return `Updated · ${formatDbTimestamp(updatedAt)}`;
+  return null;
+}
+
 function cnShipFeeSummary(parcels) {
   const rows = (parcels || [])
     .filter((x) => x?.tk)
@@ -5758,6 +5769,8 @@ function cnShipFeeSummary(parcels) {
       tk: x.tk,
       fee: shippingFeeOf(x),
       requested: x.ship_pay_requested_at || null,
+      paidAt: x.pkg_paid_at || null,
+      updatedAt: x.pkg_updated_at || null,
       atArrival: CN_SHIP_FEE_STAGES.includes(
         String(x.tk_status || x.status || "").trim(),
       ),
@@ -10832,7 +10845,17 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
             type="button"
             onClick={() => {
               onClose();
-              navigate(`/packages/${done.saved.tk}`);
+              // Parse Link -> its CN Order detail; Shipment -> Tracking Number detail.
+              const cnNo =
+                done.order?.order_no ||
+                (done.saved?.cn_order_id
+                  ? CN_ORDER_NO_BY_ID[done.saved.cn_order_id]
+                  : "");
+              navigate(
+                cnNo
+                  ? `/cn-orders/${encodeURIComponent(cnNo)}`
+                  : `/packages/${encodeURIComponent(done.saved.tk)}`,
+              );
             }}
             className="text-sm font-medium bg-signal-blue text-white px-3.5 py-2.5 rounded-md hover:bg-signal-blue/90"
           >
@@ -10917,7 +10940,12 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
                   "This Tracking Number already exists in the system (",
                 )}
                 <Link
-                  to={`/packages/${duplicateTk.tk}`}
+                  to={
+                    duplicateTk.cn_order_id &&
+                    CN_ORDER_NO_BY_ID[duplicateTk.cn_order_id]
+                      ? `/cn-orders/${encodeURIComponent(CN_ORDER_NO_BY_ID[duplicateTk.cn_order_id])}`
+                      : `/packages/${encodeURIComponent(duplicateTk.tk)}`
+                  }
                   className="underline"
                   onClick={onClose}
                 >
@@ -13982,7 +14010,7 @@ function ArrivedPrintLabelLoader({ row, onClose }) {
 // to scan+confirm a TK by hand: W.H Arrived (Destination)'s Scan Arrive
 // V2 (Outbound Origin -> Arrived Destination) and Sorting's scan
 // (Shipping To Branch -> Inbound Warehouse). Only page copy/labels and
-// the two statuses differ between them — see WHArrivedPage/SortingPage
+// the two statuses differ between them — see WHArrivedPage/WHReceivedPage
 // below for how each one configures it.
 function ScanConfirmPage({
   pageTitle,
@@ -16573,71 +16601,18 @@ function WHReceivedPage() {
         noteResult(false, "No permission");
         return;
       }
-      const { data: existing, error: exErr } = await supabase
-        .from("sorting_records")
-        .select("id, status")
-        .eq("tk", pkg.tk)
-        .maybeSingle();
-      if (exErr) throw exErr;
-      // The package is at "Shipping To Branch" (checked above), so an old record
-      // is stale (e.g. the Tracking Number was re-shipped after an earlier
-      // receive). It is refreshed below instead of blocking the scan.
-
+      // One atomic server call: package status, sorting record and history
+      // either all succeed or none do (no half-received state, no stray
+      // notifications to the customer).
       const branchRow = branches.find((w) => w.code === branch);
-      const now = new Date().toISOString();
-      // Same steps as Sorting: status -> Inbound Warehouse (+ audit record).
-      const saved = await upsertPackage({
-        tk: pkg.tk,
-        status: WHR_STATUS,
-        dest_branch_code: branch,
-        updated_by: operator,
-        updated_at: now,
+      const { error: rcvErr } = await supabase.rpc("wh_receive_tk", {
+        p_tk: pkg.tk,
+        p_branch: branch,
+        p_branch_name: branchRow?.name || branch,
+        p_shelf: code || null,
+        p_operator: operator,
       });
-      if (!saved) throw new Error("Package update failed.");
-      const sortRow = {
-        package_id: pkg.id,
-        tk: pkg.tk,
-        branch_code: branch,
-        branch_name: branchRow?.name || branch,
-        status: "Completed",
-        notes: null,
-        sorted_by: operator,
-        sorted_at: now,
-      };
-      const { error: sortErr } = existing
-        ? await supabase
-            .from("sorting_records")
-            .update(sortRow)
-            .eq("id", existing.id)
-        : await supabase.from("sorting_records").insert(sortRow);
-      if (sortErr) {
-        await upsertPackage({
-          tk: pkg.tk,
-          status: "Shipping To Branch",
-          dest_branch_code: currentDest || null,
-          updated_by: operator,
-          updated_at: new Date().toISOString(),
-        });
-        throw sortErr;
-      }
-      const { error: histErr } = await supabase.from("status_history").insert({
-        tk: pkg.tk,
-        status: WHR_STATUS,
-        remark: code
-          ? `Received to ${branch} · shelf ${code}`
-          : `Sorted to ${branch}`,
-        created_by: operator,
-        created_at: now,
-      });
-      if (histErr)
-        console.error("[status_history] receive insert failed", histErr);
-      if (code) {
-        const { error: shErr } = await supabase
-          .from("packages")
-          .update({ shelf_number: code })
-          .eq("id", pkg.id);
-        if (shErr) console.error("[packages] shelf save failed", shErr);
-      }
+      if (rcvErr) throw rcvErr;
       await refetch?.();
       setTkInput("");
       scan.succeed(
@@ -17114,765 +17089,6 @@ function WHReceivedPage() {
           </div>
         </AppModal>
       )}
-    </div>
-  );
-}
-
-// ------------------------------------------------------------
-// pages/SortingPage.jsx
-// ------------------------------------------------------------
-// Cambodia-side receiving scan: confirms a TK that's just been driven in
-// from the destination warehouse ("Shipping To Branch") as physically
-// received at this branch, same scan -> Verify -> Confirm flow as
-// W.H Arrived, moving it to "Inbound Warehouse" instead.
-function SortingPage() {
-  const { user } = useAuth();
-  const { packages, findPackage, upsertPackage, refetch } =
-    usePackageTracking();
-  const { rows: warehouses, ready: warehousesReady } = useWarehouses();
-  const [tkInput, setTkInput] = useState("");
-  const [selected, setSelected] = useState(null);
-  const [branch, setBranch] = useState("");
-  const [note, setNote] = useState("");
-  const [history, setHistory] = useState([]);
-  const [loadingHistory, setLoadingHistory] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
-  const [filter, setFilter] = useState("pending");
-  const [search, setSearch] = useState("");
-  const [dateRange, setDateRange] = useState(EMPTY_DATE_RANGE);
-  // The realtime subscription below is created once, so loadHistory reads the
-  // range through a ref instead of a stale closure.
-  const dateRangeRef = useRef(EMPTY_DATE_RANGE);
-  dateRangeRef.current = dateRange;
-  const [sortCounts, setSortCounts] = useState({ today: null, total: null });
-  const scan = useScanFeedback();
-  const scanDebounceRef = useRef(null);
-
-  const canScan = hasPermission(user, "sorting.scan");
-  const canProcess = hasPermission(user, "sorting.process");
-  const canChangeBranch = hasPermission(user, "order.change_branch");
-  const branches = (warehouses || [])
-    .filter((w) => w.type === "cambodia" && w.status !== "Inactive")
-    .sort((a, b) => String(a.code).localeCompare(String(b.code)));
-
-  const pendingPackages = (packages || []).filter(
-    (p) => String(p.status || "").trim() === "Shipping To Branch",
-  );
-
-  const visiblePending = pendingPackages.filter((p) => {
-    const q = search.trim().toLowerCase();
-    if (!q) return true;
-    return [p.tk, p.customer, p.order_no, p.container_no, p.dest_branch_code]
-      .filter(Boolean)
-      .some((v) => String(v).toLowerCase().includes(q));
-  });
-
-  const historyRows = history.filter((r) => {
-    if (filter === "pending") return false;
-    const q = search.trim().toLowerCase();
-    if (!q) return true;
-    return [r.tk, r.branch_code, r.sorted_by, r.notes]
-      .filter(Boolean)
-      .some((v) => String(v).toLowerCase().includes(q));
-  });
-
-  // Exact counts from the database — the history list below is capped, so
-  // counting its rows would stop at 100.
-  async function loadSortCounts() {
-    if (!supabase) return;
-    const startToday = new Date();
-    startToday.setHours(0, 0, 0, 0);
-    const [all, today] = await Promise.all([
-      supabase
-        .from("sorting_records")
-        .select("id", { count: "exact", head: true }),
-      supabase
-        .from("sorting_records")
-        .select("id", { count: "exact", head: true })
-        .gte("sorted_at", startToday.toISOString()),
-    ]);
-    setSortCounts({
-      total: all.error ? null : all.count,
-      today: today.error ? null : today.count,
-    });
-  }
-
-  async function loadHistory() {
-    if (!supabase) {
-      setHistory([]);
-      return;
-    }
-    setLoadingHistory(true);
-    const { from, to } = resolveDateRange(dateRangeRef.current);
-    const ranged = !!(from || to);
-    const build = ({ count, stable }) => {
-      let q = supabase
-        .from("sorting_records")
-        .select("*", count ? { count: "exact" } : undefined);
-      if (from) q = q.gte("sorted_at", dayStartISO(from));
-      if (to) q = q.lt("sorted_at", dayStartISO(to, 1));
-      q = q.order("sorted_at", { ascending: false });
-      return stable ? q.order("id", { ascending: false }) : q;
-    };
-    // No date range: newest 100 (as before). With a range: every record in it.
-    const { data, error: readErr } = ranged
-      ? await fetchAllRows(build, { cap: 5000 })
-      : await build({ count: false, stable: false }).limit(100);
-    setLoadingHistory(false);
-    if (readErr) {
-      console.error("[sorting_records] read failed", readErr);
-      setError(
-        readErr.code === "42P01"
-          ? "Sorting database table is not ready. Run the Sorting Workspace SQL migration in Supabase."
-          : readErr.message,
-      );
-      return;
-    }
-    setHistory(data || []);
-    loadSortCounts();
-  }
-
-  useEffect(() => {
-    loadHistory();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dateRange]);
-
-  useEffect(() => {
-    if (!supabase) return undefined;
-    const channel = supabase
-      .channel("cargo-bridge-sorting-sync")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "sorting_records" },
-        () => loadHistory(),
-      )
-      .subscribe();
-    return () => supabase.removeChannel(channel);
-  }, []);
-
-  function scanTk(raw) {
-    if (!canScan) {
-      const msg =
-        "You do not have permission to scan Tracking Numbers for sorting.";
-      setError(msg);
-      scan.fail(msg, false);
-      return;
-    }
-    const value = String(raw || "").trim();
-    if (!value) return;
-
-    scan.begin();
-    setError("");
-    setMessage("");
-
-    const pkg = findPackage(value);
-    if (!pkg) {
-      setSelected(null);
-      setBranch("");
-      const msg = `Tracking Number "${value}" was not found.`;
-      scan.fail(msg);
-      setError("");
-      return;
-    }
-    if (String(pkg.status || "").trim() !== "Shipping To Branch") {
-      setSelected(null);
-      setBranch("");
-      const msg = `Tracking Number "${pkg.tk}" cannot be sorted from the current status: ${pkg.status || "Unknown"}.`;
-      scan.fail(msg);
-      setError("");
-      return;
-    }
-
-    const defaultBranch =
-      pkg.dest_branch_code || pkg.dest_branch || pkg.receiving_branch || "";
-    setSelected(pkg);
-    setBranch(defaultBranch);
-    setTkInput("");
-    scan.succeed(`Tracking Number ${pkg.tk} verified — ready for sorting.`);
-    setMessage(`Tracking Number ${pkg.tk} is ready for sorting.`);
-  }
-
-  // Keep Sorting scan timing/behaviour aligned with the real Outbound Origin
-  // scanner: once the operator/scanner pauses for ~250ms, validate whatever
-  // was entered. Do not gate this by a minimum TK length — short/invalid test
-  // values must still leave the blue "Scanning" state and resolve to the
-  // red error state instead of looking stuck forever.
-  useEffect(() => {
-    const value = tkInput.trim();
-    clearTimeout(scanDebounceRef.current);
-    if (!value || !canScan) return undefined;
-
-    scanDebounceRef.current = setTimeout(() => {
-      scanTk(value);
-    }, 250);
-
-    return () => clearTimeout(scanDebounceRef.current);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tkInput, canScan]);
-
-  useEffect(() => () => clearTimeout(scanDebounceRef.current), []);
-
-  async function confirmSorting() {
-    if (!selected || saving) return;
-    if (!branch) {
-      setError(
-        "Please select the destination branch before confirming sorting.",
-      );
-      return;
-    }
-    if (!canProcess) {
-      setError("You do not have permission to confirm sorting.");
-      return;
-    }
-    const currentDestination = String(
-      selected.dest_branch_code ||
-        selected.dest_branch ||
-        selected.receiving_branch ||
-        "",
-    ).trim();
-    if (branch !== currentDestination && !canChangeBranch) {
-      setError(
-        "Changing the package destination branch requires the Change Branch permission.",
-      );
-      return;
-    }
-    if (!supabase) {
-      setError(
-        "Sorting requires Supabase. Configure the database before confirming.",
-      );
-      return;
-    }
-
-    setSaving(true);
-    setError("");
-    setMessage("");
-    try {
-      const current = findPackage(selected.tk);
-      if (!current?.id) throw new Error("Package record was not found.");
-      if (current.status !== "Shipping To Branch") {
-        throw new Error(
-          `This Tracking Number has already changed status to ${current.status || "Unknown"}. Please scan it again.`,
-        );
-      }
-
-      const branchRow = branches.find((w) => w.code === branch);
-      const operator = user?.name || user?.email || "System";
-      const now = new Date().toISOString();
-
-      const { data: existingSort, error: existingSortErr } = await supabase
-        .from("sorting_records")
-        .select("id, status")
-        .eq("tk", current.tk)
-        .maybeSingle();
-      if (existingSortErr) throw existingSortErr;
-      if (existingSort) {
-        throw new Error(
-          `Tracking Number "${current.tk}" already has a sorting record (${existingSort.status || "Completed"}).`,
-        );
-      }
-
-      // Update the shared package source-of-truth. This makes the package
-      // disappear from the Shipping To Branch queue and appear as Inbound
-      // Warehouse everywhere else (Packages / TK, Package Detail, Dashboard
-      // and other roles).
-      const saved = await upsertPackage({
-        tk: current.tk,
-        status: "Inbound Warehouse",
-        dest_branch_code: branch,
-        updated_by: operator,
-        updated_at: now,
-      });
-      if (!saved) throw new Error("Package update failed.");
-
-      // Then create the operational sorting record for audit/history. If the
-      // audit insert fails, roll the package back so the operation can be
-      // retried without leaving an orphaned status.
-      const { data: sortRow, error: sortErr } = await supabase
-        .from("sorting_records")
-        .insert({
-          package_id: current.id,
-          tk: current.tk,
-          branch_code: branch,
-          branch_name: branchRow?.name || branch,
-          status: "Completed",
-          notes: note.trim() || null,
-          sorted_by: operator,
-          sorted_at: now,
-        })
-        .select("*")
-        .single();
-      if (sortErr) {
-        await upsertPackage({
-          tk: current.tk,
-          status: "Shipping To Branch",
-          dest_branch_code: currentDestination || null,
-          updated_by: operator,
-          updated_at: new Date().toISOString(),
-        });
-        throw sortErr;
-      }
-
-      // Keep the shared timeline/status history consistent with the package
-      // row that was just updated above.
-      const statusHistoryRow = {
-        tk: current.tk,
-        status: "Inbound Warehouse",
-        remark: note.trim() || `Sorted to ${branch}`,
-        created_by: operator,
-        created_at: now,
-      };
-      const { error: historyErr } = await supabase
-        .from("status_history")
-        .insert(statusHistoryRow);
-      if (historyErr) {
-        console.error("[status_history] sorting insert failed", historyErr);
-      }
-
-      await refetch();
-      setSelected(null);
-      setBranch("");
-      setNote("");
-      setMessage(
-        `Tracking Number ${current.tk} sorted successfully to ${branch}.`,
-      );
-      setHistory((prev) => [sortRow, ...prev].slice(0, 100));
-    } catch (err) {
-      console.error("[sorting_records] save failed", err);
-      setError(err.message || "Unable to confirm sorting.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  const statCards = [
-    {
-      label: "Waiting for Sorting",
-      value: pendingPackages.length,
-      icon: Icons.PackageSearch,
-      tone: "text-signal-blue bg-signal-blue/10",
-      key: "pending",
-    },
-    {
-      label: "Sorted Today",
-      value:
-        sortCounts.today ??
-        history.filter((r) => {
-          if (!r.sorted_at) return false;
-          const d = new Date(r.sorted_at);
-          const n = new Date();
-          return d.toDateString() === n.toDateString();
-        }).length,
-      icon: Icons.ListChecks,
-      tone: "text-signal-teal bg-signal-teal/10",
-      key: "history",
-    },
-    {
-      label: "Total Sorting Records",
-      value: sortCounts.total ?? history.length,
-      icon: Icons.History,
-      tone: "text-signal-amber bg-signal-amber/10",
-      key: "history",
-    },
-  ];
-
-  return (
-    <div className="space-y-4 pb-8">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <div className="flex items-center gap-2 text-xs text-ink-600/45 mb-1">
-            <span>Operations</span>
-            <ChevronRight size={13} />
-            <span>Sorting</span>
-          </div>
-          <h1 className="font-display font-bold text-2xl text-ink-900">
-            Sorting Workspace
-          </h1>
-          <p className="text-sm text-ink-600/55 mt-1">
-            Scan Tracking Number → Verify Package → Assign Branch → Confirm
-            Sorting
-          </p>
-        </div>
-        <div className="flex items-center gap-2 text-xs text-ink-600/50">
-          <span
-            className={`inline-block w-2 h-2 rounded-full ${
-              supabase && warehousesReady ? "bg-signal-teal" : "bg-signal-amber"
-            }`}
-          />
-          {supabase && warehousesReady
-            ? "Database connected"
-            : "Database setup required"}
-        </div>
-      </div>
-
-      {error && (
-        <div className="flex items-start gap-2 rounded-md border border-signal-red/20 bg-signal-red/5 px-3.5 py-3 text-sm text-signal-red">
-          <TriangleAlert size={16} className="mt-0.5 shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
-      {message && (
-        <div className="flex items-center gap-2 rounded-md border border-signal-teal/20 bg-signal-teal/5 px-3.5 py-3 text-sm text-signal-teal">
-          <CircleCheck size={16} className="shrink-0" />
-          <span>{message}</span>
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        {statCards.map((card) => {
-          const Icon = card.icon;
-          return (
-            <button
-              type="button"
-              key={card.label}
-              onClick={() => setFilter(card.key)}
-              className={`bg-white border rounded-md shadow-panel p-4 text-left transition-colors ${
-                filter === card.key
-                  ? "border-signal-blue/40 ring-1 ring-signal-blue/10"
-                  : "border-mist-200 hover:border-mist-300"
-              }`}
-            >
-              <div
-                className={`w-9 h-9 rounded-md flex items-center justify-center ${card.tone}`}
-              >
-                <Icon size={18} />
-              </div>
-              <div className="mt-3 text-2xl font-bold text-ink-900">
-                {card.value}
-              </div>
-              <div className="text-xs text-ink-600/55 mt-0.5">{card.label}</div>
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.15fr)_minmax(360px,.85fr)] gap-4">
-        <div className="bg-white border border-mist-200 rounded-md shadow-panel overflow-hidden">
-          <div className="px-5 py-4 border-b border-mist-200 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-            <div>
-              <h2 className="font-display font-bold text-base text-ink-900">
-                Scan & Sort
-              </h2>
-              <p className="text-xs text-ink-600/50 mt-0.5">
-                Only Tracking Numbers at Shipping To Branch can enter Sorting.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-ink-600/50">Scanner ready</span>
-              <span className="w-2 h-2 rounded-full bg-signal-teal" />
-            </div>
-          </div>
-
-          <div className="p-5 space-y-4">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                clearTimeout(scanDebounceRef.current);
-                scanTk(tkInput);
-              }}
-            >
-              <TkScanField
-                label="Scan / Enter Tracking Number"
-                value={tkInput}
-                onChange={(value) => {
-                  if (!value.trim()) scan.reset();
-                  setTkInput(value);
-                  scan.onInput(value);
-                }}
-                scan={scan}
-                actionLabel="Verify"
-                onAction={() => {
-                  clearTimeout(scanDebounceRef.current);
-                  scanTk(tkInput);
-                }}
-                actionDisabled={!tkInput.trim() || !canScan}
-              />
-            </form>
-
-            {selected ? (
-              <div className="border border-signal-blue/20 bg-signal-blue/[0.025] rounded-md overflow-hidden">
-                <div className="px-4 py-3 border-b border-mist-200 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="w-9 h-9 rounded-md bg-signal-blue/10 text-signal-blue flex items-center justify-center">
-                      <Package size={18} />
-                    </div>
-                    <div>
-                      <div className="text-[11px] uppercase tracking-wide text-ink-600/45">
-                        Tracking Number
-                      </div>
-                      <div className="font-bold text-ink-900">
-                        {selected.tk}
-                      </div>
-                    </div>
-                  </div>
-                  <span className="px-2 py-1 rounded-full text-[11px] font-semibold bg-signal-amber/10 text-signal-amber">
-                    {selected.status}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-x-4 gap-y-3 p-4">
-                  <div>
-                    <div className="text-[11px] text-ink-600/45 uppercase">
-                      Customer
-                    </div>
-                    <div className="text-sm font-medium text-ink-900 truncate">
-                      {selected.customer || "—"}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[11px] text-ink-600/45 uppercase">
-                      Order
-                    </div>
-                    <div className="text-sm font-medium text-ink-900">
-                      {selected.order_no || "—"}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[11px] text-ink-600/45 uppercase">
-                      Container
-                    </div>
-                    <div className="text-sm font-medium text-ink-900">
-                      {selected.container_no || "—"}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[11px] text-ink-600/45 uppercase">
-                      Weight / CBM
-                    </div>
-                    <div className="text-sm font-medium text-ink-900">
-                      {selected.weight || selected.weight_kg
-                        ? `${selected.weight || selected.weight_kg + " kg"}`
-                        : "—"}
-                      {selected.cbm ? ` · ${selected.cbm} CBM` : ""}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="px-4 pb-4">
-                  <label className="block text-xs font-semibold text-ink-600/55 uppercase tracking-wide mb-1.5">
-                    Destination Branch
-                  </label>
-                  <select
-                    value={branch}
-                    onChange={(e) => setBranch(e.target.value)}
-                    className="w-full bg-white border border-mist-200 rounded-md px-3 py-2.5 text-sm outline-none focus:border-signal-blue"
-                  >
-                    <option value="">Select Cambodia branch...</option>
-                    {branches.map((w) => (
-                      <option key={w.code} value={w.code}>
-                        {w.code} — {w.name}
-                      </option>
-                    ))}
-                  </select>
-                  <div className="text-[11px] text-ink-600/45 mt-1">
-                    Current package destination:{" "}
-                    {selected.dest_branch_code || "Not assigned"}
-                  </div>
-                </div>
-
-                <div className="px-4 pb-4">
-                  <label className="block text-xs font-semibold text-ink-600/55 uppercase tracking-wide mb-1.5">
-                    Sorting Note{" "}
-                    <span className="font-normal normal-case">(optional)</span>
-                  </label>
-                  <input
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                    className="w-full bg-white border border-mist-200 rounded-md px-3 py-2.5 text-sm outline-none focus:border-signal-blue"
-                  />
-                </div>
-
-                <div className="px-4 py-3 border-t border-mist-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelected(null);
-                      setBranch("");
-                      setNote("");
-                    }}
-                    className="text-sm font-medium text-ink-700 border border-mist-200 px-3.5 py-2 rounded-md hover:bg-mist-50"
-                  >
-                    Clear
-                  </button>
-                  <button
-                    type="button"
-                    disabled={saving || !branch || !canProcess}
-                    onClick={confirmSorting}
-                    title={
-                      !canProcess
-                        ? "Confirm Sorting permission is required"
-                        : undefined
-                    }
-                    className="inline-flex items-center justify-center gap-1.5 bg-signal-blue text-white text-sm font-semibold px-4 py-2 rounded-md hover:bg-signal-blue/90 disabled:opacity-50"
-                  >
-                    {saving ? (
-                      <Loader2 size={15} className="animate-spin" />
-                    ) : (
-                      <CircleCheck size={15} />
-                    )}
-                    {saving ? "Confirming..." : "Confirm Sorting"}
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="rounded-md border border-dashed border-mist-300 bg-mist-50/40 py-12 text-center">
-                <ScanLine size={28} className="mx-auto text-ink-600/25" />
-                <div className="mt-3 text-sm font-semibold text-ink-700">
-                  Scan a Tracking Number to begin
-                </div>
-                <div className="text-xs text-ink-600/45 mt-1">
-                  The package must be in Shipping To Branch status.
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="bg-white border border-mist-200 rounded-md shadow-panel">
-          <div className="px-5 py-4 border-b border-mist-200 flex items-center justify-between">
-            <div>
-              <h2 className="font-display font-bold text-base text-ink-900">
-                Sorting Queue
-              </h2>
-              <p className="text-xs text-ink-600/50 mt-0.5">
-                Tracking Numbers currently waiting for branch sorting.
-              </p>
-            </div>
-            <span className="px-2 py-1 rounded-full bg-signal-blue/10 text-signal-blue text-xs font-semibold">
-              {visiblePending.length}
-            </span>
-          </div>
-          <div className="p-4 border-b border-mist-200 flex items-center gap-2 flex-wrap">
-            <div className="flex items-center gap-2 bg-mist-50 border border-mist-200 rounded-md px-3 py-2 flex-1 min-w-[160px]">
-              <Search size={15} className="text-ink-600/35" />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="flex-1 bg-transparent outline-none text-sm"
-              />
-            </div>
-            {filter !== "pending" && (
-              <DateRangeFilter
-                label="Sorted At"
-                value={dateRange}
-                onChange={setDateRange}
-              />
-            )}
-          </div>
-          <div className="max-h-[560px] overflow-y-auto divide-y divide-mist-100">
-            {filter === "pending" ? (
-              visiblePending.length ? (
-                visiblePending.map((p) => (
-                  <button
-                    key={p.id || p.tk}
-                    type="button"
-                    onClick={() => {
-                      setSelected(p);
-                      setBranch(p.dest_branch_code || "");
-                      setNote("");
-                      setError("");
-                    }}
-                    className="w-full text-left px-4 py-3 hover:bg-mist-50 transition-colors"
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="font-semibold text-sm text-ink-900 truncate">
-                          {p.tk}
-                        </div>
-                        <div className="text-xs text-ink-600/50 truncate mt-0.5">
-                          {p.customer || "Unknown customer"} ·{" "}
-                          {p.order_no || "No order"}
-                        </div>
-                      </div>
-                      <ChevronRight
-                        size={15}
-                        className="text-ink-600/30 shrink-0"
-                      />
-                    </div>
-                    <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-ink-600/45 mt-2">
-                      <span>Container: {p.container_no || "—"}</span>
-                      <span>
-                        Branch: {p.dest_branch_code || "Not assigned"}
-                      </span>
-                    </div>
-                  </button>
-                ))
-              ) : (
-                <div className="py-12 text-center text-sm text-ink-600/45">
-                  No Tracking Numbers are waiting for sorting.
-                </div>
-              )
-            ) : historyRows.length ? (
-              historyRows.map((r) => (
-                <div key={r.id} className="px-4 py-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="font-semibold text-sm text-ink-900">
-                      {r.tk}
-                    </div>
-                    <span className="text-[11px] font-semibold text-signal-teal bg-signal-teal/10 px-2 py-1 rounded-full">
-                      {r.status || "Completed"}
-                    </span>
-                  </div>
-                  <div className="text-xs text-ink-600/50 mt-1">
-                    {r.branch_code} · {r.branch_name || "Cambodia Branch"}
-                  </div>
-                  <div className="text-[11px] text-ink-600/40 mt-1">
-                    {r.sorted_by || "System"} ·{" "}
-                    {r.sorted_at ? formatIso(r.sorted_at) : "—"}
-                  </div>
-                </div>
-              ))
-            ) : (
-              <div className="py-12 text-center text-sm text-ink-600/45">
-                {loadingHistory
-                  ? "Loading sorting history..."
-                  : "No sorting records yet."}
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      <div className="bg-white border border-mist-200 rounded-md shadow-panel overflow-hidden">
-        <div className="px-5 py-4 border-b border-mist-200 flex items-center justify-between">
-          <div>
-            <h2 className="font-display font-bold text-base text-ink-900">
-              Sorting Process
-            </h2>
-            <p className="text-xs text-ink-600/50 mt-0.5">
-              Every confirmed scan is stored for cross-device audit.
-            </p>
-          </div>
-          <History size={17} className="text-ink-600/35" />
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-mist-200">
-          {[
-            [
-              "01",
-              "Scan Tracking Number",
-              "Identify the shared package record",
-            ],
-            ["02", "Verify", "Check customer, order and container"],
-            ["03", "Assign Branch", "Choose the active Cambodia branch"],
-            ["04", "Confirm", "Move Tracking Number to Inbound Warehouse"],
-          ].map(([no, title, desc]) => (
-            <div key={no} className="p-4 flex gap-3">
-              <div className="w-8 h-8 rounded-full bg-signal-blue/10 text-signal-blue flex items-center justify-center text-xs font-bold shrink-0">
-                {no}
-              </div>
-              <div>
-                <div className="text-sm font-semibold text-ink-900">
-                  {title}
-                </div>
-                <div className="text-xs text-ink-600/50 mt-1 leading-5">
-                  {desc}
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
     </div>
   );
 }
@@ -36324,6 +35540,187 @@ function DetailFeeBadge({ state }) {
   );
 }
 
+// "Pay Now" sheet shared by Parse Link and Shipment detail pages.
+// items: [{ key, kind: "order" | "ship", title, subtitle?, due }]
+// Shipping fees are paid here (Wallet or Cash / Bank); the Product Order item
+// continues into the existing Record Payment form via onOrder().
+function PayNowModal({
+  items,
+  balance,
+  onClose,
+  onPay,
+  onOrder,
+  allowWallet = true,
+  allowCash = true,
+}) {
+  const [sel, setSel] = useState(items[0]?.key);
+  const [method, setMethod] = useState(allowWallet ? "wallet" : "cash");
+  const [busy, setBusy] = useState(false);
+  const cur = items.find((i) => i.key === sel) || items[0];
+  if (!cur) return null;
+  const isOrder = cur.kind === "order";
+  const walletShort = balance === null || balance + 0.005 < cur.due;
+  // Options the staff member may not use are hidden, not disabled.
+  const useMethod =
+    method === "wallet" && (!allowWallet || (walletShort && allowCash))
+      ? "cash"
+      : method === "cash" && !allowCash
+        ? "wallet"
+        : method;
+  const noMethod = !isOrder && !allowWallet && !allowCash;
+  async function go() {
+    if (isOrder) {
+      onClose();
+      onOrder?.();
+      return;
+    }
+    setBusy(true);
+    try {
+      await onPay(cur, useMethod);
+      onClose();
+    } catch (e) {
+      emitCBToast("err", "Payment failed", e?.message || "Unable to pay.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const optCls = (on, off) =>
+    `flex w-full items-center gap-3 rounded-xl border-2 p-3.5 text-left transition ${
+      off
+        ? "cursor-not-allowed border-slate-200 bg-slate-50 opacity-60"
+        : on
+          ? "border-blue-600 bg-blue-50/60"
+          : "border-slate-200 bg-white hover:border-slate-300"
+    }`;
+  return (
+    <AppModal
+      title="Pay Now"
+      subtitle="Choose what to pay and how."
+      maxW="max-w-lg"
+      onClose={onClose}
+      busy={busy}
+      footer={
+        <>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onClose}
+            className="h-10 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={
+              busy ||
+              noMethod ||
+              (useMethod === "wallet" && walletShort && !isOrder)
+            }
+            onClick={go}
+            className="h-10 rounded-xl bg-emerald-600 px-5 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+          >
+            {busy ? "Paying…" : isOrder ? "Continue" : `Pay ${money(cur.due)}`}
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {items.length > 1 && (
+          <div className="space-y-2">
+            {items.map((it) => (
+              <button
+                key={it.key}
+                type="button"
+                onClick={() => setSel(it.key)}
+                className={optCls(it.key === cur.key, false)}
+              >
+                <span
+                  className={`grid h-5 w-5 shrink-0 place-items-center rounded-full border-2 ${it.key === cur.key ? "border-blue-600" : "border-slate-300"}`}
+                >
+                  {it.key === cur.key && (
+                    <span className="h-2.5 w-2.5 rounded-full bg-blue-600" />
+                  )}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <b className="block text-sm text-slate-900">{it.title}</b>
+                  {it.subtitle && (
+                    <span className="block break-all font-mono text-xs text-slate-500">
+                      {it.subtitle}
+                    </span>
+                  )}
+                </span>
+                <b className="tabular-nums text-slate-900">{money(it.due)}</b>
+              </button>
+            ))}
+          </div>
+        )}
+        {items.length === 1 && (
+          <div className="flex items-center justify-between rounded-xl bg-slate-50 px-4 py-3">
+            <span className="min-w-0">
+              <b className="block text-sm text-slate-900">{cur.title}</b>
+              {cur.subtitle && (
+                <span className="block break-all font-mono text-xs text-slate-500">
+                  {cur.subtitle}
+                </span>
+              )}
+            </span>
+            <b className="text-lg tabular-nums text-slate-900">
+              {money(cur.due)}
+            </b>
+          </div>
+        )}
+        {!isOrder && (
+          <div className="space-y-2">
+            <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Payment method
+            </div>
+            {allowWallet && (
+              <button
+                type="button"
+                disabled={walletShort}
+                onClick={() => setMethod("wallet")}
+                className={optCls(useMethod === "wallet", walletShort)}
+              >
+                <Icons.Wallet size={20} className="text-blue-600" />
+                <span className="min-w-0 flex-1">
+                  <b className="block text-sm text-slate-900">Wallet</b>
+                  <span className="block text-xs text-slate-500">
+                    {balance === null
+                      ? "Balance unavailable"
+                      : walletShort
+                        ? `Balance ${money(balance)} is lower than ${money(cur.due)} — top up first`
+                        : `Deduct from the customer's wallet (balance ${money(balance)})`}
+                  </span>
+                </span>
+              </button>
+            )}
+            {allowCash && (
+              <button
+                type="button"
+                onClick={() => setMethod("cash")}
+                className={optCls(useMethod === "cash", false)}
+              >
+                <Icons.Banknote size={20} className="text-emerald-600" />
+                <span className="min-w-0 flex-1">
+                  <b className="block text-sm text-slate-900">Cash / Bank</b>
+                  <span className="block text-xs text-slate-500">
+                    Money received outside the app — the wallet is not touched
+                  </span>
+                </span>
+              </button>
+            )}
+          </div>
+        )}
+        {isOrder && (
+          <p className="text-xs text-slate-500">
+            Continue to record the order payment (wallet or cash).
+          </p>
+        )}
+      </div>
+    </AppModal>
+  );
+}
+
 // Payment card shared by Parse Link and Shipment detail pages.
 // lines: [{ key?, title, subtitle?, amount, badge }]
 // info:  [{ label, value }]   paid / outstanding: numbers (USD)
@@ -36354,6 +35751,9 @@ function DetailPaymentCard({
                   <div className="font-mono text-xs text-slate-500 break-all">
                     {l.subtitle}
                   </div>
+                )}
+                {l.date && (
+                  <div className="mt-0.5 text-xs text-slate-500">{l.date}</div>
                 )}
               </div>
               <div className="flex items-center gap-2">
@@ -36577,8 +35977,12 @@ function DetailRowMenu({ actions, label = "Row actions" }) {
             />
             <div
               role="menu"
-              style={pos}
-              className="fixed z-[91] w-52 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl"
+              style={{
+                ...pos,
+                transformOrigin:
+                  pos.bottom != null ? "bottom right" : "top right",
+              }}
+              className="jz-menu-in fixed z-[91] w-52 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl"
             >
               {actions.map(
                 ({ key, label: text, icon: ActionIcon, onClick, tone }) => (
@@ -37061,8 +36465,24 @@ function PackageDetail() {
     !isCustomerRole && hasPermission(user, "complete.shipment");
   const completeShipFee = shippingFeeOf(data);
   const completeShipFeePaid = completeShipFee.state === "paid";
+  // Hidden (not disabled) until the shipping fee is paid.
   const showCompleteShipmentBtn =
-    isShipmentTk && atInboundWarehouse && canCompleteShipment;
+    isShipmentTk &&
+    atInboundWarehouse &&
+    canCompleteShipment &&
+    completeShipFeePaid;
+
+  // "Pay Now": unpaid shipping fee that is already payable (arrived, or staff
+  // pressed Request Shipping Payment).
+  const showPayNowBtn =
+    !isCustomerRole &&
+    (hasPermission(user, "shipping_fee.pay_wallet") ||
+      hasPermission(user, "shipping_fee.pay_manual")) &&
+    completeShipFee.state === "due" &&
+    completeShipFee.total > 0 &&
+    (PACKAGE_STAGES.indexOf(currentStage) >=
+      PACKAGE_STAGES.indexOf("Arrived Destination") ||
+      !!shipPayReqCache.get(data.tk));
 
   async function handleCompleteShipment(note = "") {
     if (!canCompleteShipment)
@@ -37366,6 +36786,22 @@ function PackageDetail() {
             </div>
 
             <div className="cn-detail-actions shipment-actions">
+              {showPayNowBtn && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    window.dispatchEvent(
+                      new CustomEvent(SHIP_PAY_NOW_EVENT, {
+                        detail: { tk: data.tk },
+                      }),
+                    )
+                  }
+                  className="flex items-center gap-1.5 bg-emerald-600 text-white text-sm font-semibold px-3.5 py-1.5 rounded-md hover:bg-emerald-700"
+                >
+                  <Icons.CreditCard size={15} />
+                  Pay Now
+                </button>
+              )}
               {showCompleteShipmentBtn && (
                 <button
                   type="button"
@@ -37594,30 +37030,6 @@ function PackageDetail() {
             }}
           />
         </div>
-
-        {showCompleteShipmentBtn && (
-          <div
-            className={`rounded-md px-4 py-3 text-sm ${completeShipFeePaid ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}
-          >
-            {completeShipFeePaid ? (
-              <>
-                The shipment has reached <b>Inbound Warehouse</b> and the
-                shipping fee is paid. Confirm <b>Complete Order</b> when the
-                customer has received the goods.
-              </>
-            ) : (
-              <>
-                The shipment has reached <b>Inbound Warehouse</b>, but the
-                customer has not paid the <b>Shipping Fee</b>
-                {completeShipFee.state === "due"
-                  ? ` (${money(completeShipFee.due)} due)`
-                  : " (no shipping fee recorded)"}
-                . <b>Complete Order</b> is available only after the shipping fee
-                is paid.
-              </>
-            )}
-          </div>
-        )}
 
         {/* Parse Link Tracking Number opened directly: point to its CN Order detail */}
         {isParseLinkPkg(data) && CN_ORDER_NO_BY_ID[data.cn_order_id] && (
@@ -74104,6 +73516,7 @@ function CnOrderDetailPage() {
   const [pickEditOpen, setPickEditOpen] = useState(false);
   // Staff can take the Cambodia shipping fee on behalf of the customer.
   const [feePay, setFeePay] = useState(null); // { tk, method: "wallet" | "cash" }
+  const [payNowOpen, setPayNowOpen] = useState(false);
   const [feeBusy, setFeeBusy] = useState(false);
   const [reqModal, setReqModal] = useState(null); // { tk, fee, cancel }
   const [reqError, setReqError] = useState("");
@@ -74120,9 +73533,12 @@ function CnOrderDetailPage() {
     bump: row?.updated_at,
   });
   const canPayShip = hasPermission(user, "payment.manage");
+  const canShipWallet = hasPermission(user, "shipping_fee.pay_wallet");
+  const canShipCash = hasPermission(user, "shipping_fee.pay_manual");
   useEffect(() => {
     let alive = true;
-    if (!supabase || !row?.customer_id || !canPayShip) return undefined;
+    if (!supabase || !row?.customer_id || !(canShipWallet || canShipCash))
+      return undefined;
     supabase
       .from("customers")
       .select("balance")
@@ -74132,7 +73548,7 @@ function CnOrderDetailPage() {
     return () => {
       alive = false;
     };
-  }, [row?.customer_id, canPayShip, parcels]);
+  }, [row?.customer_id, canShipWallet, canShipCash, parcels]);
   // Staff asks the customer to pay the shipping fee BEFORE arrival (Inbound /
   // Outbound …): the customer then gets the same payment box as at arrival.
   async function requestShipPay(tk, cancel = false) {
@@ -74259,7 +73675,7 @@ function CnOrderDetailPage() {
           supabase
             .from("packages")
             .select(
-              "tk,status,shelf_number,freight_fee,paid_amount,package_type,size_class,length_cm,width_cm,height_cm,cbm,package_count,freight_overridden",
+              "tk,status,shelf_number,freight_fee,paid_amount,paid_at,updated_at,package_type,size_class,length_cm,width_cm,height_cm,cbm,package_count,freight_overridden",
             )
             .eq("cn_order_id", data.id),
           // "Request Shipping Payment" flag (needs cn-ship-pay-request.sql;
@@ -74293,6 +73709,8 @@ function CnOrderDetailPage() {
               shelf_number: m.shelf_number,
               freight_fee: m.freight_fee,
               paid_amount: m.paid_amount,
+              pkg_paid_at: m.paid_at || null,
+              pkg_updated_at: m.updated_at || null,
               package_type: m.package_type,
               size_class: m.size_class,
               length_cm: m.length_cm,
@@ -74663,6 +74081,46 @@ function CnOrderDetailPage() {
   const shipFeeBlockDue =
     next === "Complete Order" ? cnShipFeeSummary(parcels).due : 0;
   const shipFeeBlocked = shipFeeBlockDue > 0.005;
+  // Everything the customer still owes: the product order and any unpaid
+  // Cambodia shipping fee. Drives the "Pay Now" button at the top.
+  const payNowItems = [
+    ...(canPay && !terminal && due - paid > 0.005
+      ? [
+          {
+            key: "order",
+            kind: "order",
+            title: "Product Order",
+            subtitle: row.order_id,
+            due: Math.round((due - paid) * 100) / 100,
+          },
+        ]
+      : []),
+    ...(canShipWallet || canShipCash
+      ? cnShippingFeeRows(parcels)
+          .filter((r) => r.fee.state === "due")
+          .map((r) => ({
+            key: `ship-${r.tk}`,
+            kind: "ship",
+            title: "Shipping Fee",
+            subtitle: r.tk,
+            tk: r.tk,
+            due: r.fee.due,
+          }))
+      : []),
+  ];
+  async function payNowShip(item, method) {
+    const { error } = await supabase.rpc("pay_shipping_fee", {
+      p_tk: item.tk,
+      p_method: method,
+    });
+    if (error) throw new Error(walletErr(error));
+    emitCBToast(
+      "ok",
+      "Shipping Paid",
+      `${item.tk} shipping fee marked as paid.`,
+    );
+    load();
+  }
   const purchaseFinance = cnPurchaseFinancials(row);
   const estMargin = purchaseFinance.preFreightMarginUsd;
   // TKs of this order that already reached Cambodia -> label can be printed.
@@ -74994,6 +74452,12 @@ function CnOrderDetailPage() {
                         key: r.tk,
                         title: "Shipping Fee",
                         subtitle: r.tk,
+                        date: shipFeeDateLine({
+                          paid: r.fee.state === "paid",
+                          paidAt: r.paidAt,
+                          requestedAt: r.requested,
+                          updatedAt: r.updatedAt,
+                        }),
                         amount: r.fee.total,
                         badge: (
                           <DetailFeeBadge
@@ -75010,6 +74474,10 @@ function CnOrderDetailPage() {
                       {
                         key: "product-order",
                         title: "Product Order",
+                        date:
+                          row.paid_at && paid > 0.005
+                            ? `Paid · ${formatDbTimestamp(row.paid_at)}`
+                            : null,
                         amount: due,
                         badge: <CnPaymentBadge status={row.payment_status} />,
                       },
@@ -75107,15 +74575,21 @@ function CnOrderDetailPage() {
             />
           </div>
           <div className="cn-detail-actions">
-            {canPay && !terminal && due - paid > 0.005 && (
+            {payNowItems.length > 0 && (
               <button
-                onClick={() => setPayOpen(true)}
-                className="h-10 px-3 rounded-xl bg-emerald-600 text-white text-sm font-bold"
+                type="button"
+                onClick={() =>
+                  payNowItems.length === 1 && payNowItems[0].kind === "order"
+                    ? setPayOpen(true)
+                    : setPayNowOpen(true)
+                }
+                className="h-10 px-3.5 rounded-xl bg-emerald-600 text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 hover:bg-emerald-700"
               >
-                Record Payment
+                <Icons.CreditCard size={16} />
+                Pay Now
               </button>
             )}
-            {canAdvance && (
+            {canAdvance && !shipFeeBlocked && (
               <button
                 onClick={() => setUpdateOpen(true)}
                 disabled={shipFeeBlocked}
@@ -75398,23 +74872,6 @@ function CnOrderDetailPage() {
             { id: "package", label: "Package", count: parcels.length },
           ]}
         />
-        {canAdvance && next === "Complete Order" && (
-          <div className="mb-5">
-            {shipFeeBlocked ? (
-              <div className="rounded-xl bg-amber-50 text-amber-800 px-3.5 py-2.5 text-sm">
-                The shipment has reached <b>Inbound Warehouse</b>, but the
-                customer has not paid the <b>Shipping Fee</b> (
-                {money(shipFeeBlockDue)} due). <b>Complete Order</b> is
-                available only after the shipping fee is paid.
-              </div>
-            ) : (
-              <div className="rounded-xl bg-emerald-50 text-emerald-800 px-3.5 py-2.5 text-sm">
-                The shipment has reached <b>Inbound Warehouse</b>. Confirm{" "}
-                <b>Complete Order</b> when the customer has received the goods.
-              </div>
-            )}
-          </div>
-        )}
         <div
           id="cn-panel-details"
           role="tabpanel"
@@ -75885,67 +75342,6 @@ function CnOrderDetailPage() {
                           : `Due ${money(r.fee.due)}`}
                       </span>
                     </span>
-                    {r.fee.state === "due" && canPayShip && (
-                      <div className="basis-full">
-                        {feePay?.tk === r.tk ? (
-                          <div className="mt-2 rounded-xl border border-blue-100 bg-blue-50/40 p-3 space-y-2">
-                            <p className="text-sm text-slate-600">
-                              {feePay.method === "wallet"
-                                ? `${money(r.fee.due)} will be deducted from the customer's wallet.`
-                                : `Mark ${money(r.fee.due)} as received in cash / bank transfer. The wallet is not touched.`}
-                            </p>
-                            <div className="flex gap-2">
-                              <button
-                                type="button"
-                                disabled={feeBusy}
-                                onClick={() => setFeePay(null)}
-                                className="h-9 px-4 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-                              >
-                                Cancel
-                              </button>
-                              <button
-                                type="button"
-                                disabled={feeBusy}
-                                onClick={confirmFeePay}
-                                className="h-9 px-4 rounded-lg bg-blue-600 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50"
-                              >
-                                {feeBusy ? "Saving…" : "Confirm"}
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="mt-2 flex flex-wrap gap-2">
-                            <button
-                              type="button"
-                              disabled={
-                                custBal === null || custBal + 0.005 < r.fee.due
-                              }
-                              onClick={() =>
-                                setFeePay({ tk: r.tk, method: "wallet" })
-                              }
-                              className="h-9 px-3 rounded-lg bg-blue-600 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-40"
-                            >
-                              Pay from Wallet
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setFeePay({ tk: r.tk, method: "cash" })
-                              }
-                              className="h-9 px-3 rounded-lg border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50"
-                            >
-                              Received Cash / Bank
-                            </button>
-                            {custBal !== null &&
-                              custBal + 0.005 < r.fee.due && (
-                                <span className="self-center text-[11px] text-slate-500">
-                                  Wallet {money(custBal)} is lower than the fee.
-                                </span>
-                              )}
-                          </div>
-                        )}
-                      </div>
-                    )}
                   </div>
                 ))}
               </div>
@@ -76070,6 +75466,17 @@ function CnOrderDetailPage() {
           row={row}
           tk={labelTk}
           onClose={() => setLabelTk(null)}
+        />
+      )}
+      {payNowOpen && payNowItems.length > 0 && (
+        <PayNowModal
+          items={payNowItems}
+          balance={custBal}
+          onClose={() => setPayNowOpen(false)}
+          onPay={payNowShip}
+          onOrder={() => setPayOpen(true)}
+          allowWallet={canShipWallet}
+          allowCash={canShipCash}
         />
       )}
       <CnPaymentModal
@@ -84607,6 +84014,7 @@ function CnInvoiceModal({ row, onClose }) {
 // customer can pay the (already visible) shipping fee from their wallet.
 // Needs cn-ship-pay-request.sql (packages.ship_pay_requested_at).
 const SHIP_PAY_EVENT = "ship-pay-request-changed";
+const SHIP_PAY_NOW_EVENT = "jz-ship-pay-now";
 
 function RequestShipPayModal({
   pkg,
@@ -85244,10 +84652,20 @@ function PayShippingCard({ pkg, stage }) {
   const canPay = hasPermission(user, "payment.manage");
   const fee = shippingFeeOf(pkg);
   const [bal, setBal] = useState(null);
-  const [confirm, setConfirm] = useState(null); // "wallet" | "cash"
+  const canPayWallet = hasPermission(user, "shipping_fee.pay_wallet");
+  const canPayCash = hasPermission(user, "shipping_fee.pay_manual");
+  const [payOpen, setPayOpen] = useState(false);
   const [tick, setTick] = useState(0);
   const [reqAt, setReqAt] = useState(null); // "Request Shipping Payment" time
   const company = useSystemSettings()?.company;
+  // "Pay Now" button in the page header opens the same sheet.
+  useEffect(() => {
+    const h = (e) => {
+      if (!e.detail?.tk || e.detail.tk === pkg?.tk) setPayOpen(true);
+    };
+    window.addEventListener(SHIP_PAY_NOW_EVENT, h);
+    return () => window.removeEventListener(SHIP_PAY_NOW_EVENT, h);
+  }, [pkg?.tk]);
   const [printing, setPrinting] = useState(false);
   const [invoicePreview, setInvoicePreview] = useState(null);
   async function printInvoice() {
@@ -85358,6 +84776,12 @@ function PayShippingCard({ pkg, stage }) {
           key: pkg.tk,
           title: "Shipping Fee",
           subtitle: pkg.tk,
+          date: shipFeeDateLine({
+            paid: fee.state === "paid",
+            paidAt: pkg.paid_at,
+            requestedAt: reqAt,
+            updatedAt: pkg.updated_at,
+          }),
           amount: fee.total,
           badge: <DetailFeeBadge state={feeState} />,
         },
@@ -85384,43 +84808,24 @@ function PayShippingCard({ pkg, stage }) {
             : "Customer can see this fee but cannot pay yet. Use “Request Shipping Fee Payment” at the top of the page."}
         </p>
       )}
-      {pending && canPay && payable && (
-        <div className="mt-2 space-y-2">
-          <button
-            type="button"
-            disabled={bal === null || bal < fee.due}
-            onClick={() => setConfirm("wallet")}
-            className="h-10 w-full rounded-xl bg-blue-600 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-40"
-          >
-            Pay from Wallet
-          </button>
-          {bal !== null && bal < fee.due && (
-            <p className="text-[11px] text-ink-600/55">
-              Wallet balance is lower than the amount due — top up the customer
-              first.
-            </p>
-          )}
-          <button
-            type="button"
-            onClick={() => setConfirm("cash")}
-            className="h-10 w-full rounded-xl border border-slate-200 text-sm font-bold text-slate-700 hover:bg-slate-50"
-          >
-            Mark as Paid (Cash / Admin)
-          </button>
-        </div>
+      {payOpen && pending && (canPayWallet || canPayCash) && payable && (
+        <PayNowModal
+          items={[
+            {
+              key: "ship",
+              kind: "ship",
+              title: "Shipping Fee",
+              subtitle: pkg.tk,
+              due: fee.due,
+            },
+          ]}
+          balance={bal}
+          onClose={() => setPayOpen(false)}
+          onPay={(_, method) => pay(method)}
+          allowWallet={canPayWallet}
+          allowCash={canPayCash}
+        />
       )}
-      <ConfirmModal
-        open={!!confirm}
-        title={confirm === "wallet" ? "Pay from wallet?" : "Mark as Paid?"}
-        message={
-          confirm === "wallet"
-            ? `${money(fee.due)} will be deducted from the customer's wallet and the shipping fee of ${pkg.tk} is marked as paid.`
-            : `The shipping fee of ${pkg.tk} is marked as paid without deducting the wallet (use this when payment was received in cash or by transfer).`
-        }
-        confirmLabel={confirm === "wallet" ? "Pay" : "Mark Paid"}
-        onConfirm={() => pay(confirm)}
-        onClose={() => setConfirm(null)}
-      />
       {invoicePreview && (
         <InvoicePreviewModal
           title="Shipment Invoice Preview"
@@ -111646,6 +111051,9 @@ html.cb-admin-dark .cb-app :is(.cb-card,.cb-surface,.cbx-card){background:var(--
 .cb-app .cb-stat.cb-stat-pro::after{content:"";position:absolute;right:-28px;top:-28px;width:96px;height:96px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--kc) 14%,transparent),transparent 70%);pointer-events:none;}
 .cb-app .cbx-kpi-link:hover .cb-stat.cb-stat-pro{transform:translateY(-2px);border-color:color-mix(in srgb,var(--kc) 35%,var(--cbx-border,#e8edf4));box-shadow:0 2px 4px rgba(15,23,42,.05),0 14px 28px -10px color-mix(in srgb,var(--kc) 35%,transparent)!important;}
 .cb-app .cb-stat.cb-stat-pro .cbx-kpi-ico{display:grid;place-items:center;width:36px;height:36px;flex:none;border-radius:11px;color:var(--kc);background:color-mix(in srgb,var(--kc) 12%,#fff);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--kc) 18%,transparent);}
+.jz-menu-in{animation:jzMenuIn .2s cubic-bezier(.2,.8,.2,1) both;}
+@keyframes jzMenuIn{from{opacity:0;transform:translateY(-6px) scale(.96);}to{opacity:1;transform:none;}}
+@media (prefers-reduced-motion:reduce){.jz-menu-in{animation:none;}}
 .jz-pc{position:relative;overflow:hidden;border:1px solid var(--cbx-border,#e8edf4);background:linear-gradient(160deg,color-mix(in srgb,var(--kc,#2563eb) 7%,#fff) 0%,var(--cbx-card,#fff) 58%);box-shadow:0 1px 2px rgba(15,23,42,.04),0 6px 18px -8px rgba(15,23,42,.10);transition:transform .18s ease,box-shadow .18s ease;}
 .jz-pc::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:linear-gradient(90deg,var(--kc,#2563eb),color-mix(in srgb,var(--kc,#2563eb) 35%,transparent));}
 .jz-pc::after{content:"";position:absolute;right:-28px;top:-28px;width:96px;height:96px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--kc,#2563eb) 14%,transparent),transparent 70%);pointer-events:none;}
