@@ -46001,6 +46001,133 @@ const CustomerApp = (() => {
   );
 
   // ---------- Language switcher ----------
+  // Confirm sheet shown before opening the Telegram bot (DRSB-style).
+  function TelegramLinkSheet({ onClose, onConfirm, busy }) {
+    const { lang, tr, dark } = useApp();
+    const [agree, setAgree] = useState(false);
+    const rows = [
+      [
+        "📌",
+        tr("Your details", "ព័ត៌មានរបស់អ្នក", "您的信息"),
+        tr(
+          "Only your Telegram ID, username and first name are saved, so we know which chat belongs to your account.",
+          "យើងរក្សាទុកតែ Telegram ID, username និងឈ្មោះរបស់អ្នកប៉ុណ្ណោះ ដើម្បីដឹងថា Chat នេះជារបស់គណនីអ្នក។",
+          "我们仅保存您的 Telegram ID、用户名和名字，用于识别哪个聊天属于您的账号。",
+        ),
+      ],
+      [
+        "📦",
+        tr("What you will get", "អ្វីដែលអ្នកនឹងទទួលបាន", "您将收到"),
+        tr(
+          "A short message whenever your Shipment, Parse Link or Shop order changes status, with its Order ID and Tracking Number. No ads, and we never ask for your password or payment details.",
+          "សារខ្លីៗរាល់ពេល Shipment, Parse Link ឬ Shop order របស់អ្នកប្តូរស្ថានភាព ជាមួយ Order ID និង Tracking Number។ គ្មានការផ្សាយពាណិជ្ជកម្ម ហើយយើងមិនសួររកពាក្យសម្ងាត់ ឬព័ត៌មានបង់ប្រាក់ទេ។",
+          "每当您的包裹、代购订单或商城订单状态变化时，您会收到一条简短消息，包含订单号和快递单号。没有广告，我们也绝不索取密码或支付信息。",
+        ),
+      ],
+      [
+        "⏹️",
+        tr("Stop anytime", "បញ្ឈប់បានគ្រប់ពេល", "随时停止"),
+        tr(
+          "Send /stop to the bot, or tap this row in Settings again to unlink. Your Telegram ID is then removed from your account.",
+          "វាយ /stop ទៅ Bot ឬចុចជួរនេះក្នុង Settings ម្តងទៀតដើម្បីផ្តាច់។ Telegram ID របស់អ្នកនឹងត្រូវលុបចេញពីគណនី។",
+          "向机器人发送 /stop，或再次点击设置中的此项即可解除绑定，您的 Telegram ID 将从账号中删除。",
+        ),
+      ],
+    ];
+    return createPortal(
+      <div
+        lang={lang}
+        className={`jz-customer ${lang === "km" ? "cb-km" : lang === "zh" ? "cb-zh cb-en" : "cb-en"}${dark ? " cb-cust-dark" : ""}`}
+        style={{ ...FONTS[lang], minHeight: 0, background: "transparent" }}
+      >
+        <div
+          className="fixed inset-0 bg-slate-900/50 z-[9999] flex items-end justify-center text-slate-900"
+          onClick={onClose}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white w-full max-w-md rounded-t-3xl flex flex-col"
+            style={{
+              maxHeight: "92vh",
+              paddingBottom: "max(1rem, env(safe-area-inset-bottom))",
+            }}
+          >
+            <div className="flex items-start justify-between gap-3 px-5 pt-5">
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close"
+                className="grid h-10 w-10 place-items-center rounded-full border border-slate-200 text-slate-700"
+              >
+                <Icons.X size={18} />
+              </button>
+              <span className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-[#29A9EA] text-white">
+                <Icons.Send size={26} />
+              </span>
+            </div>
+            <h2 className="px-5 pt-3 text-xl font-bold leading-snug">
+              {tr(
+                "Get order updates on Telegram",
+                "ទទួលដំណឹង Order តាម Telegram",
+                "通过 Telegram 接收订单通知",
+              )}
+            </h2>
+            <div className="mt-3 flex-1 overflow-y-auto px-5">
+              <div className="mb-2 font-bold">
+                {tr("Before you continue", "មុនពេលបន្ត", "继续之前")}
+              </div>
+              <div className="space-y-3 rounded-2xl bg-slate-100 p-4 text-[14px] leading-relaxed">
+                {rows.map(([ic, h, b]) => (
+                  <div key={h}>
+                    <div className="font-bold">
+                      {ic} {h}
+                    </div>
+                    <p className="mt-0.5 text-slate-600">{b}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="px-5 pt-4">
+              <label className="flex cursor-pointer items-start gap-3 text-[14px]">
+                <input
+                  type="checkbox"
+                  checked={agree}
+                  onChange={(e) => setAgree(e.target.checked)}
+                  className="mt-0.5 h-5 w-5 shrink-0 accent-violet-700"
+                />
+                <span>
+                  {tr(
+                    "I understand and allow Jen-Z Express to message me on Telegram",
+                    "ខ្ញុំយល់ និងអនុញ្ញាតឱ្យ Jen-Z Express ផ្ញើសារមកខ្ញុំតាម Telegram",
+                    "我了解并允许 Jen-Z Express 通过 Telegram 向我发送消息",
+                  )}
+                </span>
+              </label>
+              <button
+                type="button"
+                disabled={!agree || busy}
+                onClick={onConfirm}
+                className="mt-4 h-12 w-full rounded-2xl bg-gradient-to-r from-red-500 to-red-600 font-semibold text-white shadow disabled:opacity-40"
+              >
+                {busy
+                  ? tr(
+                      "Opening Telegram…",
+                      "កំពុងបើក Telegram…",
+                      "正在打开 Telegram…",
+                    )
+                  : tr(
+                      "Continue with Telegram",
+                      "បន្តជាមួយ Telegram",
+                      "继续前往 Telegram",
+                    )}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>,
+      document.body,
+    );
+  }
   function LangSheet({ onClose }) {
     const { lang, setLang, tr, dark } = useApp();
     const opts = [
@@ -53772,6 +53899,26 @@ const CustomerApp = (() => {
     const { tr } = useApp();
     const [st, setSt] = useState(null); // { linked, username, bot_username }
     const [busy, setBusy] = useState(false);
+    const [sheet, setSheet] = useState(false);
+    const confirmLink = async () => {
+      if (busy) return;
+      setBusy(true);
+      try {
+        const { data: code, error } = await supabase.rpc("telegram_link_code");
+        if (error || !code) throw error || new Error("No code");
+        // direct deep link: opens the Telegram app / web straight away
+        window.location.href = `https://t.me/${st.bot_username}?start=${code}`;
+        setSheet(false);
+      } catch (e) {
+        emitCBToast(
+          "err",
+          tr("Could not change Telegram", "មិនអាចប្តូរ Telegram បានទេ"),
+          e?.message || "",
+        );
+      } finally {
+        setBusy(false);
+      }
+    };
     const load = async () => {
       if (!supabase) return;
       const { data } = await supabase.rpc("telegram_my_status");
@@ -53794,14 +53941,9 @@ const CustomerApp = (() => {
           emitCBToast("ok", tr("Telegram unlinked", "បានផ្តាច់ Telegram"));
           await load();
         } else {
-          const { data: code, error } =
-            await supabase.rpc("telegram_link_code");
-          if (error || !code) throw error || new Error("No code");
-          window.open(
-            `https://t.me/${st.bot_username}?start=${code}`,
-            "_blank",
-            "noopener",
-          );
+          setSheet(true);
+          setBusy(false);
+          return;
         }
       } catch (e) {
         emitCBToast(
@@ -53814,19 +53956,28 @@ const CustomerApp = (() => {
       }
     };
     return (
-      <MenuRow
-        icon={Icons.Send}
-        tone="sky"
-        label={tr("Telegram notifications", "ការជូនដំណឹង Telegram")}
-        value={
-          st.linked
-            ? st.username
-              ? `@${st.username}`
-              : tr("Linked", "បានភ្ជាប់")
-            : tr("Link", "ភ្ជាប់")
-        }
-        onClick={onClick}
-      />
+      <>
+        {sheet && (
+          <TelegramLinkSheet
+            busy={busy}
+            onClose={() => setSheet(false)}
+            onConfirm={confirmLink}
+          />
+        )}
+        <MenuRow
+          icon={Icons.Send}
+          tone="sky"
+          label={tr("Telegram notifications", "ការជូនដំណឹង Telegram")}
+          value={
+            st.linked
+              ? st.username
+                ? `@${st.username}`
+                : tr("Linked", "បានភ្ជាប់")
+              : tr("Link", "ភ្ជាប់")
+          }
+          onClick={onClick}
+        />
+      </>
     );
   }
 
