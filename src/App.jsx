@@ -3230,7 +3230,6 @@ const NAV_SECTIONS = [
         path: "/shipping-to-branch",
       },
       { label: "Cambodia Warehouse", icon: "Warehouse", path: "/kh-warehouse" },
-      { label: "Sorting", icon: "ListOrdered", path: "/sorting" },
       {
         label: "W.H Received (DT)",
         icon: "PackageCheck",
@@ -3465,9 +3464,6 @@ const PERMISSION_GROUPS = [
         "Shipping To Branch: scan Tracking Number (updates status automatically)",
       ],
       ["kh_warehouse.view", "View Cambodia Warehouse"],
-      ["sorting.view", "View Sorting"],
-      ["sorting.scan", "Scan Tracking Number for Sorting"],
-      ["sorting.process", "Confirm Sorting"],
       ["wh_received.view", "W.H Received: view page & listing (read only)"],
       ["wh_received.assign", "W.H Received: scan / assign or change shelf"],
       [
@@ -11497,23 +11493,33 @@ function VerifyScanModal({
       })
     : null;
 
+  const failMsg = (m) => {
+    setError(m);
+    emitCBToast("err", "Cannot confirm arrival", m);
+  };
   async function handleConfirm() {
     setError("");
     const userName = user?.name || "Admin";
+    // Size / weight was not provided by the China warehouse: it must be entered
+    // before the arrival can be confirmed.
+    if (missingSize && !edit) {
+      failMsg(
+        "Please enter the Size / Weight first, then confirm the arrival.",
+      );
+      return;
+    }
     if (edit) {
       if (!(Number(dims.weight) > 0))
-        return setError("Weight must be a positive number");
+        return failMsg("Weight must be a positive number");
       if (
         !isAir &&
         dims.packageType === "small_package" &&
         !["S", "M", "L"].includes(dims.sizeClass)
       )
-        return setError("Please select Size S, M or L");
+        return failMsg("Please select Size S, M or L");
       if (!isAir && dims.packageType === "dimension_based" && calc.cbm == null)
-        return setError("Length, Width and Height must be positive numbers");
-      if (!calc.ok) return setError(calc.message);
-      if (!missingSize && !String(dims.reason).trim())
-        return setError("Please enter a reason for the adjustment");
+        return failMsg("Length, Width and Height must be positive numbers");
+      if (!calc.ok) return failMsg(calc.message);
     }
     setSaving(true);
     try {
@@ -11934,11 +11940,7 @@ function VerifyScanModal({
                   />
                 </div>
                 <div>
-                  <label className={LABEL_CLS}>
-                    {missingSize
-                      ? "Reason (optional)"
-                      : "Reason for adjustment *"}
-                  </label>
+                  <label className={LABEL_CLS}>Reason (optional)</label>
                   <input
                     value={dims.reason}
                     onChange={(e) =>
@@ -16558,10 +16560,9 @@ function WHReceivedPage() {
         .eq("tk", pkg.tk)
         .maybeSingle();
       if (exErr) throw exErr;
-      if (existing)
-        throw new Error(
-          `Tracking Number "${pkg.tk}" already has a sorting record.`,
-        );
+      // The package is at "Shipping To Branch" (checked above), so an old record
+      // is stale (e.g. the Tracking Number was re-shipped after an earlier
+      // receive). It is refreshed below instead of blocking the scan.
 
       const branchRow = branches.find((w) => w.code === branch);
       const now = new Date().toISOString();
@@ -16574,7 +16575,7 @@ function WHReceivedPage() {
         updated_at: now,
       });
       if (!saved) throw new Error("Package update failed.");
-      const { error: sortErr } = await supabase.from("sorting_records").insert({
+      const sortRow = {
         package_id: pkg.id,
         tk: pkg.tk,
         branch_code: branch,
@@ -16583,7 +16584,13 @@ function WHReceivedPage() {
         notes: null,
         sorted_by: operator,
         sorted_at: now,
-      });
+      };
+      const { error: sortErr } = existing
+        ? await supabase
+            .from("sorting_records")
+            .update(sortRow)
+            .eq("id", existing.id)
+        : await supabase.from("sorting_records").insert(sortRow);
       if (sortErr) {
         await upsertPackage({
           tk: pkg.tk,
@@ -82480,7 +82487,12 @@ const walletProofErr = (e) =>
     : e?.message || "Upload failed.";
 
 // Dashed drop zone (DRSB look). Always optional.
-function WalletProofPicker({ files, setFiles, disabled = false }) {
+function WalletProofPicker({
+  files,
+  setFiles,
+  disabled = false,
+  required = false,
+}) {
   const [previews, setPreviews] = useState([]);
   const [over, setOver] = useState(false);
   const inputRef = useRef(null);
@@ -82515,8 +82527,11 @@ function WalletProofPicker({ files, setFiles, disabled = false }) {
       <div className="mb-2 flex items-center justify-between">
         <span className="text-[15px] font-semibold text-slate-900">
           Upload Reference Images
+          {required && <span className="text-red-500"> *</span>}
         </span>
-        <span className="text-sm text-slate-600">optional</span>
+        <span className="text-sm text-slate-600">
+          {required ? "required" : "optional"}
+        </span>
       </div>
       {files.length < WALLET_PROOF_MAX && (
         <button
@@ -82795,6 +82810,13 @@ function TopUpModal({ customer, onClose, onDone }) {
 
   async function submit() {
     if (!valid || busy) return;
+    if (!proofs.length) {
+      const m =
+        "Please upload the payment proof (image / transaction) before submitting.";
+      setErr(m);
+      emitCBToast("err", "Reference image required", m);
+      return;
+    }
     setBusy(true);
     setErr("");
     // The RPC stores a single note, so the payment method rides in front of it.
@@ -82949,6 +82971,7 @@ function TopUpModal({ customer, onClose, onDone }) {
             <WalletProofPicker
               files={proofs}
               setFiles={setProofs}
+              required
               disabled={busy}
             />
           </div>
@@ -88305,6 +88328,13 @@ function WalletTopUpCreateModal({ onClose, onDone, initialCustomer = null }) {
 
   async function submit() {
     if (!valid || busy) return;
+    if (!proofs.length) {
+      const m =
+        "Please upload the payment proof (image / transaction) before submitting.";
+      setErr(m);
+      emitCBToast("err", "Reference image required", m);
+      return;
+    }
     setBusy(true);
     setErr("");
     // The RPC stores a single note, so the payment method rides in front of it.
@@ -88541,6 +88571,7 @@ function WalletTopUpCreateModal({ onClose, onDone, initialCustomer = null }) {
           <WalletProofPicker
             files={proofs}
             setFiles={setProofs}
+            required
             disabled={busy}
           />
         </div>
@@ -110244,7 +110275,10 @@ function AdminApp() {
               />
               <Route path="/delivery" element={<DeliveryPage />} />
               <Route path="/delivery/:id" element={<DeliveryPage />} />
-              <Route path="/sorting" element={<SortingPage />} />
+              <Route
+                path="/sorting"
+                element={<Navigate to="/wh-received" replace />}
+              />
               <Route path="/wh-received" element={<WHReceivedPage />} />
               <Route path="/warehouses" element={<WarehouseManagementPage />} />
               <Route path="/addresses" element={<AddressManagementPage />} />
