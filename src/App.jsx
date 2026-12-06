@@ -85514,15 +85514,43 @@ const CdRow = ({ label, value, icon }) => {
 };
 // Header metric (Customer Detail): small normal-case label, bold value,
 // optional sub line, separated from its neighbour by a vertical divider.
-const CdMetric = ({ label, value, sub, tone = "text-slate-900" }) => (
-  <div className="min-w-[84px] border-l border-slate-200 px-6 first:border-0 first:pl-0">
-    <div className="text-xs font-medium text-slate-500">{label}</div>
-    <div className={`mt-0.5 text-lg font-bold leading-tight ${tone}`}>
-      {value}
+const CdMetric = ({ label, value, sub, tone = "text-slate-900" }) => {
+  const kc = /amber/.test(tone)
+    ? "#d97706"
+    : /emerald|green/.test(tone)
+      ? "#059669"
+      : /violet/.test(tone)
+        ? "#7c3aed"
+        : /red/.test(tone)
+          ? "#dc2626"
+          : /blue/.test(tone)
+            ? "#2563eb"
+            : "#475569";
+  return (
+    <div
+      className="relative min-w-[112px] overflow-hidden rounded-2xl border px-4 py-2.5 shadow-sm"
+      style={{
+        "--kc": kc,
+        borderColor: "color-mix(in srgb, var(--kc) 18%, #e8edf4)",
+        background:
+          "linear-gradient(160deg, color-mix(in srgb, var(--kc) 8%, #fff), #fff 70%)",
+      }}
+    >
+      <span
+        className="absolute inset-x-0 top-0 h-[3px]"
+        style={{
+          background:
+            "linear-gradient(90deg, var(--kc), color-mix(in srgb, var(--kc) 30%, transparent))",
+        }}
+      />
+      <div className="text-[11px] font-semibold text-slate-500">{label}</div>
+      <div className={`mt-0.5 text-xl font-extrabold leading-tight ${tone}`}>
+        {value}
+      </div>
+      {sub && <div className="mt-0.5 text-[11px] text-slate-400">{sub}</div>}
     </div>
-    {sub && <div className="mt-0.5 text-[11px] text-slate-400">{sub}</div>}
-  </div>
-);
+  );
+};
 const CdStat = ({ label, value, tone = "text-slate-900" }) => (
   <div className="min-w-[88px] border-l border-slate-200 pl-5 first:border-0 first:pl-0">
     <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
@@ -87044,33 +87072,38 @@ function CustomerQuickView({ row, onClose }) {
 
         <div className="flex-1 space-y-5 overflow-y-auto bg-slate-50 px-6 py-6">
           <section
-            className="cb-qv-item rounded-xl border border-slate-200 bg-white p-4"
-            style={{ animationDelay: "60ms" }}
+            className="cb-qv-item relative overflow-hidden rounded-2xl p-4 text-white shadow-md"
+            style={{
+              animationDelay: "60ms",
+              background:
+                balance < 0
+                  ? "linear-gradient(135deg,#ef4444,#b91c1c)"
+                  : "linear-gradient(135deg,#3b82f6,#1d4ed8)",
+            }}
           >
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-              Current Balance
+            <span className="pointer-events-none absolute -right-8 -top-8 h-28 w-28 rounded-full bg-white/10" />
+            <div className="relative flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-white/80">
+              <Icons.Wallet size={13} /> Current Balance
             </div>
-            <div
-              className={`mt-1 text-3xl font-extrabold leading-tight ${balance < 0 ? "text-red-600" : "text-slate-900"}`}
-            >
+            <div className="relative mt-1 text-3xl font-extrabold leading-tight text-white">
               {Number.isFinite(balance) ? moneyS(balance) : dash}
             </div>
-            <div className="mt-3 grid grid-cols-2 gap-4 border-t border-slate-100 pt-3">
-              <div>
-                <div className="text-[11px] text-slate-500">
+            <div className="relative mt-3 grid grid-cols-2 gap-3">
+              <div className="rounded-xl bg-white/15 px-3 py-2 ring-1 ring-white/20">
+                <div className="text-[11px] text-white/80">
                   Available Credit
                 </div>
-                <div className="mt-0.5 text-sm font-bold text-slate-900">
+                <div className="mt-0.5 text-sm font-bold text-white">
                   {Number.isFinite(balance)
                     ? moneyS(Math.max(0, balance))
                     : dash}
                 </div>
               </div>
-              <div>
-                <div className="text-[11px] text-slate-500">
+              <div className="rounded-xl bg-white/15 px-3 py-2 ring-1 ring-white/20">
+                <div className="text-[11px] text-white/80">
                   Outstanding Balance
                 </div>
-                <div className="mt-0.5 text-sm font-bold text-slate-900">
+                <div className="mt-0.5 text-sm font-bold text-white">
                   {loading ? dash : moneyS(outstanding)}
                 </div>
               </div>
@@ -88505,9 +88538,9 @@ function CustomerDetailPage() {
         )}
 
         {/* Summary header */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:p-5">
-          <div className="flex flex-wrap items-center gap-x-7 gap-y-4">
-            <div className="flex items-center gap-3.5">
+        <div>
+          <div className="flex flex-wrap items-stretch gap-3">
+            <div className="flex items-center gap-3.5 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
               {cust.avatar_url ? (
                 <>
                   <button
@@ -88562,23 +88595,28 @@ function CustomerDetailPage() {
               </div>
             </div>
 
-            <div className="hidden h-12 w-px bg-slate-200 lg:block" />
-
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-              <div className="rounded-xl border border-blue-100 bg-blue-50/70 px-4 py-2.5">
-                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-blue-700">
+            <div className="flex flex-wrap items-stretch gap-3">
+              <div
+                className="relative flex flex-col justify-center overflow-hidden rounded-2xl px-4 py-2.5 text-white shadow-sm"
+                style={{
+                  background:
+                    Number(cust.balance) < 0
+                      ? "linear-gradient(135deg,#ef4444,#b91c1c)"
+                      : "linear-gradient(135deg,#3b82f6,#1d4ed8)",
+                }}
+              >
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-white/80">
                   <Icons.Wallet size={13} /> Current Balance
                 </div>
-                <div
-                  className={`mt-0.5 text-2xl font-extrabold leading-tight ${Number(cust.balance) < 0 ? "text-red-600" : "text-blue-700"}`}
-                >
+                <div className="mt-0.5 text-2xl font-extrabold leading-tight text-white">
                   {moneyS(cust.balance || 0)}
                 </div>
               </div>
-              <div className="flex flex-wrap items-stretch gap-y-3">
+              <div className="flex flex-wrap items-stretch gap-3">
                 <CdMetric
                   label="Total Tracking Number"
                   value={packages.length}
+                  tone="text-blue-700"
                 />
                 {canViewAir && (
                   <CdMetric
@@ -88600,7 +88638,7 @@ function CustomerDetailPage() {
               </div>
             </div>
 
-            <div className="ml-auto flex items-center gap-2">
+            <div className="ml-auto flex items-center gap-2 self-center">
               {canTopUp && (
                 <button
                   type="button"
