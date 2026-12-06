@@ -13592,7 +13592,9 @@ function WHArrivedListing({
       : {
           key: "shelf",
           label: "Shelf Number",
-          render: (r) => r.shelf_number || r.shelf_no || r.shelf || "NA",
+          render: (r) => (
+            <ShelfList shelves={[r.shelf_number || r.shelf_no || r.shelf]} />
+          ),
         },
     orderMethodCol(),
     {
@@ -16682,7 +16684,7 @@ function WHReceivedPage() {
       label: "Shelf Number",
       render: (r) =>
         !canScan ? (
-          <span className="text-ink-700">{r.shelf_number || "—"}</span>
+          <ShelfList shelves={[r.shelf_number]} />
         ) : r.shelf_number ? (
           <button
             type="button"
@@ -16692,7 +16694,7 @@ function WHReceivedPage() {
               startShelfEdit(r);
             }}
             title={canScan ? "Change shelf" : undefined}
-            className="inline-flex h-10 min-w-[48px] items-center justify-center rounded-lg border-2 border-signal-blue px-3 text-[15px] font-bold text-signal-blue disabled:cursor-default"
+            className="inline-flex items-center rounded-md border-2 border-blue-600 bg-white px-2 py-0.5 text-sm font-bold leading-tight text-blue-700 hover:bg-blue-50 disabled:cursor-default"
           >
             {r.shelf_number}
           </button>
