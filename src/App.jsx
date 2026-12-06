@@ -53895,9 +53895,12 @@ const CustomerApp = (() => {
   }
 
   // Telegram bot link (Settings): deep link  t.me/<bot>?start=<code>
+  const TG_STATUS_CACHE = { v: null };
   function TelegramMenuRow() {
     const { tr } = useApp();
-    const [st, setSt] = useState(null); // { linked, username, bot_username }
+    // Keep the last good answer (module cache) so the row never flickers away
+    // while reloading or after a temporary network / RPC error.
+    const [st, setSt] = useState(() => TG_STATUS_CACHE.v); // { linked, username, bot_username }
     const [busy, setBusy] = useState(false);
     const [sheet, setSheet] = useState(false);
     const confirmLink = async () => {
@@ -53921,8 +53924,16 @@ const CustomerApp = (() => {
     };
     const load = async () => {
       if (!supabase) return;
-      const { data } = await supabase.rpc("telegram_my_status");
-      setSt(data || null);
+      for (let i = 0; i < 2; i += 1) {
+        const { data, error } = await supabase.rpc("telegram_my_status");
+        if (!error && data) {
+          TG_STATUS_CACHE.v = data;
+          setSt(data);
+          return;
+        }
+        await new Promise((r) => setTimeout(r, 600));
+      }
+      // keep showing the previous state on failure
     };
     useEffect(() => {
       load();
@@ -54336,15 +54347,22 @@ const CustomerApp = (() => {
               </p>
               <Card className="divide-y divide-slate-100 overflow-hidden">
                 {support.map(([I, tone, l, fn, val]) => (
-                  <MenuRow
-                    key={l}
-                    icon={I}
-                    tone={tone}
-                    label={l}
-                    value={val}
-                    onClick={fn}
-                  />
+                  <React.Fragment key={l}>
+                    <MenuRow
+                      icon={I}
+                      tone={tone}
+                      label={l}
+                      value={val}
+                      onClick={fn}
+                    />
+                    {l === tr("Notifications", "ការជូនដំណឹង") && (
+                      <TelegramMenuRow />
+                    )}
+                  </React.Fragment>
                 ))}
+                {!support.some(
+                  (r) => r[2] === tr("Notifications", "ការជូនដំណឹង"),
+                ) && <TelegramMenuRow />}
               </Card>
             </>
           )}
@@ -54480,7 +54498,6 @@ const CustomerApp = (() => {
               onClick={() => setLangOpen(true)}
             />
             <PushMenuRow />
-            <TelegramMenuRow />
             <InstallMenuRow />
             <MenuRow
               icon={Icons.Snowflake || Icons.Sparkles}
