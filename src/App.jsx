@@ -4628,12 +4628,14 @@ const MODULES = {
       col("tk", "Tracking Number", {
         render: (row) => (
           <div className="leading-tight">
-            <Link
-              to={pkgRowHref(row)}
-              className="font-semibold text-ink-900 hover:underline"
-            >
-              {row.tk}
-            </Link>
+            <HoverCopy value={row.tk} label="Copy tracking number">
+              <Link
+                to={pkgRowHref(row)}
+                className="font-semibold text-ink-900 hover:underline"
+              >
+                {row.tk}
+              </Link>
+            </HoverCopy>
             <div className="mt-1.5">
               <PkgTypeTag row={row} />
             </div>
@@ -4646,8 +4648,20 @@ const MODULES = {
           const name = rest.join(" · ");
           return name ? (
             <div className="leading-tight">
-              <div className="font-semibold text-ink-900">{name}</div>
-              <div className="text-xs text-ink-600/60 mt-1">{code}</div>
+              <div className="font-semibold text-ink-900">
+                <HoverCopy value={name} label="Copy customer name">
+                  <span>{name}</span>
+                </HoverCopy>
+              </div>
+              <div className="text-xs text-ink-600/60 mt-1">
+                <HoverCopy
+                  value={code}
+                  copyValue={String(code).replace(/^KH-0*/i, "") || code}
+                  label="Copy customer ID"
+                >
+                  <span>{code}</span>
+                </HoverCopy>
+              </div>
             </div>
           ) : (
             <span>{row.customer || "—"}</span>
@@ -4658,7 +4672,12 @@ const MODULES = {
         render: (row) => (
           <div className="leading-tight">
             <div className="font-semibold text-ink-900">
-              {row.order_no || "—"}
+              <HoverCopy
+                value={row.order_no && row.order_no !== "—" ? row.order_no : ""}
+                label="Copy order ID"
+              >
+                <span>{row.order_no || "—"}</span>
+              </HoverCopy>
             </div>
             <div className="mt-1.5 flex items-center gap-2 flex-wrap">
               <span className="inline-flex items-center gap-1 text-xs font-semibold text-ink-700">
@@ -81276,10 +81295,14 @@ function BusinessOverviewPage() {
                 </BoCard>
                 <BoCard title="Parse Link Orders by Status (now)">
                   <BoBars
-                    rows={(o.cn_by_status || []).map((r) => ({
-                      ...r,
-                      label: r.status,
-                    }))}
+                    rows={(() => {
+                      const m = new Map();
+                      for (const r of o.cn_by_status || []) {
+                        const l = cnStageLabel(r.status);
+                        m.set(l, (m.get(l) || 0) + Number(r.count || 0));
+                      }
+                      return [...m].map(([label, count]) => ({ label, count }));
+                    })()}
                     color="bg-violet-500"
                   />
                 </BoCard>
@@ -87516,16 +87539,73 @@ function CustomerDetailPage() {
       label: "Order ID",
       search: (r) =>
         `${r.order_id || ""} ${r.tk || ""} ${r.tracking_number || ""} ${r._tks || ""}`,
-      render: (r) => (
-        <Link
-          to={orderPathOf(r) || "#"}
-          className="font-bold text-blue-700 hover:underline"
-        >
-          {r._orderKind === "cn"
+      render: (r) => {
+        const v =
+          r._orderKind === "cn"
             ? r.order_id || "—"
-            : r.tk || r.tracking_number || "—"}
-        </Link>
-      ),
+            : r.tk || r.tracking_number || "—";
+        return (
+          <div className="group/oid flex items-center gap-1.5">
+            <Link
+              to={orderPathOf(r) || "#"}
+              className="font-medium text-slate-900 hover:underline"
+            >
+              {v}
+            </Link>
+            {v !== "—" && (
+              <button
+                type="button"
+                title="Copy"
+                onClick={async (e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (await cnCopyText(v))
+                    emitCBToast("ok", "Copied", `${v} copied.`);
+                }}
+                className="rounded p-1 text-slate-400 opacity-0 transition hover:bg-slate-100 hover:text-slate-700 group-hover/oid:opacity-100"
+              >
+                <Icons.Copy size={13} />
+              </button>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      key: "tracking_number",
+      label: "Tracking Number",
+      search: (r) => `${r.tk || ""} ${r.tracking_number || ""} ${r._tks || ""}`,
+      render: (r) => {
+        const list =
+          r._orderKind === "cn"
+            ? String(r._tks || "")
+                .split(/\s+/)
+                .filter(Boolean)
+            : [r.tk || r.tracking_number].filter(Boolean);
+        if (!list.length) return <span className="text-slate-400">—</span>;
+        return (
+          <div className="space-y-0.5">
+            {list.map((t) => (
+              <div key={t} className="group/tk flex items-center gap-1.5">
+                <span className="font-medium text-slate-900">{t}</span>
+                <button
+                  type="button"
+                  title="Copy"
+                  onClick={async (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (await cnCopyText(t))
+                      emitCBToast("ok", "Copied", `${t} copied.`);
+                  }}
+                  className="rounded p-1 text-slate-400 opacity-0 transition hover:bg-slate-100 hover:text-slate-700 group-hover/tk:opacity-100"
+                >
+                  <Icons.Copy size={13} />
+                </button>
+              </div>
+            ))}
+          </div>
+        );
+      },
     },
     {
       key: "record_type",
