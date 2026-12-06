@@ -36706,18 +36706,7 @@ function DetailPackageTab({ rows, shippingMethod, onCopy }) {
                         </span>
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            {r.href ? (
-                              <Link
-                                to={r.href}
-                                className="font-bold text-slate-900 hover:text-blue-600 hover:underline"
-                              >
-                                Parcel #{r.index}
-                              </Link>
-                            ) : (
-                              <b className="text-slate-900">
-                                Parcel #{r.index}
-                              </b>
-                            )}
+                            <b className="text-slate-900">Parcel #{r.index}</b>
                             {r.customRate && (
                               <span className="rounded-md border border-orange-200 bg-orange-50 px-1.5 py-0.5 text-[10px] font-semibold text-orange-700">
                                 Custom rate
@@ -74830,16 +74819,8 @@ function CnOrderDetailPage() {
                   )}
                   <span className="text-xs text-slate-400">
                     {p.courier ? ` · ${p.courier}` : ""}
-                    {p.tk ? " · " : " · not scanned yet"}
+                    {p.tk ? "" : " · not scanned yet"}
                   </span>
-                  {p.tk && (
-                    <Link
-                      to={`/packages/${encodeURIComponent(p.tk)}`}
-                      className="text-xs font-semibold text-signal-blue hover:underline"
-                    >
-                      View Tracking Number {p.tk}
-                    </Link>
-                  )}
                   {p.tk && cnTkLabelReady(p.tk_status || p.status) && (
                     <button
                       type="button"
