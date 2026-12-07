@@ -3205,7 +3205,7 @@ const NAV_SECTIONS = [
       { label: "Outbound Origin", icon: "Truck", path: "/outbound-origin" },
       { label: "Order Auditing", icon: "BadgeCheck", path: "/order-auditing" },
       {
-        label: "CN Purchase Orders",
+        label: "Parse Link Orders",
         icon: "ShoppingCart",
         path: "/cn-orders",
       },
@@ -3504,19 +3504,19 @@ const PERMISSION_GROUPS = [
   },
   {
     key: "cn_order",
-    label: "CN Purchase Orders",
+    label: "Parse Link Orders",
     perms: [
-      ["cn_order.view", "View CN Purchase Order"],
-      ["cn_order.create", "Create CN Purchase Order"],
-      ["cn_order.edit", "Edit CN Purchase Order / Tracking"],
-      ["cn_order.delete", "Delete CN Purchase Order"],
+      ["cn_order.view", "View Parse Link Order"],
+      ["cn_order.create", "Create Parse Link Order"],
+      ["cn_order.edit", "Edit Parse Link Order / Tracking"],
+      ["cn_order.delete", "Delete Parse Link Order"],
       ["cn_order.pay_wallet", "Record Payment — Pay from Customer Wallet"],
       [
         "cn_order.pay_manual",
         "Record Payment — Mark as Paid (Cash / Transfer)",
       ],
       ["cn_order.purchase", "Mark Purchased / Advance Status"],
-      ["cn_order.refund", "Refund CN Order"],
+      ["cn_order.refund", "Refund Parse Link Order"],
     ],
   },
   {
@@ -3527,7 +3527,7 @@ const PERMISSION_GROUPS = [
     label: "Complete Order",
     perms: [
       ["complete.shipment", "Complete Order — Shipment (Tracking Number)"],
-      ["complete.parse_link", "Complete Order — Parse Link (CN Order)"],
+      ["complete.parse_link", "Complete Order — Parse Link"],
     ],
   },
   {
@@ -3580,6 +3580,7 @@ const PERMISSION_GROUPS = [
       ["exception.view", "View Exceptions"],
       ["audit.view", "View Audit Logs"],
       ["report.view", "View Reports"],
+      ["order_completed.view", "View Order Completed (menu & list)"],
       ["payment.manage", "Top Up Wallet & Record Shipping Payments"],
       ["shipping_fee.pay_wallet", "Shipping Fee: Pay from Customer Wallet"],
       ["shipping_fee.pay_manual", "Shipping Fee: Mark as Paid (Cash / Bank)"],
@@ -3635,7 +3636,7 @@ const PERMISSION_GROUPS = [
     perms: [
       ["support.view", "View Support Tools (menu)"],
       ["support.rollback", "Rollback Completed Orders to Inbound Warehouse"],
-      ["support.rollback_refund", "Rollback Refunded CN Orders"],
+      ["support.rollback_refund", "Rollback Refunded Parse Link Orders"],
       ["support.fix_order_id", "Fix Duplicate Order IDs"],
     ],
   },
@@ -4285,7 +4286,7 @@ const pkgType = (p) =>
   p?.cn_order_id ? PKG_TYPE.PARSE_LINK : PKG_TYPE.SHIPMENT;
 const isParseLinkPkg = (p) => pkgType(p) === PKG_TYPE.PARSE_LINK;
 // Where a Packages / TK row opens:
-//  Parse Link -> CN Order detail (JZE...) ; Shipment -> Package (TK) detail
+//  Parse Link -> Parse Link Order detail (JZE...) ; Shipment -> Package (TK) detail
 // ---- Shared two-line table cells (Phase 3 list layout) ----
 const hasVal = (v) => v !== undefined && v !== null && v !== "";
 const weightCbmText = (row) => {
@@ -4326,7 +4327,7 @@ const tkLinkCol = () =>
     ),
   });
 
-// Small copy-to-clipboard icon button (same look as the CN order tracking copy).
+// Small copy-to-clipboard icon button (same look as the Parse Link order tracking copy).
 function CopyTkButton({ value }) {
   const [done, setDone] = useState(false);
   if (!value) return null;
@@ -4383,7 +4384,7 @@ function tkTypeCol() {
 }
 
 // Order cell: Order ID, then Shipping Method (Land / Sea / Air). The Order ID
-// already identifies the order, so no Direct / CN order chip. `extra` adds a
+// already identifies the order, so no Direct / Parse Link order chip. `extra` adds a
 // third line.
 function orderMethodCol(extra) {
   return col("order_no", "Order", {
@@ -5707,7 +5708,7 @@ function shippingFeeOf(p) {
   return { state: due > 0 ? "due" : "paid", total, paid, due };
 }
 
-// Cambodia shipping fee of a CN order's TKs. It is shown once the TK has been
+// Cambodia shipping fee of a Parse Link order's TKs. It is shown once the TK has been
 // confirmed at Arrived Destination (or later) and has a freight fee.
 const CN_SHIP_FEE_STAGES = [
   "Arrived Destination",
@@ -5751,7 +5752,7 @@ function cnShipFeeCustomerRows(tks) {
     .filter((x) => x.fee.state !== "none" && x.fee.total > 0);
 }
 
-// Every TK of a CN order that already has a shipping fee (any stage), plus
+// Every TK of a Parse Link order that already has a shipping fee (any stage), plus
 // totals — used by the staff Order summary / Payment cards.
 // Date line under a Shipping Fee payment row: paid date once paid, otherwise
 // the request date, otherwise the last time the package was updated.
@@ -6328,7 +6329,7 @@ function DateRangeFilter({
   );
 }
 
-// CN Purchase Orders uses the same shared picker as every other list.
+// Parse Link Orders uses the same shared picker as every other list.
 function CNDateRangeFilter({ value, onChange }) {
   return (
     <DateRangeFilter label="Created At" value={value} onChange={onChange} />
@@ -6883,10 +6884,10 @@ function formatIso(iso) {
   return fmtIsoDayTime(d);
 }
 
-// cn_orders.id -> "CN000001" for TKs that belong to a CN Purchase Order.
+// cn_orders.id -> "CN000001" for TKs that belong to a Parse Link Order.
 // Filled by PackageTrackingProvider.refetch; display-only (never written to DB).
 const CN_ORDER_NO_BY_ID = {};
-// cn_orders.id -> "Land" | "Sea" | "Air" (chosen when the CN order is created).
+// cn_orders.id -> "Land" | "Sea" | "Air" (chosen when the Parse Link order is created).
 const CN_SHIP_METHOD_BY_ID = {};
 const CN_SHIP_METHODS = ["Land", "Sea", "Air"];
 function normShipMethod(v) {
@@ -6902,7 +6903,7 @@ function ShipMethodIcon({ m, size = 16, className = "" }) {
   ];
   return <I size={size} className={className} />;
 }
-// Effective shipping method of a TK: the CN order's choice first, then the
+// Effective shipping method of a TK: the Parse Link order's choice first, then the
 // package's own method, otherwise Land. Land and Sea are priced the same way;
 // Air is priced by KG.
 function pkgShippingMethod(p) {
@@ -6939,12 +6940,12 @@ function decoratePackageRow(p) {
     // "CN000001" (bought for the customer) or "Direct" (customer bought it)
     cn_order_no: p.cn_order_id ? CN_ORDER_NO_BY_ID[p.cn_order_id] || "" : "",
     source: p.cn_order_id
-      ? CN_ORDER_NO_BY_ID[p.cn_order_id] || "CN Order"
+      ? CN_ORDER_NO_BY_ID[p.cn_order_id] || "Parse Link Order"
       : "Direct",
-    // Type: "Parse Link" = we bought it for the customer (CN Purchase Order),
+    // Type: "Parse Link" = we bought it for the customer (Parse Link Order),
     // "Shipment" = customer bought it and sent it to us. Display-only.
     type: pkgType(p),
-    // Land / Sea / Air — from the CN Order (Parse Link) or the TK itself (Shipment).
+    // Land / Sea / Air — from the Parse Link Order (Parse Link) or the TK itself (Shipment).
     ship_method: pkgShippingMethod(p),
   };
 }
@@ -6972,7 +6973,7 @@ function writeLocalOrders(rows) {
 }
 
 // Shipment Order ID = JZE + YYMMDD + 3-digit daily sequence (JZE261031001),
-// the same format as CN Orders. Old THN###### orders stay as they are.
+// the same format as Parse Link Orders. Old THN###### orders stay as they are.
 function jzeDayPrefix(d = new Date()) {
   const z = (n) => String(n).padStart(2, "0");
   return `JZE${z(d.getFullYear() % 100)}${z(d.getMonth() + 1)}${z(d.getDate())}`;
@@ -7073,7 +7074,7 @@ async function peekNextOrderNo() {
 // If the TK could not be saved after its new Order was created, remove that
 // Order again so no empty / orphan Order is left behind.
 async function rollbackNewOrder(order) {
-  if (!order || !order.id) return; // reused CN order id: nothing was created
+  if (!order || !order.id) return; // reused Parse Link order id: nothing was created
   try {
     if (String(order.id).startsWith("local-"))
       writeLocalOrders(readLocalOrders().filter((o) => o.id !== order.id));
@@ -8469,7 +8470,7 @@ function PackageTrackingProvider({ children }) {
       .select("*")
       .order("created_at", { ascending: false })
       .limit(1000);
-    // Which TKs belong to a CN Purchase Order → show "CN000001" in lists.
+    // Which TKs belong to a Parse Link Order → show "CN000001" in lists.
     if (!error && data) {
       const ids = [
         ...new Set(data.map((r) => r.cn_order_id).filter(Boolean)),
@@ -8821,7 +8822,7 @@ function PackageTrackingProvider({ children }) {
     });
   }
 
-  // Forget locally cached TK state after its owning CN Order was deleted.
+  // Forget locally cached TK state after its owning Parse Link Order was deleted.
   // This prevents a deleted TK's old timeline/history reappearing if its number is reused.
   function forgetDeletedTks(tks = []) {
     const rows = (Array.isArray(tks) ? tks : [])
@@ -10328,7 +10329,7 @@ function blankInboundForm(user) {
     // លំនាំដើម = Ready for Shipment ដើម្បីកុំចាំបាច់ប្តូរច្រើនដង (ប្តូរបាននៅពេលចាំបាច់)
     inboundStatus: "Ready for Shipment",
     cargoType: "",
-    // Land | Sea | Air — same choice as a CN Order. Air is priced by KG.
+    // Land | Sea | Air — same choice as a Parse Link Order. Air is priced by KG.
     shippingMethod: "Sea",
     packageType: "small_package",
     sizeClass: "",
@@ -10376,11 +10377,11 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
     };
   }, [open, formKey]);
 
-  // Is the scanned TK a tracking number registered on a CN Purchase Order?
+  // Is the scanned TK a tracking number registered on a Parse Link Order?
   // (Assisted Purchase) → tell the operator; the link itself is made by the
   // database trigger, so nothing is required from staff.
   const [cnMatch, setCnMatch] = useState(null);
-  // Customer that owns the matching CN Order — set AUTOMATICALLY on scan and
+  // Customer that owns the matching Parse Link Order — set AUTOMATICALLY on scan and
   // LOCKED (staff cannot search/change it, so a TK can never be saved to the
   // wrong customer).
   const [cnCustomer, setCnCustomer] = useState(null);
@@ -10417,7 +10418,7 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
       if (alive) {
         setCnMatch(match);
         setCnCustomer(owner);
-        // Freight must be priced with the CN Order's own method (Land/Sea/Air)
+        // Freight must be priced with the Parse Link Order's own method (Land/Sea/Air)
         const m = normShipMethod(match?.shipping_method);
         if (m) setF((x) => ({ ...x, shippingMethod: m }));
       }
@@ -10503,13 +10504,13 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
       : calc.fee;
   const tkTrim = f.tk.trim();
   const duplicateTk = tkTrim ? findPackage(tkTrim) : null;
-  // CN Order (Assisted Purchase) fast path: the scanned TK belongs to a CN
+  // Parse Link Order (Assisted Purchase) fast path: the scanned TK belongs to a CN
   // Order whose Customer is known → only the TK is needed. Photos, cargo
   // size / CBM and freight are skipped; shipping is NOT charged here — it is
   // calculated later when the goods ARRIVE in Cambodia. The normal inbound
   // (customer buys directly) is unchanged.
   const cnMode = !!cnCustomer && !duplicateTk;
-  // The scanned TK belongs to a CN Order → ALWAYS reuse that order's ID
+  // The scanned TK belongs to a Parse Link Order → ALWAYS reuse that order's ID
   // (JZE…), never create a new Order — even if the customer lookup failed.
   const cnOrderNo = !duplicateTk ? cnMatch?.order_id || "" : "";
 
@@ -10685,7 +10686,7 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
         customer: `${f.customer.customer_code} · ${f.customer.name}`,
         product_name:
           f.product.trim() || (cnMode ? cnMatch?.product_name || "" : ""),
-        // CN Order TKs inherit the method from their CN Order.
+        // Parse Link Order TKs inherit the method from their Parse Link Order.
         shipping_method: cnMode
           ? null
           : normShipMethod(f.shippingMethod) || null,
@@ -10704,7 +10705,7 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
         ...(Number(f.packageCount) > 1
           ? { package_count: Math.floor(Number(f.packageCount)) }
           : {}),
-        // CN Order (Parse Link): freight is optional here, same as Shipment —
+        // Parse Link Order (Parse Link): freight is optional here, same as Shipment —
         // leave Cargo blank to price it later on Arrive in Cambodia.
         cbm:
           !skipCargo && !isAirMethod && calc.cbm != null
@@ -10845,7 +10846,7 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
             type="button"
             onClick={() => {
               onClose();
-              // Parse Link -> its CN Order detail; Shipment -> Tracking Number detail.
+              // Parse Link -> its Parse Link Order detail; Shipment -> Tracking Number detail.
               const cnNo =
                 done.order?.order_no ||
                 (done.saved?.cn_order_id
@@ -10866,7 +10867,7 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
     );
   }
 
-  // Same modal shell as New CN Purchase Order (AppModal).
+  // Same modal shell as New Parse Link Order (AppModal).
   return (
     <AppModal
       title={tr("Create New Tracking Number", "Create Tracking Number ថ្មី")}
@@ -10901,7 +10902,7 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
                 value={f.tk}
                 onChange={(e) => setF((x) => ({ ...x, tk: e.target.value }))}
                 // A barcode scanner ends with Enter — don't submit the form,
-                // EXCEPT for a verified CN Order TK (fast path: scan = save).
+                // EXCEPT for a verified Parse Link Order TK (fast path: scan = save).
                 onKeyDown={(e) => {
                   if (e.key !== "Enter") return;
                   e.preventDefault();
@@ -10928,8 +10929,8 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
                       "Please select the correct customer.",
                     )}{" "}
                 {tr(
-                  "On save it will be linked and the CN Order updated automatically.",
-                  "When saved, it will link to and update the CN Order automatically.",
+                  "On save it will be linked and the Parse Link Order updated automatically.",
+                  "When saved, it will link to and update the Parse Link Order automatically.",
                 )}
               </div>
             )}
@@ -10975,8 +10976,8 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
                 <Icons.Lock size={12} />
                 {cnOrderNo
                   ? tr(
-                      "CN Order · Existing ID · Read Only",
-                      "CN Order · existing number · read only",
+                      "Parse Link Order · Existing ID · Read Only",
+                      "Parse Link Order · existing number · read only",
                     )
                   : tr(
                       "Auto Generated · Read Only",
@@ -10987,8 +10988,8 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
             <p className="text-[11px] text-ink-600/50 mt-1">
               {cnOrderNo
                 ? tr(
-                    "This Tracking Number belongs to a CN Order — the existing Order ID is reused; no new Order is created.",
-                    "This Tracking Number belongs to a CN Order — the existing Order ID is used and no new Order is created.",
+                    "This Tracking Number belongs to a Parse Link Order — the existing Order ID is reused; no new Order is created.",
+                    "This Tracking Number belongs to a Parse Link Order — the existing Order ID is used and no new Order is created.",
                   )
                 : tr(
                     "Every new inbound gets a brand-new Order ID — one Customer can have many Orders. The final number is assigned on Save.",
@@ -11667,7 +11668,7 @@ function VerifyScanModal({
     handleConfirm();
   }
 
-  // Same shared AppModal frame the CN Order modals use (portal + blur
+  // Same shared AppModal frame the Parse Link Order modals use (portal + blur
   // backdrop + Esc to close + Cancel / Confirm footer + error banner), so
   // Verify Scan Arrived looks and behaves like every other form modal.
   const methodTone =
@@ -13838,7 +13839,7 @@ function WHArrivedListing({
         onDetails={() => {
           const r = menuRow;
           setMenuRow(null);
-          // Order detail opens in a new browser tab (CN Order / Package).
+          // Order detail opens in a new browser tab (Parse Link Order / Package).
           window.open(pkgRowHref(r), "_blank", "noopener,noreferrer");
         }}
       />
@@ -17275,7 +17276,7 @@ function toneFor(label) {
 // colours: it re-uses the tone functions the dedicated modules already use
 // (CN, AIR, Delivery, payment), so the same label cannot render two ways.
 // The TK lifecycle is reached through TK_TO_CN_STATUS - the same single
-// source of truth the DB trigger mirrors - so a TK and the CN order it
+// source of truth the DB trigger mirrors - so a TK and the Parse Link order it
 // belongs to always share a colour. DISPLAY ONLY: no status value, label or
 // transition is changed anywhere.
 //
@@ -17286,7 +17287,7 @@ function toneFor(label) {
 const NOT_SUCCESS_RE =
   /^(un|in|non)(paid|active|ready|checked|cleared|confirmed|resolved)$/i;
 const STATUS_NEUTRAL_CLASS = "bg-slate-100 text-slate-600";
-// Labels that exist only in the CN order flow (not shared with another module).
+// Labels that exist only in the Parse Link order flow (not shared with another module).
 const CN_ONLY_STATUSES = new Set([
   "Waiting Order Payment",
   "Approve Purchase",
@@ -17345,7 +17346,7 @@ function statusToneHex(label) {
   return (family && STATUS_FAMILY_HEX[family]) || null;
 }
 
-// Display-only: the TK stage that customers/CN orders call "Arrive Destination".
+// Display-only: the TK stage that customers/Parse Link orders call "Arrive Destination".
 const TK_STAGE_DISPLAY = { "Arrived Destination": "Arrive Destination" };
 function StatusBadge({ label }) {
   const cls = statusToneClass(label) || TONE_CLASS[toneFor(label)];
@@ -18894,15 +18895,15 @@ html.cb-admin-km .leading-tight,html.cb-admin-km .leading-snug,html.cb-admin-km 
 // Extra English → Khmer strings (kept apart from ADMIN_KM so it can grow
 // freely). Used by the page-wide Khmer translator below.
 const ADMIN_KM_EXTRA = {
-  "CN Purchase Orders": "ការបញ្ជាទិញពីចិន",
+  "Parse Link Orders": "ការបញ្ជាទិញពីចិន",
   "Orders, linked Tracking Number tracking and purchase costs in one workspace.":
     "ការបញ្ជាទិញ លេខ Tracking ដែលភ្ជាប់ និងថ្លៃទិញ នៅក្នុងកន្លែងតែមួយ។",
-  "New CN Order": "ការបញ្ជាទិញចិនថ្មី",
-  "New CN Purchase Order": "ការបញ្ជាទិញពីចិនថ្មី",
-  "CN Orders": "ការបញ្ជាទិញចិន",
+  "New Parse Link Order": "ការបញ្ជាទិញចិនថ្មី",
+  "New Parse Link Order": "ការបញ្ជាទិញពីចិនថ្មី",
+  "Parse Link Orders": "ការបញ្ជាទិញចិន",
   "Tracking Number List": "បញ្ជីលេខ Tracking",
   "Purchase & Finance": "ការទិញ និងហិរញ្ញវត្ថុ",
-  "CN purchase workspace": "កន្លែងការងារទិញពីចិន",
+  "Parse Link purchase workspace": "កន្លែងការងារទិញពីចិន",
   "Total Orders": "ការបញ្ជាទិញសរុប",
   "Need Payment": "ត្រូវការបង់ប្រាក់",
   "Ready to Purchase": "ត្រៀមទិញ",
@@ -18919,16 +18920,16 @@ const ADMIN_KM_EXTRA = {
   "Click to filter the table": "ចុចដើម្បីច្រោះតារាង",
   "Search Order ID, Customer, Product, Supplier Order…":
     "ស្វែងរកលេខការបញ្ជាទិញ អតិថិជន ទំនិញ ឬអ្នកលក់…",
-  "Search Tracking Number, CN Order ID, customer or product…":
+  "Search Tracking Number, Parse Link Order ID, customer or product…":
     "ស្វែងរកលេខ Tracking លេខការបញ្ជាទិញចិន អតិថិជន ឬទំនិញ…",
   "Search Customer ID, name or phone…": "ស្វែងរកលេខអតិថិជន ឈ្មោះ ឬទូរស័ព្ទ…",
   "Searching customers…": "កំពុងស្វែងរកអតិថិជន…",
-  "No CN purchase orders found.": "រកមិនឃើញការបញ្ជាទិញពីចិនទេ។",
+  "No Parse Link orders found.": "រកមិនឃើញការបញ្ជាទិញពីចិនទេ។",
   "No orders found": "រកមិនឃើញការបញ្ជាទិញ",
-  "Couldn't load CN purchase orders.": "មិនអាចផ្ទុកការបញ្ជាទិញពីចិនបានទេ។",
-  "Unable to load CN orders.": "មិនអាចផ្ទុកការបញ្ជាទិញចិនបានទេ។",
+  "Couldn't load Parse Link orders.": "មិនអាចផ្ទុកការបញ្ជាទិញពីចិនបានទេ។",
+  "Unable to load Parse Link orders.": "មិនអាចផ្ទុកការបញ្ជាទិញចិនបានទេ។",
   "Unable to load Tracking Number list.": "មិនអាចផ្ទុកបញ្ជីលេខ Tracking បានទេ។",
-  "Supabase is not connected — CN Purchase Orders need the database.":
+  "Supabase is not connected — Parse Link Orders need the database.":
     "មិនទាន់ភ្ជាប់ Supabase — ការបញ្ជាទិញពីចិនត្រូវការមូលដ្ឋានទិន្នន័យ។",
   "Supabase is not connected.": "មិនទាន់ភ្ជាប់ Supabase ទេ។",
   "Order ID": "លេខការបញ្ជាទិញ",
@@ -19129,7 +19130,7 @@ const ADMIN_KM_EXTRA = {
     "លេខ Tracking ចិន — មួយបន្ទាត់មួយលេខ",
   "China Tracking / Parcels": "លេខ Tracking ចិន / កញ្ចប់",
   "China WH.": "ឃ្លាំងចិន",
-  "No Tracking Numbers linked to CN Orders found.":
+  "No Tracking Numbers linked to Parse Link Orders found.":
     "រកមិនឃើញលេខ Tracking ដែលភ្ជាប់នឹងការបញ្ជាទិញចិនទេ។",
   "No tracking numbers yet.": "មិនទាន់មានលេខ Tracking ទេ។",
   Link: "តំណ",
@@ -19195,7 +19196,7 @@ const ADMIN_KM_EXTRA = {
   "Break-even": "ស្មើទុន",
   "Excluded (Refunded)": "មិនរាប់បញ្ចូល (បានសងប្រាក់)",
   "Linked Orders": "ការបញ្ជាទិញដែលភ្ជាប់",
-  "Existing CN Order Prices": "តម្លៃការបញ្ជាទិញចិនដែលមានស្រាប់",
+  "Existing Parse Link Order Prices": "តម្លៃការបញ្ជាទិញចិនដែលមានស្រាប់",
   Calculator: "ម៉ាស៊ីនគណនា",
   "No finance records found.": "រកមិនឃើញកំណត់ត្រាហិរញ្ញវត្ថុទេ។",
   "Shipping Paid": "បានបង់ថ្លៃដឹកជញ្ជូន",
@@ -19212,7 +19213,7 @@ const ADMIN_KM_EXTRA = {
     "បញ្ចូលតិចជាងនេះ ដើម្បីរក្សាថ្លៃបោះបង់។",
   "Different items can have different quantities and unit prices.":
     "ទំនិញនីមួយៗអាចមានបរិមាណ និងតម្លៃខុសគ្នា។",
-  "You do not need to enter the CN Order prices again.":
+  "You do not need to enter the Parse Link Order prices again.":
     "មិនចាំបាច់បញ្ចូលតម្លៃការបញ្ជាទិញចិនម្តងទៀតទេ។",
   "Prices are locked (paid or already purchased). You can correct names, links, shop and note.":
     "តម្លៃត្រូវបានចាក់សោ (បានបង់ ឬបានទិញរួច)។ អ្នកអាចកែឈ្មោះ តំណ ហាង និងកំណត់ចំណាំ។",
@@ -19231,12 +19232,12 @@ const ADMIN_KM_EXTRA = {
   Delete: "លុប",
   Retry: "ព្យាយាមម្តងទៀត",
   "Edit Order": "កែការបញ្ជាទិញ",
-  "Edit CN Order": "កែការបញ្ជាទិញចិន",
+  "Edit Parse Link Order": "កែការបញ្ជាទិញចិន",
   "Cancel Order": "បោះបង់ការបញ្ជាទិញ",
-  "Cancel CN Order": "បោះបង់ការបញ្ជាទិញចិន",
+  "Cancel Parse Link Order": "បោះបង់ការបញ្ជាទិញចិន",
   "Confirm Cancel": "បញ្ជាក់ការបោះបង់",
   "Confirm Refund": "បញ្ជាក់ការសងប្រាក់",
-  "Refund CN Order": "សងប្រាក់ការបញ្ជាទិញចិន",
+  "Refund Parse Link Order": "សងប្រាក់ការបញ្ជាទិញចិន",
   "Refund to customer (USD)": "សងអតិថិជន (USD)",
   "Delete Order": "លុបការបញ្ជាទិញ",
   "Delete Order + Linked Tracking Numbers":
@@ -19252,7 +19253,7 @@ const ADMIN_KM_EXTRA = {
   "Manage to assign": "គ្រប់គ្រងដើម្បីកំណត់",
   "View all photos": "មើលរូបភាពទាំងអស់",
   "View only": "មើលតែប៉ុណ្ណោះ",
-  "Back to CN Purchase Orders": "ត្រឡប់ទៅការបញ្ជាទិញពីចិន",
+  "Back to Parse Link Orders": "ត្រឡប់ទៅការបញ្ជាទិញពីចិន",
   "Change Tracking Number": "ប្តូរលេខ Tracking",
   "Change tracking number": "ប្តូរលេខ Tracking",
   "Cancelling…": "កំពុងបោះបង់…",
@@ -19260,7 +19261,7 @@ const ADMIN_KM_EXTRA = {
   "Creating…": "កំពុងបង្កើត…",
   "Saving…": "កំពុងរក្សាទុក…",
   Escape: "Esc",
-  "Delete CN Order and Linked Shipment Records?":
+  "Delete Parse Link Order and Linked Shipment Records?":
     "លុបការបញ្ជាទិញចិន និងកំណត់ត្រាដឹកជញ្ជូនដែលភ្ជាប់?",
   "This image will be removed from the order.":
     "រូបភាពនេះនឹងត្រូវដកចេញពីការបញ្ជាទិញ។",
@@ -19272,8 +19273,8 @@ const ADMIN_KM_EXTRA = {
   "No photo for this item.": "ទំនិញនេះគ្មានរូបភាពទេ។",
   "No photo yet.": "មិនទាន់មានរូបភាពទេ។",
   "No images yet.": "មិនទាន់មានរូបភាពទេ។",
-  "CN Order not found": "រកមិនឃើញការបញ្ជាទិញចិន",
-  "CN Order not found.": "រកមិនឃើញការបញ្ជាទិញចិនទេ។",
+  "Parse Link Order not found": "រកមិនឃើញការបញ្ជាទិញចិន",
+  "Parse Link Order not found.": "រកមិនឃើញការបញ្ជាទិញចិនទេ។",
   "Customer not found.": "រកមិនឃើញអតិថិជនទេ។",
   "Please select a Customer.": "សូមជ្រើសរើសអតិថិជន។",
   "Add at least one product item.": "សូមបន្ថែមទំនិញយ៉ាងតិចមួយ។",
@@ -19293,10 +19294,10 @@ const ADMIN_KM_EXTRA = {
   "Update failed": "ការធ្វើបច្ចុប្បន្នភាពបរាជ័យ",
   "Upload failed": "ការផ្ទុកឡើងបរាជ័យ",
   "Remove failed": "ការដកចេញបរាជ័យ",
-  "CN Purchase Order created": "បានបង្កើតការបញ្ជាទិញពីចិន",
-  "CN Purchase Order created (Customer Direct)":
+  "Parse Link Order created": "បានបង្កើតការបញ្ជាទិញពីចិន",
+  "Parse Link Order created (Customer Direct)":
     "បានបង្កើតការបញ្ជាទិញពីចិន (អតិថិជនទិញផ្ទាល់)",
-  "CN Order and linked Tracking Numbers deleted":
+  "Parse Link Order and linked Tracking Numbers deleted":
     "បានលុបការបញ្ជាទិញចិន និងលេខ Tracking ដែលភ្ជាប់",
   "Order cancelled": "បានបោះបង់ការបញ្ជាទិញ",
   "Order refunded": "បានសងប្រាក់ការបញ្ជាទិញ",
@@ -19340,7 +19341,7 @@ const ADMIN_KM_EXTRA = {
     "ការបញ្ជាទិញបានប្រែប្រួលក្នុងពេលនេះ។ សូមផ្ទុកឡើងវិញ ហើយសាកម្តងទៀត។",
   "This order was just updated by someone else. Reload and try again.":
     "ការបញ្ជាទិញនេះទើបត្រូវបានកែដោយអ្នកផ្សេង។ សូមផ្ទុកឡើងវិញ ហើយសាកម្តងទៀត។",
-  "CN Order was updated by another user. Please reload and check the order status.":
+  "Parse Link Order was updated by another user. Please reload and check the order status.":
     "ការបញ្ជាទិញចិនត្រូវបានកែដោយអ្នកប្រើផ្សេង។ សូមផ្ទុកឡើងវិញ ហើយពិនិត្យស្ថានភាព។",
   "The order can only be completed after it reaches Inbound Warehouse.":
     "អាចបញ្ចប់ការបញ្ជាទិញបានតែក្រោយពីវាមកដល់ ចូលឃ្លាំង។",
@@ -19408,9 +19409,9 @@ const ADMIN_KM_EXTRA = {
   "Actual goods cost must be 0 or more.":
     "ថ្លៃទំនិញជាក់ស្តែងត្រូវ 0 ឬច្រើនជាង។",
   "China shipping must be 0 or more.": "ថ្លៃដឹកក្នុងចិនត្រូវ 0 ឬច្រើនជាង។",
-  "CN Order not found. Reload and try again.":
+  "Parse Link Order not found. Reload and try again.":
     "រកមិនឃើញការបញ្ជាទិញចិនទេ។ សូមផ្ទុកឡើងវិញ។",
-  "Connect to Supabase before deleting a CN Order.":
+  "Connect to Supabase before deleting a Parse Link Order.":
     "សូមភ្ជាប់ Supabase មុនពេលលុបការបញ្ជាទិញចិន។",
   "Customer pays first, then we purchase. Starts at Order Processing.":
     "អតិថិជនបង់មុន បន្ទាប់មកយើងទិញ។ ចាប់ផ្តើមពី កំពុងដំណើរការការបញ្ជាទិញ។",
@@ -19422,10 +19423,10 @@ const ADMIN_KM_EXTRA = {
   "Not recorded": "មិនទាន់កត់ត្រា",
   "Some linked Tracking Numbers could not be updated. Check Tracking Number permissions/RLS and try again.":
     "លេខ Tracking ដែលភ្ជាប់ខ្លះមិនអាចធ្វើបច្ចុប្បន្នភាពបានទេ។ សូមពិនិត្យសិទ្ធិ Tracking Number/RLS ហើយសាកម្តងទៀត។",
-  "Unable to delete the CN Order and linked shipment records.":
+  "Unable to delete the Parse Link Order and linked shipment records.":
     "មិនអាចលុបការបញ្ជាទិញចិន និងកំណត់ត្រាដឹកជញ្ជូនដែលភ្ជាប់បានទេ។",
-  "Unable to load CN purchase orders.": "មិនអាចផ្ទុកការបញ្ជាទិញពីចិនបានទេ។",
-  "CN Order": "ការបញ្ជាទិញចិន",
+  "Unable to load Parse Link orders.": "មិនអាចផ្ទុកការបញ្ជាទិញពីចិនបានទេ។",
+  "Parse Link Order": "ការបញ្ជាទិញចិន",
   "Rollback Shipping Fee": "ត្រឡប់ថ្លៃដឹកជញ្ជូន (Rollback)",
   Reason: "មូលហេតុ",
   "Reset Customer PIN": "កំណត់ PIN អតិថិជនឡើងវិញ",
@@ -19771,7 +19772,7 @@ const ADMIN_KM_EXTRA = {
   "Some financial sources could not be loaded.":
     "ប្រភពហិរញ្ញវត្ថុមួយចំនួនមិនអាចផ្ទុកបានទេ។",
   "Revenue Trend": "និន្នាការចំណូល",
-  "Daily billed revenue from CN orders and Shipment shipping fees":
+  "Daily billed revenue from Parse Link orders and Shipment shipping fees":
     "ចំណូលបង្កាន់ដៃប្រចាំថ្ងៃពីការបញ្ជាទិញចិន និងថ្លៃដឹកជញ្ជូន",
   "Chart View": "ទិដ្ឋភាពតារាងក្រាហ្វិក",
   "Table View": "ទិដ្ឋភាពតារាង",
@@ -19897,7 +19898,7 @@ const ADMIN_KM_EXTRA = {
   "Live database sync unavailable — showing cached data":
     "មិនអាចធ្វើសមកាលកម្មមូលដ្ឋានទិន្នន័យបានទេ — បង្ហាញទិន្នន័យដែលបានរក្សាទុក",
   "This Tracking Number is a": "លេខ Tracking នេះគឺជា",
-  "Open CN Order detail →": "បើកព័ត៌មានការបញ្ជាទិញចិន →",
+  "Open Parse Link Order detail →": "បើកព័ត៌មានការបញ្ជាទិញចិន →",
   "Inbound date": "ថ្ងៃចូល",
   "Shipment Timeline": "ខ្សែពេលវេលាដឹកជញ្ជូន",
   "Quick Actions": "សកម្មភាពរហ័ស",
@@ -20148,7 +20149,7 @@ const ADMIN_KM_EXTRA = {
   "Shipment Invoice": "វិក្កយបត្រដឹកជញ្ជូន",
   "Shop Order ID": "លេខការបញ្ជាទិញហាង",
   Price: "តម្លៃ",
-  "CN Order Invoice": "វិក្កយបត្រការបញ្ជាទិញចិន",
+  "Parse Link Order Invoice": "វិក្កយបត្រការបញ្ជាទិញចិន",
   "CN Invoice Preview": "មើលវិក្កយបត្រចិនជាមុន",
   "Create CN Invoice": "បង្កើតវិក្កយបត្រចិន",
   "Payment Options": "ជម្រើសទូទាត់",
@@ -20432,15 +20433,15 @@ const adminLangName = (l) =>
 // Extra strings for admin pages that are written directly in English (CN
 // Purchase Orders, statuses, buttons, messages). Applied by the DOM translator.
 const ADMIN_ZH_ALL = {
-  "CN Purchase Orders": "中国采购订单",
+  "Parse Link Orders": "中国采购订单",
   "Orders, linked Tracking Number tracking and purchase costs in one workspace.":
     "订单、关联TK物流跟踪和采购成本，集中在一个工作台。",
-  "New CN Order": "新建中国订单",
-  "New CN Purchase Order": "新建中国采购订单",
-  "CN Orders": "中国订单",
+  "New Parse Link Order": "新建中国订单",
+  "New Parse Link Order": "新建中国采购订单",
+  "Parse Link Orders": "中国订单",
   "Tracking Number List": "Tracking Number 列表",
   "Purchase & Finance": "采购与财务",
-  "CN purchase workspace": "中国采购工作台",
+  "Parse Link purchase workspace": "中国采购工作台",
   "Total Orders": "订单总数",
   "Need Payment": "待付款",
   "Ready to Purchase": "待采购",
@@ -20458,16 +20459,16 @@ const ADMIN_ZH_ALL = {
   "Click to filter the table": "点击筛选表格",
   "Search Order ID, Customer, Product, Supplier Order…":
     "搜索订单号、客户、商品、供应商订单号…",
-  "Search Tracking Number, CN Order ID, customer or product…":
+  "Search Tracking Number, Parse Link Order ID, customer or product…":
     "搜索TK、中国订单号、客户或商品…",
   "Search Customer ID, name or phone…": "搜索客户ID、姓名或电话…",
   "Searching customers…": "正在搜索客户…",
-  "No CN purchase orders found.": "未找到中国采购订单。",
+  "No Parse Link orders found.": "未找到中国采购订单。",
   "No orders found": "未找到订单",
-  "Couldn't load CN purchase orders.": "无法加载中国采购订单。",
-  "Unable to load CN orders.": "无法加载中国订单。",
+  "Couldn't load Parse Link orders.": "无法加载中国采购订单。",
+  "Unable to load Parse Link orders.": "无法加载中国订单。",
   "Unable to load Tracking Number list.": "无法加载TK列表。",
-  "Supabase is not connected — CN Purchase Orders need the database.":
+  "Supabase is not connected — Parse Link Orders need the database.":
     "Supabase 未连接 — 中国采购订单需要数据库。",
   "Supabase is not connected.": "Supabase 未连接。",
   "Order ID": "订单号",
@@ -20681,7 +20682,7 @@ const ADMIN_ZH_ALL = {
   "China tracking number(s) — one per line": "中国运单号 — 每行一个",
   "China Tracking / Parcels": "中国运单 / 包裹",
   "China WH.": "中国仓库",
-  "No Tracking Numbers linked to CN Orders found.":
+  "No Tracking Numbers linked to Parse Link Orders found.":
     "未找到与中国订单关联的TK。",
   "No tracking numbers yet.": "暂无运单号。",
   Link: "链接",
@@ -20743,7 +20744,7 @@ const ADMIN_ZH_ALL = {
   "Break-even": "持平",
   "Excluded (Refunded)": "已排除（已退款）",
   "Linked Orders": "关联订单",
-  "Existing CN Order Prices": "现有中国订单价格",
+  "Existing Parse Link Order Prices": "现有中国订单价格",
   Calculator: "计算器",
   "No finance records found.": "未找到财务记录。",
   "Shipping Paid": "运费已付",
@@ -20758,7 +20759,7 @@ const ADMIN_ZH_ALL = {
   "Enter less to keep a cancellation fee.": "填写较小金额以保留取消费。",
   "Different items can have different quantities and unit prices.":
     "不同商品可设置不同数量和单价。",
-  "You do not need to enter the CN Order prices again.":
+  "You do not need to enter the Parse Link Order prices again.":
     "无需重新输入中国订单价格。",
   "Prices are locked (paid or already purchased). You can correct names, links, shop and note.":
     "价格已锁定（已付款或已采购）。您可修改名称、链接、店铺和备注。",
@@ -20778,12 +20779,12 @@ const ADMIN_ZH_ALL = {
   Remove: "移除",
   Retry: "重试",
   "Edit Order": "编辑订单",
-  "Edit CN Order": "编辑中国订单",
+  "Edit Parse Link Order": "编辑中国订单",
   "Cancel Order": "取消订单",
-  "Cancel CN Order": "取消中国订单",
+  "Cancel Parse Link Order": "取消中国订单",
   "Confirm Cancel": "确认取消",
   "Confirm Refund": "确认退款",
-  "Refund CN Order": "中国订单退款",
+  "Refund Parse Link Order": "中国订单退款",
   "Refund to customer (USD)": "退还客户（美元）",
   "Delete Order": "删除订单",
   "Delete Order + Linked Tracking Numbers": "删除订单及关联TK",
@@ -20798,7 +20799,7 @@ const ADMIN_ZH_ALL = {
   "Manage to assign": "去分配",
   "View all photos": "查看全部图片",
   "View only": "仅查看",
-  "Back to CN Purchase Orders": "返回中国采购订单",
+  "Back to Parse Link Orders": "返回中国采购订单",
   "Change Tracking Number": "更改运单号",
   "Change tracking number": "更改运单号",
   "Cancelling…": "取消中…",
@@ -20807,7 +20808,7 @@ const ADMIN_ZH_ALL = {
   "Saving…": "保存中…",
   Enter: "回车",
   Escape: "退出",
-  "Delete CN Order and Linked Shipment Records?":
+  "Delete Parse Link Order and Linked Shipment Records?":
     "删除中国订单及关联货件记录？",
   "This image will be removed from the order.": "此图片将从订单中移除。",
   "Why is this order cancelled / refunded?": "此订单为何取消 / 退款？",
@@ -20817,8 +20818,8 @@ const ADMIN_ZH_ALL = {
   "No photo for this item.": "此商品暂无图片。",
   "No photo yet.": "暂无图片。",
   "No images yet.": "暂无图片。",
-  "CN Order not found": "未找到中国订单",
-  "CN Order not found.": "未找到中国订单。",
+  "Parse Link Order not found": "未找到中国订单",
+  "Parse Link Order not found.": "未找到中国订单。",
   "Customer not found.": "未找到客户。",
   "Please select a Customer.": "请选择客户。",
   "Add at least one product item.": "请至少添加一件商品。",
@@ -20837,10 +20838,11 @@ const ADMIN_ZH_ALL = {
   "Update failed": "更新失败",
   "Upload failed": "上传失败",
   "Remove failed": "移除失败",
-  "CN Purchase Order created": "中国采购订单已创建",
-  "CN Purchase Order created (Customer Direct)":
+  "Parse Link Order created": "中国采购订单已创建",
+  "Parse Link Order created (Customer Direct)":
     "中国采购订单已创建（客户自购）",
-  "CN Order and linked Tracking Numbers deleted": "中国订单及关联TK已删除",
+  "Parse Link Order and linked Tracking Numbers deleted":
+    "中国订单及关联TK已删除",
   "Order cancelled": "订单已取消",
   "Order refunded": "订单已退款",
   "Order updated": "订单已更新",
@@ -20878,7 +20880,7 @@ const ADMIN_ZH_ALL = {
     "订单已被更改，请刷新后重试。",
   "This order was just updated by someone else. Reload and try again.":
     "此订单刚被他人更新，请刷新后重试。",
-  "CN Order was updated by another user. Please reload and check the order status.":
+  "Parse Link Order was updated by another user. Please reload and check the order status.":
     "中国订单已被其他用户更新，请刷新并检查订单状态。",
   "The order can only be completed after it reaches Inbound Warehouse.":
     "订单需到达仓库入库后才能完成。",
@@ -20946,8 +20948,9 @@ const ADMIN_ZH_ALL = {
   "Actual cost must be 0 or more.": "实际成本必须大于或等于0。",
   "Actual goods cost must be 0 or more.": "实际商品成本必须大于或等于0。",
   "China shipping must be 0 or more.": "中国运费必须大于或等于0。",
-  "CN Order not found. Reload and try again.": "未找到中国订单，请刷新后重试。",
-  "Connect to Supabase before deleting a CN Order.":
+  "Parse Link Order not found. Reload and try again.":
+    "未找到中国订单，请刷新后重试。",
+  "Connect to Supabase before deleting a Parse Link Order.":
     "删除中国订单前请先连接 Supabase。",
   "Customer pays first, then we purchase. Starts at Order Processing.":
     "客户先付款，我们再采购。从“订单处理中”开始。",
@@ -20959,10 +20962,10 @@ const ADMIN_ZH_ALL = {
   "Not recorded": "未记录",
   "Some linked Tracking Numbers could not be updated. Check Tracking Number permissions/RLS and try again.":
     "部分关联TK无法更新，请检查TK权限/RLS后重试。",
-  "Unable to delete the CN Order and linked shipment records.":
+  "Unable to delete the Parse Link Order and linked shipment records.":
     "无法删除中国订单及关联货件记录。",
-  "Unable to load CN purchase orders.": "无法加载中国采购订单。",
-  "CN Order": "中国订单",
+  "Unable to load Parse Link orders.": "无法加载中国采购订单。",
+  "Parse Link Order": "中国订单",
   Dashboard: "控制台",
   Operations: "运营",
   "Packages / Tracking Number": "包裹 / Tracking Number",
@@ -23997,8 +24000,8 @@ async function moveTkToCustomer({
       .eq("tk", tk)
       .maybeSingle();
     if (readErr) throw readErr;
-    // Parse Link (CN Order) TKs are bought by us for the customer — moving
-    // them would orphan the CN Order's data. Only Shipment TKs transfer.
+    // Parse Link TKs are bought by us for the customer — moving
+    // them would orphan the Parse Link Order's data. Only Shipment TKs transfer.
     if (before?.cn_order_id)
       throw new Error(
         "Parse Link orders cannot be transferred — only Shipment orders can be moved to another customer.",
@@ -24439,7 +24442,7 @@ function OutboundStepper({ idx }) {
 // ------------------------------------------------------------
 // Inline "Scan & Inbound" box on Inbound Origin (same idea as the Outbound
 // scanner). Scan a TK → ALWAYS opens the full Inbound form with the TK filled in.
-// For a CN Order (Parse Link) TK the form locks the Customer, reuses the CN
+// For a Parse Link Order (Parse Link) TK the form locks the Customer, reuses the CN
 // Order's existing Order ID and lets staff set Cargo / Freight like a Shipment
 // (or leave it blank to charge later on Arrive). Direct-customer TKs use the
 // same form with a brand-new Order ID.
@@ -24462,7 +24465,7 @@ function QuickInboundScan({ focusKey = 0, onNeedForm }) {
     if (!tk || busyRef.current) return;
     if (findPackage(tk))
       return scan.fail(`Tracking Number "${tk}" already exists in the system`);
-    // Open the full Inbound form (CN Order TKs are detected inside the form:
+    // Open the full Inbound form (Parse Link Order TKs are detected inside the form:
     // Customer + existing Order ID are applied automatically, Cargo/Freight
     // can be entered like a Shipment).
     setValue("");
@@ -24488,9 +24491,9 @@ function QuickInboundScan({ focusKey = 0, onNeedForm }) {
           Scan &amp; Inbound
         </h2>
         <p className="text-xs text-ink-600/55">
-          Scan Tracking Number → opens the Inbound form (CN Order: Customer +
-          original Order ID are filled automatically · size / freight can be
-          entered as in Shipment)
+          Scan Tracking Number → opens the Inbound form (Parse Link Order:
+          Customer + original Order ID are filled automatically · size / freight
+          can be entered as in Shipment)
         </p>
       </div>
       <div className="p-4 sm:p-5 grid gap-4 sm:gap-5 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] items-start">
@@ -24529,8 +24532,9 @@ function QuickInboundScan({ focusKey = 0, onNeedForm }) {
           </div>
         ) : (
           <div className="hidden lg:flex items-center justify-center min-h-[6rem] rounded-md border border-dashed border-mist-200 text-xs text-ink-600/45 text-center px-6">
-            Scan Tracking Number → opens the full Inbound form. A CN Order
-            Tracking Number uses its original Order ID and freight can be set
+            Scan Tracking Number → opens the full Inbound form. A Parse Link
+            Order Tracking Number uses its original Order ID and freight can be
+            set
           </div>
         )}
       </div>
@@ -25817,7 +25821,7 @@ const EMPTY_ADV = {
 const TK_SEARCH_CACHE = new Map();
 // Shipment Lookup results, same idea (key = field + query).
 const LOOKUP_CACHE = new Map();
-// CN Purchase Orders live search (key = field + query + filters).
+// Parse Link Orders live search (key = field + query + filters).
 const CN_SEARCH_CACHE = new Map();
 // Customers page live search (key = query).
 const CUST_SEARCH_CACHE = new Map();
@@ -26570,7 +26574,7 @@ function ListPage({
   };
   // Packages / TK, Inbound Origin, Outbound Origin and Sorting read the
   // app-wide TK registry, which is already cached when you open the page.
-  // To behave like every other list (CN Orders etc.) they now refetch on
+  // To behave like every other list (Parse Link Orders etc.) they now refetch on
   // every visit and show the Skeleton until that fetch finishes.
   const [enterLoading, setEnterLoading] = useState(isLinkedTk);
   const sawLoad = useRef(false);
@@ -27745,7 +27749,7 @@ function ListPage({
                 ? (row) => navigateTo(pkgRowHref(row))
                 : path === "/inbound-origin" || path === "/outbound-origin"
                   ? (row, e) => {
-                      // Same as CN Purchase Orders: the detail opens in its
+                      // Same as Parse Link Orders: the detail opens in its
                       // own browser tab so this list, its filters and scroll
                       // position stay exactly where they were.
                       if (
@@ -29237,9 +29241,9 @@ function WorkQueueRow({
 
 // ------------------------------------------------------------
 // Financial & Business Overview — values are loaded from Supabase.
-// Revenue = CN Purchase Order totals (payment already totalled on the order)
-// + shipping fees of Shipment packages (customer sent the goods, no CN order).
-// TKs that belong to a CN order are NOT added again. AIR is no longer used.
+// Revenue = Parse Link Order totals (payment already totalled on the order)
+// + shipping fees of Shipment packages (customer sent the goods, no Parse Link order).
+// TKs that belong to a Parse Link order are NOT added again. AIR is no longer used.
 // Collections use recorded paid amounts only. No totals are inferred from
 // status counts.
 // ------------------------------------------------------------
@@ -29322,7 +29326,7 @@ function finMoney(value, currency = "USD") {
     maximumFractionDigits: 2,
   }).format(Number(value) || 0);
 }
-// The day a CN order was REFUNDED (not the day it was created / paid).
+// The day a Parse Link order was REFUNDED (not the day it was created / paid).
 // Source: the latest cn_order_history row whose status/event is a refund,
 // then refunded_at, then updated_at as a last resort.
 function finRefundDate(row, refundDates) {
@@ -29597,7 +29601,7 @@ function FinancialRevenueChart({ points, currency = "USD", onSelectPoint }) {
               </strong>
             </div>
             {[
-              ["CN Purchase Orders", hovered.cn || 0],
+              ["Parse Link Orders", hovered.cn || 0],
               ["Shipping fees (Shipment)", hovered.shipping || 0],
             ].map(([label, amount]) => (
               <div
@@ -30184,7 +30188,7 @@ function FinancialDashboard({ showChina, onRefresh, refreshing }) {
         .select("*")
         .order("created_at", { ascending: false })
         .limit(10000),
-      // Internal actual cost (USD) per CN order. Staff-only table; a missing
+      // Internal actual cost (USD) per Parse Link order. Staff-only table; a missing
       // table / no permission just means "no costs recorded yet".
       showChina
         ? supabase
@@ -30192,7 +30196,7 @@ function FinancialDashboard({ showChina, onRefresh, refreshing }) {
             .select("cn_order_id,actual_cost_usd")
             .limit(20000)
         : Promise.resolve({ data: [], error: null }),
-      // When each CN order was refunded (history rows that record the refund).
+      // When each Parse Link order was refunded (history rows that record the refund).
       showChina
         ? supabase
             .from("cn_order_history")
@@ -30203,10 +30207,10 @@ function FinancialDashboard({ showChina, onRefresh, refreshing }) {
         : Promise.resolve({ data: [], error: null }),
     ]);
     const labels = [
-      "CN Purchase Orders",
+      "Parse Link Orders",
       "Shipping fees",
       "Wallet activity",
-      "CN order costs",
+      "Parse Link order costs",
     ];
     const nextErrors = tasks
       .map((r, i) =>
@@ -30240,7 +30244,7 @@ function FinancialDashboard({ showChina, onRefresh, refreshing }) {
   const wallet = scoped(rows.wallet);
   const activeCn = cn.filter((r) => !finIsRefunded(r));
   const cnRevenue = activeCn.reduce((s, r) => s + finCharge(r), 0);
-  // Shipping fee revenue = Shipment packages only. A TK linked to a CN order
+  // Shipping fee revenue = Shipment packages only. A TK linked to a Parse Link order
   // (Parse Link) is already inside that order's total, so it is skipped.
   const shippingRows = packages.filter(
     (r) =>
@@ -30274,7 +30278,7 @@ function FinancialDashboard({ showChina, onRefresh, refreshing }) {
         0,
       ),
   );
-  // Latest refund day per CN order (history is loaded oldest → newest).
+  // Latest refund day per Parse Link order (history is loaded oldest → newest).
   const refundDates = useMemo(() => {
     const m = new Map();
     (rows.refundHist || []).forEach((h) => {
@@ -30305,7 +30309,7 @@ function FinancialDashboard({ showChina, onRefresh, refreshing }) {
       0,
     );
   const refunds = refundedCn;
-  // Actual cost per CN order: the staff-only USD cost first, then the older
+  // Actual cost per Parse Link order: the staff-only USD cost first, then the older
   // CNY/rate fields. A missing cost is never treated as zero.
   const costByOrder = new Map(
     (rows.costs || []).map((c) => [
@@ -30388,7 +30392,7 @@ function FinancialDashboard({ showChina, onRefresh, refreshing }) {
     walletSum(["shipping_payment_wallet", "shipping_payment"]) -
     walletSum(["shipping_payment_refund"]);
   const walletPayGrand = productOrderWallet + cnOrderWallet + shippingFeeWallet;
-  // Purchase: money actually paid on CN orders. Orders that reached
+  // Purchase: money actually paid on Parse Link orders. Orders that reached
   // "Complete Order" are completed; every other paid order is in progress.
   const cnDone = (r) =>
     cnNormalizeStatus(String(r.status || "").trim()) === "Complete Order";
@@ -30399,8 +30403,8 @@ function FinancialDashboard({ showChina, onRefresh, refreshing }) {
     .filter(cnDone)
     .reduce((s, r) => s + finPaid(r), 0);
 
-  // Not Yet Paid = customers who placed a CN purchase order but have not paid
-  // it (status "Waiting Order Payment", same rule as the CN Orders table) and
+  // Not Yet Paid = customers who placed a Parse Link order but have not paid
+  // it (status "Waiting Order Payment", same rule as the Parse Link Orders table) and
   // customers who have not paid a Shipment shipping fee. It is a standing
   // balance over ALL dates, not limited by the reporting period: an order
   // from last week that is still unpaid must show up. Once paid it leaves
@@ -30414,7 +30418,7 @@ function FinancialDashboard({ showChina, onRefresh, refreshing }) {
     (s, r) => s + Math.max(0, finCharge(r) - finPaid(r)),
     0,
   );
-  // Shipping fee on a package that is not already part of a CN order total.
+  // Shipping fee on a package that is not already part of a Parse Link order total.
   const unpaidShipRows = rows.packages.filter(
     (r) =>
       !r.cn_order_id &&
@@ -30509,9 +30513,9 @@ function FinancialDashboard({ showChina, onRefresh, refreshing }) {
       icon: "Wallet",
     },
     {
-      label: "Paid CN Orders",
+      label: "Paid Parse Link Orders",
       value: finMoney(inProgressPurchase + completedPurchase),
-      detail: "Amount paid on CN purchase orders",
+      detail: "Amount paid on Parse Link orders",
       tone: "green",
       icon: "ShoppingCart",
     },
@@ -30532,7 +30536,7 @@ function FinancialDashboard({ showChina, onRefresh, refreshing }) {
       icon: "Clock3",
     },
     {
-      label: "Unpaid CN Orders",
+      label: "Unpaid Parse Link Orders",
       value: finMoney(unpaidCnAmount),
       detail: `${unpaidCnCount.toLocaleString("en-US")} orders placed, not paid yet`,
       tone: "amber",
@@ -30550,7 +30554,7 @@ function FinancialDashboard({ showChina, onRefresh, refreshing }) {
     {
       label: "Total Billed",
       value: finMoney(totalRevenue),
-      detail: "CN orders + shipping fees, incl. unpaid",
+      detail: "Parse Link orders + shipping fees, incl. unpaid",
       tone: "blue",
       icon: "TrendingUp",
     },
@@ -30559,17 +30563,17 @@ function FinancialDashboard({ showChina, onRefresh, refreshing }) {
       value: finMoney(purchaseAmount),
       detail: costComplete
         ? "Actual costs available"
-        : `${costCount} of ${purchaseCosts.length} CN orders have cost`,
+        : `${costCount} of ${purchaseCosts.length} Parse Link orders have cost`,
       tone: "violet",
       icon: "ShoppingCart",
     },
     {
-      label: "Purchase Profit (CN Orders)",
+      label: "Purchase Profit (Parse Link Orders)",
       value:
         purchaseProfit === null ? "Cost pending" : finMoney(purchaseProfit),
       detail:
         purchaseProfit === null
-          ? "Record cost in CN Purchase Orders → Actual Cost"
+          ? "Record cost in Parse Link Orders → Actual Cost"
           : costComplete
             ? purchaseProfit >= 0
               ? "Billed amount less actual cost"
@@ -30586,7 +30590,7 @@ function FinancialDashboard({ showChina, onRefresh, refreshing }) {
     {
       label: "Refunds",
       value: finMoney(refunds),
-      detail: "Refunded CN orders",
+      detail: "Refunded Parse Link orders",
       tone: "red",
       icon: "RotateCcw",
     },
@@ -30711,17 +30715,17 @@ function FinancialDashboard({ showChina, onRefresh, refreshing }) {
             </div>
             <FinancialGroup
               icon="ShoppingCart"
-              title="Paid CN Purchase"
+              title="Paid Parse Link Purchase"
               items={[
                 {
                   label: "Total In-Progress Purchase",
                   value: finMoney(inProgressPurchase),
-                  hint: "Paid CN orders not yet completed",
+                  hint: "Paid Parse Link orders not yet completed",
                 },
                 {
                   label: "Total Completed Purchase",
                   value: finMoney(completedPurchase),
-                  hint: "Paid CN orders with status Complete Order",
+                  hint: "Paid Parse Link orders with status Complete Order",
                 },
               ]}
             />
@@ -30760,9 +30764,9 @@ function FinancialDashboard({ showChina, onRefresh, refreshing }) {
                   hint: "Shop orders, net of refunds",
                 },
                 {
-                  label: "CN Order",
+                  label: "Parse Link Order",
                   value: finMoney(cnOrderWallet),
-                  hint: "CN purchase orders, net of refunds",
+                  hint: "Parse Link orders, net of refunds",
                 },
                 { label: "Shipping Fee", value: finMoney(shippingFeeWallet) },
                 {
@@ -30811,7 +30815,8 @@ function FinancialDashboard({ showChina, onRefresh, refreshing }) {
             <div>
               <h2 className="font-semibold text-ink-900">Revenue Trend</h2>
               <p className="mt-0.5 text-xs text-ink-600/55">
-                Daily billed revenue from CN orders and Shipment shipping fees
+                Daily billed revenue from Parse Link orders and Shipment
+                shipping fees
               </p>
             </div>
             <div className="inline-flex rounded-lg border border-mist-200 p-1">
@@ -30961,7 +30966,7 @@ function FinancialDashboard({ showChina, onRefresh, refreshing }) {
             </thead>
             <tbody className="divide-y divide-mist-100">
               <tr>
-                <td className="px-4 py-3 font-medium">CN Purchase Orders</td>
+                <td className="px-4 py-3 font-medium">Parse Link Orders</td>
                 <td className="px-4 py-3 text-right tabular-nums">
                   {cn.length.toLocaleString("en-US")}
                 </td>
@@ -31118,14 +31123,14 @@ function normalizeAirLookupRow(r) {
 }
 const lookupOriginOf = (row) => (row.source === "AIR" ? "Indonesia" : "China");
 
-// A CN Purchase Order that has no TK yet (Order Processing, Purchased, ...)
+// A Parse Link Order that has no TK yet (Order Processing, Purchased, ...)
 // still has to be findable. Shown as a row with no tracking number.
 function normalizeCnOrderLookupRow(o) {
   const customerLabel = o.customer || "";
   return {
     id: o.id,
     source: "CN",
-    cn_row: o, // full CN order row -> same status badge as the CN Orders page
+    cn_row: o, // full Parse Link order row -> same status badge as the Parse Link Orders page
     order_id: o.order_id,
     type_display: "Parse Link",
     cn_order_display: o.order_id || "",
@@ -31147,8 +31152,8 @@ function normalizeCnOrderLookupRow(o) {
   };
 }
 
-// cn_orders.id -> full CN order row (filled by Shipment Lookup searches).
-// Used to show ONE Parse Link row per CN order with the order's own total.
+// cn_orders.id -> full Parse Link order row (filled by Shipment Lookup searches).
+// Used to show ONE Parse Link row per Parse Link order with the order's own total.
 const LOOKUP_CN_BY_ID = {};
 const lookupUpdatedAt = (row) => row?.updated_at || row?.created_at || null;
 const lookupIsCompleted = (row) =>
@@ -31183,7 +31188,7 @@ function uniqueWarehouses(list) {
   return [...seen.values()];
 }
 
-// Parse Link TKs of the same CN order collapse into ONE row (PO style),
+// Parse Link TKs of the same Parse Link order collapse into ONE row (PO style),
 // Shipment TKs stay one row each.
 function groupLookupRows(chinaRows) {
   const direct = [];
@@ -31326,7 +31331,7 @@ function ShipmentLookup() {
       return {
         ...pkg,
         source: "CHINA",
-        // Parse Link = we bought it for the customer (CN Purchase Order);
+        // Parse Link = we bought it for the customer (Parse Link Order);
         // Shipment = customer sent the goods to us.
         type_display: pkgType(pkg),
         cn_order_display: pkg.cn_order_id
@@ -31477,7 +31482,7 @@ function ShipmentLookup() {
           matchedPackages = data || [];
         }
 
-        // 3) CN Purchase Orders (any status, with or without TK)
+        // 3) Parse Link Orders (any status, with or without TK)
         let cnOrders = [];
         try {
           const cnCalls = [];
@@ -31502,7 +31507,7 @@ function ShipmentLookup() {
                 .limit(500),
             );
           } else if (fieldKey === "tk") {
-            // a CN order not yet linked to a TK is found by its domestic
+            // a Parse Link order not yet linked to a TK is found by its domestic
             // tracking number (cn_order_parcels)
             const { data: parcels } = await supabase
               .from("cn_order_parcels")
@@ -31533,7 +31538,7 @@ function ShipmentLookup() {
               CN_SHIP_METHOD_BY_ID[o.id] = o.shipping_method || "";
             }
           });
-          // TKs that belong to the matched CN orders
+          // TKs that belong to the matched Parse Link orders
           const cnIds = cnOrders
             .map((o) => o.id)
             .filter(Boolean)
@@ -31549,9 +31554,12 @@ function ShipmentLookup() {
             matchedPackages = [...byTk.values()];
           }
         } catch (cnErr) {
-          console.warn("[shipment-lookup] CN order search skipped", cnErr);
+          console.warn(
+            "[shipment-lookup] Parse Link order search skipped",
+            cnErr,
+          );
         }
-        // make sure Parse Link TKs show their CN order number
+        // make sure Parse Link TKs show their Parse Link order number
         const unknownCn = [
           ...new Set(
             matchedPackages
@@ -31630,7 +31638,7 @@ function ShipmentLookup() {
           ),
         );
 
-        // CN orders that have no TK yet become their own rows
+        // Parse Link orders that have no TK yet become their own rows
         const withTk = new Set(
           matchedPackages.map((p) => p.cn_order_id).filter(Boolean),
         );
@@ -31833,7 +31841,7 @@ function ShipmentLookup() {
         </h1>
         <p className="text-sm text-ink-600/55 mt-1">
           Choose what to search by, then enter it. Results cover Shipment
-          (Tracking Number) and Parse Link (CN Purchase Order).
+          (Tracking Number) and Parse Link.
         </p>
       </div>
 
@@ -32317,7 +32325,7 @@ function ShipmentLookup() {
                           </td>
                           <td className="px-5 py-3.5 whitespace-nowrap">
                             {row.cn_row ? (
-                              // Parse Link: exactly the CN Orders status
+                              // Parse Link: exactly the Parse Link Orders status
                               // (Inbound Origin, Outbound Origin, Delivery ...)
                               <CnStatusBadge
                                 status={cnStaffTableStatus(row.cn_row)}
@@ -33716,7 +33724,7 @@ function CnOrderDeleteConfirmModal({ orderNo, tks, message, onResult }) {
   const label = tks.length ? "Tracking Number" : "Order Number";
   return (
     <CrModalShell
-      title="Delete CN Order and Linked Shipment Records?"
+      title="Delete Parse Link Order and Linked Shipment Records?"
       danger
       maxW="max-w-[560px]"
       onClose={() => onResult(false)}
@@ -34165,7 +34173,7 @@ function PrintLabelModal({ open, onClose, pkg, custId, custName }) {
       pkgCount: `${i + 1} / ${total}`,
       weight: labelWeight(x.weight_kg ?? x.weight),
       ...labelMeasure(x),
-      // Only when the method is really known (CN order / TK); never guessed.
+      // Only when the method is really known (Parse Link order / TK); never guessed.
       shipMethod:
         normShipMethod(x.cn_order_id && CN_SHIP_METHOD_BY_ID[x.cn_order_id]) ||
         normShipMethod(x.shipping_method) ||
@@ -34559,7 +34567,7 @@ function PhotoGallery({ tk }) {
   );
 }
 
-// The customer's saved location a TK / CN order is going to: the chosen
+// The customer's saved location a TK / Parse Link order is going to: the chosen
 // address, else the one that matches the branch, else the default one.
 function useReceivingLocation({ customerId, addressId, branchCode, bump }) {
   const [state, setState] = useState({
@@ -34779,7 +34787,7 @@ function SearchableSelect({
 
 // "Update Internal Warehouse" (pick ANY active Cambodia branch) and
 // "Update Customer Address" (pick one of the customer's saved addresses),
-// for a TK or a CN order.
+// for a TK or a Parse Link order.
 //  - Warehouse: always allowed. If the customer has no address at the new
 //    branch the pill turns red on the detail page (address is kept).
 //  - Address: the branch follows the chosen address.
@@ -34967,7 +34975,7 @@ function ReceivingEditModal({
 
 // Change a TK number after Inbound Origin (the shop re-labelled the parcel).
 // The rename happens in one database function so the TK, its history, its
-// container rows and the CN order link all move together.
+// container rows and the Parse Link order link all move together.
 function ChangeTkNumberModal({ open, pkg, onClose, onChanged }) {
   const { user } = useAuth();
   const [newTk, setNewTk] = useState("");
@@ -35012,7 +35020,7 @@ function ChangeTkNumberModal({ open, pkg, onClose, onChanged }) {
             : rpcErr.message,
         );
       }
-      // Visible audit trail on the linked CN order (who changed what).
+      // Visible audit trail on the linked Parse Link order (who changed what).
       if (pkg.cn_order_id) {
         await supabase.from("cn_order_history").insert({
           cn_order_id: pkg.cn_order_id,
@@ -35065,7 +35073,7 @@ function ChangeTkNumberModal({ open, pkg, onClose, onChanged }) {
             onChange={(e) => setUpdateCn(e.target.checked)}
           />
           <span>
-            Also change the China tracking number on CN order{" "}
+            Also change the China tracking number on Parse Link order{" "}
             <b>{cnNo || "(linked order)"}</b> so the Tracking Number stays
             linked to it.
           </span>
@@ -36387,7 +36395,7 @@ function PackageDetail() {
   // Once a TK is Completed, only "Rollback & Transfer Order" is offered; the
   // edit-type actions come back after it is rolled back to Inbound Warehouse.
   const isCompletedStage = currentStage === "Completed";
-  // Customer ID Transfer: Shipment TKs only (Parse Link / CN orders can't be moved).
+  // Customer ID Transfer: Shipment TKs only (Parse Link orders can't be moved).
   const canCustomerTransfer =
     !isCustomerRole &&
     hasPermission(user, "customer_transfer.view") &&
@@ -36454,9 +36462,9 @@ function PackageDetail() {
   }
 
   // ---- Complete Order (Shipment type only) --------------------------------
-  // Same rule as the CN Order "Complete Order": allowed only once the TK is at
+  // Same rule as the Parse Link Order "Complete Order": allowed only once the TK is at
   // Inbound Warehouse AND its shipping fee is fully paid. Parse Link TKs are
-  // completed from their CN Order instead. The staff member who confirms is
+  // completed from their Parse Link Order instead. The staff member who confirms is
   // recorded (packages.updated_by + status_history.created_by) so the
   // timeline shows "Proceed By" like every other status.
   const isShipmentTk = !data.cn_order_id && !isParseLinkPkg(data);
@@ -36505,7 +36513,7 @@ function PackageDetail() {
     }
     if (fresh.cn_order_id)
       throw new Error(
-        "This is a Parse Link Tracking Number — complete its CN Order instead.",
+        "This is a Parse Link Tracking Number — complete its Parse Link Order instead.",
       );
     if (String(fresh.status || "").trim() !== "Inbound Warehouse")
       throw new Error(
@@ -37031,7 +37039,7 @@ function PackageDetail() {
           />
         </div>
 
-        {/* Parse Link Tracking Number opened directly: point to its CN Order detail */}
+        {/* Parse Link Tracking Number opened directly: point to its Parse Link Order detail */}
         {isParseLinkPkg(data) && CN_ORDER_NO_BY_ID[data.cn_order_id] && (
           <div className="flex items-center justify-between gap-3 rounded-md border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-800">
             <span>
@@ -37042,7 +37050,7 @@ function PackageDetail() {
               to={`/cn-orders/${encodeURIComponent(CN_ORDER_NO_BY_ID[data.cn_order_id])}`}
               className="font-semibold text-violet-700 hover:underline whitespace-nowrap"
             >
-              Open CN Order detail →
+              Open Parse Link Order detail →
             </Link>
           </div>
         )}
@@ -37149,7 +37157,7 @@ function PackageDetail() {
                       methodAction={
                         data.cn_order_id ? (
                           <span className="text-[11px] text-ink-600/50">
-                            from CN Order
+                            from Parse Link Order
                           </span>
                         ) : canChangeShipMethodBase ? (
                           <EditIconButton
@@ -37174,7 +37182,7 @@ function PackageDetail() {
                   </dl>
                 </DetailBlock>
 
-                {/* Vertical timeline - same look as the CN Order timeline */}
+                {/* Vertical timeline - same look as the Parse Link Order timeline */}
                 {SHOW_SHIPMENT_EXTRAS && (
                   <div className={`${CARD} p-5`}>
                     <h2 className="font-bold text-sm mb-5 text-ink-900">
@@ -42710,7 +42718,7 @@ const CUSTOMER_FEATURES = [
   {
     group: "Bottom navigation",
     key: "tab_cn_orders",
-    label: "CN Purchase Orders",
+    label: "Parse Link Orders",
     kh: "ការបញ្ជាទិញពីចិន",
     desc: "Customer view of China purchase orders, payment and tracking status.",
   },
@@ -42794,9 +42802,9 @@ const CUSTOMER_FEATURES = [
   {
     group: "Wallet & Payment",
     key: "pay_cn_order",
-    label: "Pay pending CN order from wallet",
-    kh: "បង់ប្រាក់ CN Order ដែលកំពុងរង់ចាំពីកាបូប",
-    desc: "Order Payment card and Pay from Wallet action on a pending CN Purchase Order.",
+    label: "Pay pending Parse Link order from wallet",
+    kh: "បង់ប្រាក់ Parse Link Order ដែលកំពុងរង់ចាំពីកាបូប",
+    desc: "Order Payment card and Pay from Wallet action on a pending Parse Link Order.",
   },
   {
     group: "Wallet & Payment",
@@ -43350,7 +43358,7 @@ const CustomerApp = (() => {
     "Create Account": "创建账户",
     "Send reset link": "发送重置链接",
     Home: "首页",
-    "CN Orders": "中国订单",
+    "Parse Link Orders": "中国订单",
     Shipments: "货件",
     Shop: "商城",
     AIR: "空运",
@@ -43361,7 +43369,7 @@ const CustomerApp = (() => {
     "Loading account permissions…": "正在加载账户权限…",
     Shipment: "货件",
     Created: "创建时间",
-    "CN Order": "中国订单",
+    "Parse Link Order": "中国订单",
     "Order ID": "订单号",
     Shipped: "已发货",
     Notifications: "通知",
@@ -43403,7 +43411,7 @@ const CustomerApp = (() => {
     "Mark all read": "全部已读",
     Reason: "原因",
     "AIR · ": "空运 · ",
-    "CN Order · ": "中国订单 · ",
+    "Parse Link Order · ": "中国订单 · ",
     "China · ": "中国 · ",
     "No notifications yet": "暂无通知",
     "Shipment Detail": "货件详情",
@@ -43445,10 +43453,10 @@ const CustomerApp = (() => {
     "Top up": "充值",
     "Shipping payment": "运费支付",
     "Shipping paid (cash)": "运费已付（现金）",
-    "CN order payment": "中国订单付款",
-    "CN order payment from Wallet": "中国订单钱包付款",
-    "CN order refund": "中国订单退款",
-    "CN order paid (cash)": "中国订单已付（现金）",
+    "Parse Link order payment": "中国订单付款",
+    "Parse Link order payment from Wallet": "中国订单钱包付款",
+    "Parse Link order refund": "中国订单退款",
+    "Parse Link order paid (cash)": "中国订单已付（现金）",
     "Shop order payment": "商城订单付款",
     "Shop order refund": "商城订单退款",
     "Available balance": "可用余额",
@@ -43551,7 +43559,7 @@ const CustomerApp = (() => {
     "Official Social Media": "官方社交媒体",
     "Contact details are not available yet.": "暂无联系方式。",
     Back: "返回",
-    "CN Purchase Orders": "中国采购订单",
+    "Parse Link Orders": "中国采购订单",
     "active order(s)": "个进行中订单",
     "No Data Available": "暂无数据",
     "Your China purchase orders will appear here.":
@@ -43559,10 +43567,10 @@ const CustomerApp = (() => {
     "No orders in this status.": "此状态下暂无订单。",
     "Refreshing…": "刷新中…",
     Refresh: "刷新",
-    "CN Purchase": "中国采购",
-    "CN Purchase Order not found": "未找到中国采购订单",
-    "Back to CN Orders": "返回中国订单",
-    "CN Purchase Order": "中国采购订单",
+    "Parse Link Purchase": "中国采购",
+    "Parse Link Order not found": "未找到中国采购订单",
+    "Back to Parse Link Orders": "返回中国订单",
+    "Parse Link Order": "中国采购订单",
     "China Tracking / Parcels": "中国运单 / 包裹",
     "Order Price Information": "订单价格信息",
     Quantity: "数量",
@@ -43580,7 +43588,7 @@ const CustomerApp = (() => {
     "Paid on": "支付时间",
     Method: "方式",
     "Payment failed. Please try again.": "支付失败，请重试。",
-    "Wallet payment for CN orders is currently disabled. Please contact staff for assistance.":
+    "Wallet payment for Parse Link orders is currently disabled. Please contact staff for assistance.":
       "中国订单的钱包支付目前已停用，请联系工作人员协助。",
     "Paid — payment completed": "已支付 — 付款完成",
     "This order has been refunded.": "此订单已退款。",
@@ -43758,7 +43766,7 @@ const CustomerApp = (() => {
     ],
     [
       new RegExp(
-        "^Earn (\\d+) points? for every (.+) you pay on CN Orders\\.$",
+        "^Earn (\\d+) points? for every (.+) you pay on Parse Link Orders\\.$",
       ),
       "在中国订单中每支付 $2，可获得 $1 积分。",
     ],
@@ -43854,7 +43862,7 @@ const CustomerApp = (() => {
 
   // ---------- constants & helpers ----------
   // Customer-facing Shipment timeline uses the same canonical labels as
-  // CN Order Table. Internal TK statuses remain unchanged in Supabase/Staff.
+  // Parse Link Order Table. Internal TK statuses remain unchanged in Supabase/Staff.
   const STEPS = [
     ["Inbound Origin", "ទទួលចូលនៅឃ្លាំងដើម"],
     ["Outbound Origin", "ចេញពីឃ្លាំងដើម"],
@@ -43862,7 +43870,7 @@ const CustomerApp = (() => {
     ["Delivery", "កំពុងដឹកជញ្ជូនទៅប្រគល់"],
     ["Completed", "បានប្រគល់រួចរាល់"],
   ];
-  // Canonical customer-facing shipment timeline aligned with CN Order Table.
+  // Canonical customer-facing shipment timeline aligned with Parse Link Order Table.
   // The internal TK stages remain unchanged; legacy stages map to these labels.
   const CUSTOMER_TRACKING_STEPS = [
     ["Inbound Origin", "ទទួលចូលនៅឃ្លាំងដើម"],
@@ -43988,14 +43996,14 @@ const CustomerApp = (() => {
       "ការបញ្ជាទិញផ្លូវអាកាសត្រូវបានសងប្រាក់វិញ",
     ],
   };
-  // CN Purchase Order (Buy for Me · China) status changes.
+  // Parse Link Order (Buy for Me · China) status changes.
   const CN_ORDER_NOTIF = {
     "Order Processing": [
-      "Your CN order is being processed",
+      "Your Parse Link order is being processed",
       "ការបញ្ជាទិញពីចិនកំពុងដំណើរការ",
     ],
     Purchased: [
-      "Your CN order has been purchased",
+      "Your Parse Link order has been purchased",
       "ទំនិញរបស់អ្នកត្រូវបានទិញរួចហើយ",
     ],
     "Shipping to China WH": [
@@ -44017,11 +44025,11 @@ const CustomerApp = (() => {
       "ទំនិញចូលឃ្លាំងសាខា · ត្រៀមយក",
     ],
     "Complete Order": [
-      "Your CN order is completed",
+      "Your Parse Link order is completed",
       "ការបញ្ជាទិញពីចិនបានបញ្ចប់",
     ],
     "Refund Order": [
-      "Your CN order was refunded",
+      "Your Parse Link order was refunded",
       "ការបញ្ជាទិញពីចិនត្រូវបានសងប្រាក់វិញ",
     ],
   };
@@ -44128,8 +44136,8 @@ const CustomerApp = (() => {
     // false until the shipment list has been fetched once (skeleton, not a
     // blank / "No shipments" flash).
     const [shipsReady, setShipsReady] = useState(!supabase);
-    // false until the CN Purchase Orders list has been fetched once, so the
-    // CN Orders page shows a skeleton only on the very first load (not on
+    // false until the Parse Link Orders list has been fetched once, so the
+    // Parse Link Orders page shows a skeleton only on the very first load (not on
     // every visit) — same behaviour as shipsReady for My Shipments.
     const [cnReady, setCnReady] = useState(!supabase);
     // Feature permissions follow the signed-in customer's role.
@@ -44241,7 +44249,7 @@ const CustomerApp = (() => {
       }
     };
 
-    // CN Purchase Orders follow the same refresh cycle as shipments, so the
+    // Parse Link Orders follow the same refresh cycle as shipments, so the
     // dashboard, the list and the notifications always agree.
     const loadCnOrders = async (cid) => {
       const customerId = cid || meIdRef.current;
@@ -44321,15 +44329,15 @@ const CustomerApp = (() => {
         /* optional */
       }
       setShips(
-        // TKs that belong to a CN Purchase Order (Assisted Purchase / Customer
-        // Direct) are tracked under "CN Orders" only, so the same status is
+        // TKs that belong to a Parse Link Order (Assisted Purchase / Customer
+        // Direct) are tracked under "Parse Link Orders" only, so the same status is
         // never shown twice. "My Shipments" = shipping-service TKs only.
         (pkgs || [])
           .filter((p) => !p.is_cn_order)
           .map((p) => ({
             tk: p.tk,
             orderNo: p.order_no || "",
-            // Land / Sea / Air (shown like a CN Order). Needs the column in
+            // Land / Sea / Air (shown like a Parse Link Order). Needs the column in
             // the customer_packages view; empty → the card is simply hidden.
             shipMethod: normShipMethod(p.shipping_method),
             weight: Number(p.weight_kg ?? p.weight) || 0,
@@ -44340,7 +44348,7 @@ const CustomerApp = (() => {
             createdAt: p.created_at,
             // The fee is SHOWN from Inbound on. It is only PAYABLE once staff
             // pressed "Request Shipping Payment", or the TK reached Arrived
-            // Destination (same as a CN Order). Cancelling the request makes
+            // Destination (same as a Parse Link Order). Cancelling the request makes
             // it unpayable again.
             fee: (() => {
               const base = feeOf[p.tk] || {
@@ -44349,7 +44357,7 @@ const CustomerApp = (() => {
                 paid: 0,
                 due: 0,
               };
-              // Same rule as the TKs inside a CN Order (cnShipFeeCustomerRows):
+              // Same rule as the TKs inside a Parse Link Order (cnShipFeeCustomerRows):
               // payable once staff requested it, or from Arrived Destination on.
               const atArrival =
                 stepOf(p.status) >= 2 ||
@@ -44399,7 +44407,7 @@ const CustomerApp = (() => {
       await refreshMoney();
       return null;
     };
-    // Pays several shipping fees after a single PIN entry (CN order detail).
+    // Pays several shipping fees after a single PIN entry (Parse Link order detail).
     const payShippingMany = async (tks, amount) => {
       if (!(await requestPin(amount))) return pinCancelledMsg();
       for (const tk of tks) {
@@ -44422,7 +44430,7 @@ const CustomerApp = (() => {
       await refreshMoney();
       return null;
     };
-    // Customer CN Order payments are processed by one SECURITY DEFINER RPC.
+    // Customer Parse Link Order payments are processed by one SECURITY DEFINER RPC.
     // The server locks the order + wallet, prevents duplicate charges, checks
     // ownership and balance, writes the ledger, and marks the order paid.
     const payCnOrder = async (orderId, amount) => {
@@ -45255,7 +45263,7 @@ const CustomerApp = (() => {
   };
   const Badge = ({ n }) => {
     // Always the physical stage (Inbound Origin … Delivery … Completed), the
-    // same process labels as a CN Order. Payment is never a status: the
+    // same process labels as a Parse Link Order. Payment is never a status: the
     // customer pays from the Shipping Fee block in the detail page.
     const [l, c] = statusOf(n);
     const { lang } = useApp();
@@ -45267,7 +45275,7 @@ const CustomerApp = (() => {
       </span>
     );
   };
-  // CN Order status chip — same name, colour and size as the Shipment <Badge>.
+  // Parse Link Order status chip — same name, colour and size as the Shipment <Badge>.
   // Statuses outside the five shared stages (Purchased, Intransit, Refund...)
   // and cancelled orders keep the regular CN badge.
   const CnCustomerBadge = ({ status, partial = false, cancelled = false }) => {
@@ -46397,7 +46405,7 @@ const CustomerApp = (() => {
   const __HX_INNER =
     'a,button,select,textarea,input:not([data-jz-hx-in]),[role="button"],[role="tab"]';
   // Haptics are limited to the ORDER TABS (rows marked data-haptic-tabs):
-  // My Shipments, AIR shipments, CN Purchase Orders and My Shop Orders.
+  // My Shipments, AIR shipments, Parse Link Orders and My Shop Orders.
   function hxSync(el) {
     const ov = el.querySelector(":scope > .jz-hx");
     if (__HX_SKIP.has(el)) return;
@@ -46980,7 +46988,7 @@ const CustomerApp = (() => {
           ? Promise.resolve(syncCustomerFeaturesFromServer())
           : Promise.resolve(),
       ]);
-      // refreshMoney() above already reloads shipments / air / CN orders /
+      // refreshMoney() above already reloads shipments / air / Parse Link orders /
       // wallet. Do NOT also fire synthetic focus + visibilitychange: every
       // listener (features sync x2, cart x2, loaders…) would run again at the
       // same moment → network + re-render storm → the app freezes after refresh.
@@ -46994,7 +47002,7 @@ const CustomerApp = (() => {
       [
         P("/cn-orders"),
         Icons.ShoppingCart,
-        tr("CN Orders", "CN Orders"),
+        tr("Parse Link Orders", "Parse Link Orders"),
         feat("tab_cn_orders"),
       ],
       [
@@ -47166,7 +47174,7 @@ const CustomerApp = (() => {
     );
   }
 
-  // ---------- CN Purchase Order row (Home feed) ----------
+  // ---------- Parse Link Order row (Home feed) ----------
   function CnRow({ s }) {
     const nav = useNavigate();
     const { tr } = useApp();
@@ -47191,7 +47199,7 @@ const CustomerApp = (() => {
             />
           </div>
           <p className="text-[13px] text-slate-500 truncate">
-            {tr("CN Order", "ការបញ្ជាទិញពីចិន")} ·{" "}
+            {tr("Parse Link Order", "ការបញ្ជាទិញពីចិន")} ·{" "}
             {s.product_name || s.shop_name || s.product_url || "—"}
           </p>
           <p className="text-xs text-slate-400">
@@ -47357,7 +47365,7 @@ const CustomerApp = (() => {
       airShips.filter((s) =>
         f(airStatusIndex(s.status), canonicalAirStatus(s.status)),
       ).length;
-    // CN Purchase Orders map onto the same dashboard cards.
+    // Parse Link Orders map onto the same dashboard cards.
     const cnCnt = (names) =>
       cnList.filter(
         (o) =>
@@ -47678,7 +47686,7 @@ const CustomerApp = (() => {
     );
   }
 
-  // Opening My Shipments / CN Orders refreshes quietly in the background (the
+  // Opening My Shipments / Parse Link Orders refreshes quietly in the background (the
   // cached list stays on screen, no skeleton) - at most once every 20 s.
   const jzOpenRefresh = { at: 0 };
   function useQuietRefreshOnOpen(refreshMoney) {
@@ -47730,7 +47738,7 @@ const CustomerApp = (() => {
     const [t, setT] = useState("All");
     const tabBusy = useTabFetch("ships", t, refreshMoney);
     // Customer shipment filters use the same customer-facing status names as
-    // CN Order Table / TK tracking. The underlying numeric TK step stays intact.
+    // Parse Link Order Table / TK tracking. The underlying numeric TK step stays intact.
     const tabs = {
       All: (n) => n < 4, // finished shipments only show under "Completed"
       "Inbound Origin": (n) => n === 0,
@@ -48477,7 +48485,7 @@ const CustomerApp = (() => {
                       {n.kind === "air"
                         ? tr("AIR · ", "ផ្លូវអាកាស · ")
                         : n.kind === "cnorder"
-                          ? tr("CN Order · ", "ការបញ្ជាទិញពីចិន · ")
+                          ? tr("Parse Link Order · ", "ការបញ្ជាទិញពីចិន · ")
                           : tr("China · ", "ចិន · ")}
                       {fmtDateTime(n.at)}
                     </p>
@@ -48545,7 +48553,7 @@ const CustomerApp = (() => {
           </p>
         </>
       );
-    // Same check as the CN Order shipping-fee block.
+    // Same check as the Parse Link Order shipping-fee block.
     const canPayShip =
       Number(wallet?.balance || 0) + 0.005 >= Number(s.fee?.due || 0);
     return (
@@ -49061,19 +49069,25 @@ const CustomerApp = (() => {
         "Shipping fee refunded",
         "សងប្រាក់ថ្លៃដឹកវិញ",
       ),
-      cn_order_payment: tr("CN order payment", "ការបង់ប្រាក់ CN Order"),
-      cn_order_payment_wallet: tr(
-        "CN order payment from Wallet",
-        "បានបង់ CN Order ពី Wallet",
+      cn_order_payment: tr(
+        "Parse Link order payment",
+        "ការបង់ប្រាក់ Parse Link Order",
       ),
-      cn_order_refund: tr("CN order refund", "សងប្រាក់ CN Order វិញ"),
+      cn_order_payment_wallet: tr(
+        "Parse Link order payment from Wallet",
+        "បានបង់ Parse Link Order ពី Wallet",
+      ),
+      cn_order_refund: tr(
+        "Parse Link order refund",
+        "សងប្រាក់ Parse Link Order វិញ",
+      ),
       cn_order_refund_reversal: tr(
-        "CN order refund reversed",
-        "ដកប្រាក់សងវិញ CN Order",
+        "Parse Link order refund reversed",
+        "ដកប្រាក់សងវិញ Parse Link Order",
       ),
       cn_order_payment_cash: tr(
-        "CN order paid (cash)",
-        "បានបង់ CN Order (សាច់ប្រាក់)",
+        "Parse Link order paid (cash)",
+        "បានបង់ Parse Link Order (សាច់ប្រាក់)",
       ),
       shop_order_payment_wallet: tr("Shop order payment", "ការបង់ប្រាក់ហាង"),
       shop_order_refund_wallet: tr("Shop order refund", "សងប្រាក់ហាងវិញ"),
@@ -51203,8 +51217,8 @@ const CustomerApp = (() => {
     };
 
     const rate = tr(
-      `Earn ${d.points_per_step} point${d.points_per_step > 1 ? "s" : ""} for every ${money(d.spend_per_step)} you pay on CN Orders.`,
-      `ទទួលបាន ${d.points_per_step} ពិន្ទុ រាល់ការបង់ប្រាក់ ${money(d.spend_per_step)} លើ CN Order។`,
+      `Earn ${d.points_per_step} point${d.points_per_step > 1 ? "s" : ""} for every ${money(d.spend_per_step)} you pay on Parse Link Orders.`,
+      `ទទួលបាន ${d.points_per_step} ពិន្ទុ រាល់ការបង់ប្រាក់ ${money(d.spend_per_step)} លើ Parse Link Order។`,
     );
 
     return (
@@ -54102,7 +54116,7 @@ const CustomerApp = (() => {
   // A switched-off feature (Customers › Customer Features) bounces to Home.
   // ---------- Search Tracking Number (Profile → Search Tracking Number) ----------
   // Customers look up ANY tracking number (exact match, tracking number only).
-  //  • Parse Link (CN Order, we bought it)   → days count from "Purchased"
+  //  • Parse Link (Parse Link Order, we bought it)   → days count from "Purchased"
   //  • Shipment (customer bought it, sent to us) → days count from "Inbound Origin"
   // Counting stops at the completion date once the order/TK is Completed.
   // TRK_DAY_BASE = 1 → the start day itself is day 1. Change to 0 to start at 0.
@@ -54153,10 +54167,10 @@ const CustomerApp = (() => {
         }));
     }
     // Service type decides the card, not the warehouse stage:
-    //  • tracking belongs to a CN order (Parse Link) → "Parse Link" card
+    //  • tracking belongs to a Parse Link order (Parse Link) → "Parse Link" card
     //  • otherwise                                   → "Shipment" card
     // The same tracking can exist as a Package AND a CN parcel → shown once;
-    // status comes from the Package (real stage), dates from the CN order.
+    // status comes from the Package (real stage), dates from the Parse Link order.
     const normReached = (r) => {
       const m = {};
       Object.entries(r.reached || {}).forEach(([k, v]) => {
@@ -54439,9 +54453,9 @@ const CustomerApp = (() => {
     return feat(k) ? children : <Navigate to={P()} replace />;
   }
 
-  // ---------- CN Purchase Orders for Customer ----------
+  // ---------- Parse Link Orders for Customer ----------
   // Customer-safe view: only rows belonging to the signed-in customer.
-  // Status filter chips for the CN Purchase Orders list (same style as
+  // Status filter chips for the Parse Link Orders list (same style as
   // "My Shipments"). [key, English, Khmer, statuses | null = all]
   const cnNeedsCustomerWalletPayment = (row) => {
     if (!row || row.order_type === "direct") return false;
@@ -54637,7 +54651,7 @@ const CustomerApp = (() => {
 
     return (
       <>
-        <Top title={tr("My CN Orders", "ការបញ្ជាទិញពីចិនរបស់ខ្ញុំ")} />
+        <Top title={tr("My Parse Link Orders", "ការបញ្ជាទិញពីចិនរបស់ខ្ញុំ")} />
         <div className="px-4 pt-4 space-y-3">
           {
             <div
@@ -54749,7 +54763,7 @@ const CustomerApp = (() => {
                         <p className="text-sm text-slate-600 truncate mt-1">
                           {r.product_name ||
                             r.product_url ||
-                            tr("CN Purchase", "ការបញ្ជាទិញពីចិន")}
+                            tr("Parse Link Purchase", "ការបញ្ជាទិញពីចិន")}
                           {Array.isArray(r.cn_order_items) &&
                           r.cn_order_items.length > 1
                             ? ` + ${r.cn_order_items.length - 1} more item(s)`
@@ -54788,7 +54802,7 @@ const CustomerApp = (() => {
     );
   }
 
-  // Last loaded detail of each CN order (key = customerId:orderId). Re-opening
+  // Last loaded detail of each Parse Link order (key = customerId:orderId). Re-opening
   // an order shows it instantly and refreshes silently in the background —
   // the skeleton is only for the very first visit of an order.
   const cnDetailCache = new Map();
@@ -55115,14 +55129,14 @@ const CustomerApp = (() => {
           <div className="max-w-md mx-auto">
             <Card className="p-8 text-center">
               <p className="font-semibold">
-                {tr("CN Purchase Order not found", "រកមិនឃើញការបញ្ជាទិញពីចិន")}
+                {tr("Parse Link Order not found", "រកមិនឃើញការបញ្ជាទិញពីចិន")}
               </p>
               <button
                 type="button"
                 onClick={() => nav(P("/cn-orders"))}
                 className="mt-4 text-blue-600 font-semibold"
               >
-                {tr("Back to CN Orders", "ត្រឡប់ទៅ CN Orders")}
+                {tr("Back to Parse Link Orders", "ត្រឡប់ទៅ Parse Link Orders")}
               </button>
             </Card>
           </div>
@@ -55177,7 +55191,7 @@ const CustomerApp = (() => {
             <div className="min-w-0">
               <h1 className="font-bold text-lg truncate">{row.order_id}</h1>
               <p className="text-xs text-slate-500">
-                {tr("CN Purchase Order", "ការបញ្ជាទិញពីចិន")} ·{" "}
+                {tr("Parse Link Order", "ការបញ្ជាទិញពីចិន")} ·{" "}
                 {cnOrderTypeLabel(row.order_type)}
               </p>
             </div>
@@ -55371,7 +55385,7 @@ const CustomerApp = (() => {
               )}
             </Card>
           )}
-          {/* Keep payment waiting state in the CN Orders list only. The order
+          {/* Keep payment waiting state in the Parse Link Orders list only. The order
               workflow timeline becomes visible after the customer has paid. */}
           {!waitingPayment && (
             <Card className="p-5">
@@ -55501,8 +55515,8 @@ const CustomerApp = (() => {
               {waitingPayment && !canPayCnOrder && (
                 <p className="mt-3 rounded-xl bg-slate-50 text-slate-600 text-xs px-3 py-2.5">
                   {tr(
-                    "Wallet payment for CN orders is currently disabled. Please contact staff for assistance.",
-                    "ការបង់ប្រាក់ CN Order ពី Wallet ត្រូវបានបិទ។ សូមទាក់ទងបុគ្គលិកសម្រាប់ជំនួយ។",
+                    "Wallet payment for Parse Link orders is currently disabled. Please contact staff for assistance.",
+                    "ការបង់ប្រាក់ Parse Link Order ពី Wallet ត្រូវបានបិទ។ សូមទាក់ទងបុគ្គលិកសម្រាប់ជំនួយ។",
                   )}
                 </p>
               )}
@@ -58504,7 +58518,7 @@ const CustomerApp = (() => {
     async function pay() {
       if (busy) return;
       // The PIN keypad shows the amount and has a Cancel button, so it is the
-      // confirmation step (same as Shipments / CN Orders) - no extra dialog.
+      // confirmation step (same as Shipments / Parse Link Orders) - no extra dialog.
       if (!(await requestPin(o.total_amount))) return;
       setBusy(true);
       setMsg("");
@@ -65959,7 +65973,7 @@ function AirShipmentDetailPage() {
 // Same style as airStatusTone / airNextStatus / airStatusCanAdvance.
 // ============================================================
 
-// Customer portal: ONE status style (name + colour) shared by CN Orders and
+// Customer portal: ONE status style (name + colour) shared by Parse Link Orders and
 // Shipments, so the same stage never looks different in the Home feed / lists.
 // Display only — Staff/Admin screens keep their own names and colours.
 // One DISTINCT colour family per status (soft fill + thin border) so staff
@@ -65976,9 +65990,9 @@ const CUSTOMER_STAGE_TONE = {
   Completed: "bg-green-50 text-green-700 border border-green-200",
 };
 
-// Customer-facing CN Purchase Order table statuses. Kept separate from the
+// Customer-facing Parse Link Order table statuses. Kept separate from the
 // underlying cn_orders.status workflow and declared at module scope because
-// both the customer portal and staff/admin CN Orders page use this list.
+// both the customer portal and staff/admin Parse Link Orders page use this list.
 const CN_ORDER_TABLE_STATUS_FLOW = [
   "Waiting Order Payment",
   "Approve Purchase",
@@ -65992,7 +66006,7 @@ const CN_ORDER_TABLE_STATUS_FLOW = [
 ];
 
 // Shared display-only status mapper. Module scope is required because both the
-// customer portal and the Admin/Staff CN Orders page call this helper.
+// customer portal and the Admin/Staff Parse Link Orders page call this helper.
 const cnOrderTableStatus = (row) => {
   if (!row) return "Waiting Order Payment";
   const core = cnNormalizeStatus(row.status);
@@ -66101,7 +66115,7 @@ const cnOrderTypeLabel = (t) =>
 
 // Shipment milestones are driven by the linked TK. "Complete Order" is
 // the final staff-confirmed handoff, so it can also be selected manually from
-// the CN Order detail page after the order reaches Inbound Warehouse.
+// the Parse Link Order detail page after the order reaches Inbound Warehouse.
 const CN_AUTO_STAGES = new Set([
   "Inbound",
   "Outbound",
@@ -66126,9 +66140,9 @@ const TK_TO_CN_STATUS = {
   Complete: "Complete Order",
 };
 
-// Display-only: the TK stage name as the CN Purchase Order shows it
+// Display-only: the TK stage name as the Parse Link Order shows it
 // (Inbound Origin -> Inbound, Completed -> Complete Order, ...). Used on the
-// Package/TK detail page so a TK and its CN order read the same. Never
+// Package/TK detail page so a TK and its Parse Link order read the same. Never
 // written to the database; unknown / payment-derived labels pass through.
 const tkUnifiedLabel = (label) => cnStageLabel(TK_TO_CN_STATUS[label] || label);
 
@@ -66461,7 +66475,7 @@ function CnTotalsBox({ totals, rate, pricingMode = "cny" }) {
 // Create
 // ------------------------------------------------------------
 // ============================================================
-// CN Purchase Order product / package images
+// Parse Link Order product / package images
 // Private bucket "cn-order-images" ; rows in public.cn_order_images
 // (see supabase/cn_order_images.sql)
 // ============================================================
@@ -66635,7 +66649,7 @@ async function signCnImagePaths(paths) {
   return out;
 }
 
-// All images of one CN order (sorted). Never throws.
+// All images of one Parse Link order (sorted). Never throws.
 async function loadCnImages(cnOrderId) {
   if (!supabase || !cnOrderId) return [];
   try {
@@ -67175,7 +67189,7 @@ function CnPriceRow({ label, value, strong }) {
   );
 }
 
-// Staff: add / delete / set-primary images of an existing CN order.
+// Staff: add / delete / set-primary images of an existing Parse Link order.
 // Every change is saved immediately.
 function CnImagesModal({ open, row, onClose }) {
   const { user } = useAuth();
@@ -67711,8 +67725,8 @@ function CnOrderCreateModal({ open, onClose, onSaved }) {
           status: row.status,
           created_by: by,
           note: isDirect
-            ? "CN Purchase Order created (Customer Direct)"
-            : "CN Purchase Order created",
+            ? "Parse Link Order created (Customer Direct)"
+            : "Parse Link Order created",
         },
       ];
       if (paidEff)
@@ -67777,7 +67791,7 @@ function CnOrderCreateModal({ open, onClose, onSaved }) {
       }
       lsWrite("cb_cn_rate", String(rn));
       lsWrite("cb_cn_fee", String(fn));
-      emitCBToast("ok", "CN Purchase Order created", data.order_id);
+      emitCBToast("ok", "Parse Link Order created", data.order_id);
       onSaved(data);
       onClose();
     } catch (err) {
@@ -67794,7 +67808,7 @@ function CnOrderCreateModal({ open, onClose, onSaved }) {
 
   return (
     <CnModalShell
-      title="New CN Purchase Order"
+      title="New Parse Link Order"
       subtitle={
         isDirect
           ? "Customer buys the item themselves and ships to our China warehouse. Starts at Shipping to China WH."
@@ -68746,7 +68760,7 @@ function CnStatusUpdateModal({ open, row, parcels = [], onClose, onSaved }) {
       }
       let data = null;
       if (next === "Complete Order") {
-        // Complete the CN Order and its linked physical TKs together. In
+        // Complete the Parse Link Order and its linked physical TKs together. In
         // Packages / TK the final stage is named "Completed" (not
         // "Complete Order"), so keep that canonical package status.
         const { data: linkedTks, error: linkedTksError } = await supabase
@@ -68756,7 +68770,7 @@ function CnStatusUpdateModal({ open, row, parcels = [], onClose, onSaved }) {
         if (linkedTksError) throw linkedTksError;
         if (!linkedTks?.length) {
           throw new Error(
-            "No Tracking Number is linked to this CN Order. Link its China tracking number to a Tracking Number before completing the order.",
+            "No Tracking Number is linked to this Parse Link Order. Link its China tracking number to a Tracking Number before completing the order.",
           );
         }
         const alreadyCompleted = (linkedTks || []).filter(
@@ -68777,7 +68791,7 @@ function CnStatusUpdateModal({ open, row, parcels = [], onClose, onSaved }) {
         }
 
         // Record the TKs changed by this action so we can roll them back if
-        // the CN Order status cannot be committed afterwards.
+        // the Parse Link Order status cannot be committed afterwards.
         let changedTks = [];
         let orderWasCompletedHere = false;
         try {
@@ -68807,7 +68821,7 @@ function CnStatusUpdateModal({ open, row, parcels = [], onClose, onSaved }) {
             changedTks = completedTks;
           }
 
-          // A database trigger may already have synced the CN Order to
+          // A database trigger may already have synced the Parse Link Order to
           // Complete Order after its linked TKs changed. Re-read before doing
           // a guarded fallback update to avoid a conflicting second write.
           const { data: latestOrder, error: latestOrderError } = await supabase
@@ -68817,14 +68831,16 @@ function CnStatusUpdateModal({ open, row, parcels = [], onClose, onSaved }) {
             .maybeSingle();
           if (latestOrderError) throw latestOrderError;
           if (!latestOrder)
-            throw new Error("CN Order not found. Reload and try again.");
+            throw new Error(
+              "Parse Link Order not found. Reload and try again.",
+            );
 
           if (cnNormalizeStatus(latestOrder.status) === "Complete Order") {
             data = latestOrder;
           } else {
             if (cnNormalizeStatus(latestOrder.status) !== "Inbound Warehouse") {
               throw new Error(
-                `CN Order status changed to ${latestOrder.status || "unknown"}. Reload and try again.`,
+                `Parse Link Order status changed to ${latestOrder.status || "unknown"}. Reload and try again.`,
               );
             }
             const { data: updatedOrder, error: completeOrderError } =
@@ -68838,7 +68854,7 @@ function CnStatusUpdateModal({ open, row, parcels = [], onClose, onSaved }) {
             if (completeOrderError) throw completeOrderError;
             if (!updatedOrder) {
               throw new Error(
-                "CN Order was updated by another user. Please reload and check the order status.",
+                "Parse Link Order was updated by another user. Please reload and check the order status.",
               );
             }
             data = updatedOrder;
@@ -68853,7 +68869,7 @@ function CnStatusUpdateModal({ open, row, parcels = [], onClose, onSaved }) {
                 changedTks.map((p) => ({
                   tk: p.tk,
                   status: "Completed",
-                  remark: `Completed with CN Order ${row.order_id}`,
+                  remark: `Completed with Parse Link Order ${row.order_id}`,
                   created_by: by,
                   created_at: now,
                 })),
@@ -68866,7 +68882,7 @@ function CnStatusUpdateModal({ open, row, parcels = [], onClose, onSaved }) {
             }
           }
         } catch (completeError) {
-          // Avoid leaving a CN Order and its TKs at different final statuses
+          // Avoid leaving a Parse Link Order and its TKs at different final statuses
           // if the second half of the operation fails.
           if (changedTks.length) {
             const { error: rollbackTksError } = await supabase
@@ -69109,7 +69125,7 @@ function CnStatusUpdateModal({ open, row, parcels = [], onClose, onSaved }) {
 // ------------------------------------------------------------
 // Refund / cancel (only BEFORE Outbound Origin)
 // ------------------------------------------------------------
-// Fix a wrongly typed CN order. Text fields can always be corrected. Money
+// Fix a wrongly typed Parse Link order. Text fields can always be corrected. Money
 // fields (qty, prices, rate, fee, shipping) are editable only while the
 // order is still Order Processing AND unpaid; after payment they are locked
 // because changing them would break what the customer already paid.
@@ -69320,7 +69336,7 @@ function CnEditModal({ open, row, onClose, onSaved }) {
 
   return (
     <CnModalShell
-      title="Edit CN Order"
+      title="Edit Parse Link Order"
       subtitle={`${row.order_id} · ${
         moneyLocked
           ? "Prices are locked (paid or already purchased). You can correct names, links, shop and note."
@@ -69817,7 +69833,7 @@ function CnShipMethodModal({ open, row, onClose, onSaved }) {
 }
 
 // Change the Shipping Method of a direct Shipment TK (a Parse Link TK always
-// follows its CN Order, so it is changed on the CN Order instead).
+// follows its Parse Link Order, so it is changed on the Parse Link Order instead).
 function PackageShipMethodModal({
   open,
   pkg,
@@ -69956,7 +69972,7 @@ function CnCancelModal({ open, row, onClose, onSaved }) {
 
   return (
     <CnModalShell
-      title="Cancel CN Order"
+      title="Cancel Parse Link Order"
       titleCls="text-red-700"
       subtitle={`${row.order_id} · not paid yet, so nothing is refunded.`}
       onClose={onClose}
@@ -70035,7 +70051,7 @@ function CnRefundModal({ open, row, onClose, onSaved }) {
 
   return (
     <CnModalShell
-      title="Refund CN Order"
+      title="Refund Parse Link Order"
       titleCls="text-red-700"
       subtitle="Only available before the goods leave China."
       onClose={onClose}
@@ -70161,11 +70177,11 @@ function CnHistoryModal({ history, onClose, timeline = null, status = null }) {
 // ------------------------------------------------------------
 // Timeline
 // ------------------------------------------------------------
-// Scanner lookup cache per CN order, so re-opening Tracking History shows
+// Scanner lookup cache per Parse Link order, so re-opening Tracking History shows
 // everything instantly (it is refreshed in the background).
 const _tkScannerCache = {};
 const _tkScannerInflight = {};
-// Who scanned each TK stage of a CN order. Shared by the timeline and by the
+// Who scanned each TK stage of a Parse Link order. Shared by the timeline and by the
 // detail page (which calls it early so the drawer opens with data ready).
 function fetchTkScanners(orderId) {
   if (!supabase || !orderId) return Promise.resolve({});
@@ -70784,7 +70800,7 @@ function CnActualCostModal({ row, onClose, onSaved }) {
   return (
     <AppModal
       title="Actual Purchase Cost (Optional)"
-      subtitle={`${row.order_id} · New CN Purchase Order remains the source for customer prices.`}
+      subtitle={`${row.order_id} · New Parse Link Order remains the source for customer prices.`}
       maxW="max-w-2xl"
       onClose={onClose}
       onSubmit={submit}
@@ -70798,7 +70814,7 @@ function CnActualCostModal({ row, onClose, onSaved }) {
           <Icons.Info size={17} className="text-blue-700 mt-0.5 shrink-0" />
           <div>
             <p className="text-sm font-bold text-blue-900">
-              You do not need to enter the CN Order prices again.
+              You do not need to enter the Parse Link Order prices again.
             </p>
             <p className="text-xs leading-5 text-blue-800 mt-1">
               Use this form only when you want to record the real supplier cost
@@ -70814,7 +70830,7 @@ function CnActualCostModal({ row, onClose, onSaved }) {
         <div className="px-4 py-3 bg-slate-50 flex items-center justify-between gap-3">
           <div>
             <p className="text-sm font-bold text-slate-800">
-              Existing CN Order Prices
+              Existing Parse Link Order Prices
             </p>
             <p className="text-xs text-slate-500 mt-0.5">
               Read-only ·{" "}
@@ -70897,8 +70913,8 @@ function CnActualCostModal({ row, onClose, onSaved }) {
             className={`${INPUT_CLS} mt-1`}
           />
           <span className="block mt-1 text-xs font-normal text-slate-500">
-            Defaults to the CN Order rate. Change only if the supplier payment
-            used a different rate.
+            Defaults to the Parse Link Order rate. Change only if the supplier
+            payment used a different rate.
           </span>
         </label>
         <label className="text-sm font-semibold text-slate-700">
@@ -71020,9 +71036,9 @@ function CnActualCostModal({ row, onClose, onSaved }) {
 }
 
 // ------------------------------------------------------------
-// CN Orders use JZEYYMMDD### IDs assigned by the Supabase trigger.
+// Parse Link Orders use JZEYYMMDD### IDs assigned by the Supabase trigger.
 // Keep ID generation in the database so simultaneous order creation cannot collide.
-// CN Orders / TK List / Purchase & Finance
+// Parse Link Orders / TK List / Purchase & Finance
 // ------------------------------------------------------------
 const CN_ORDERS_LIMIT = FETCH_ALL_CAP;
 const CN_STAT_ICONS = {
@@ -71226,7 +71242,7 @@ function CnOrdersPage() {
   const openRow = (e, to, newTab = false, row = null) => {
     if (e.target.closest("a,button,input,select,textarea,label")) return;
     if (window.getSelection && String(window.getSelection())) return;
-    // CN order detail opens in its own browser tab (like DRSB) so the list,
+    // Parse Link order detail opens in its own browser tab (like DRSB) so the list,
     // its filters and its scroll position stay exactly where they were.
     if (newTab) {
       if (row) cnPrefillSave(row);
@@ -71251,7 +71267,7 @@ function CnOrdersPage() {
     );
     if (error) {
       // Never show "No orders found" when the query actually failed.
-      setLoadError(error.message || "Unable to load CN orders.");
+      setLoadError(error.message || "Unable to load Parse Link orders.");
       setLoading(false);
       return;
     }
@@ -71336,7 +71352,7 @@ function CnOrdersPage() {
         .range(from, from + pageSize - 1);
       if (cancelled) return;
       if (error) {
-        setPageError(error.message || "Unable to load CN orders.");
+        setPageError(error.message || "Unable to load Parse Link orders.");
         setPageRows([]);
         setPageLoading(false);
         return;
@@ -71617,7 +71633,7 @@ function CnOrdersPage() {
     ["Total Orders", totalOrdersCount, "text-ink-900", ""],
     ...quickDefs.map((d) => [d.label, quickCounts[d.key], d.color, d.key]),
   ];
-  // Tracking numbers (TKs) per CN order, computed once for the table + search.
+  // Tracking numbers (TKs) per Parse Link order, computed once for the table + search.
   // Sources: physical TKs (packages.tk) first, then the China tracking numbers
   // saved on the order (cn_order_parcels.domestic_tracking) — so Intransit
   // orders show their tracking too. De-duplicated case-insensitively.
@@ -71977,7 +71993,7 @@ function CnOrdersPage() {
         [
           { label: "Tracking Number", key: "tk" },
           {
-            label: "CN Order",
+            label: "Parse Link Order",
             csv: (x) => ordersById.get(x.cn_order_id)?.order_id || "",
           },
           {
@@ -72024,7 +72040,7 @@ function CnOrdersPage() {
       exportRowsToExcel(
         `cn-finance-${stamp}.xlsx`,
         [
-          { label: "CN Order", key: "order_id" },
+          { label: "Parse Link Order", key: "order_id" },
           { label: "Customer", key: "customer" },
           { label: "Order Status", csv: (x) => cnStaffTableStatus(x) },
           { label: "Customer Charges (USD)", csv: (x) => r2(x.total_due_usd) },
@@ -72195,7 +72211,7 @@ function CnOrdersPage() {
     return money(Number(val) / rate);
   };
   const tabs = [
-    { id: "orders", label: "CN Orders", icon: Icons.ShoppingCart },
+    { id: "orders", label: "Parse Link Orders", icon: Icons.ShoppingCart },
     { id: "tks", label: "Tracking Number List", icon: Icons.Package },
     { id: "finance", label: "Purchase & Finance", icon: Icons.Wallet },
   ];
@@ -72216,7 +72232,7 @@ function CnOrdersPage() {
     },
     {
       key: "cn_order",
-      label: "CN Order",
+      label: "Parse Link Order",
       render: (p) => {
         const o = ordersById.get(p.cn_order_id);
         return (
@@ -72224,7 +72240,7 @@ function CnOrdersPage() {
             to={`/cn-orders/${encodeURIComponent(o?.order_id || "")}`}
             className="font-semibold text-signal-blue hover:underline"
           >
-            {o?.order_id || "CN Order not found"}
+            {o?.order_id || "Parse Link Order not found"}
           </Link>
         );
       },
@@ -72336,7 +72352,7 @@ function CnOrdersPage() {
   const cnFinanceCols = [
     {
       key: "order_id",
-      label: "CN Order",
+      label: "Parse Link Order",
       render: (r) => (
         <>
           <Link
@@ -72492,7 +72508,7 @@ function CnOrdersPage() {
     },
   ];
 
-  // Columns for the CN Orders list (rendered by the shared DataTable).
+  // Columns for the Parse Link Orders list (rendered by the shared DataTable).
   const cnOrderCols = [
     {
       key: "order_id",
@@ -72661,7 +72677,7 @@ function CnOrdersPage() {
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
           <h1 className="font-display font-bold text-xl text-ink-900">
-            CN Purchase Orders
+            Parse Link Orders
           </h1>
           <p className="text-sm text-ink-600/55 mt-0.5">
             Orders, linked Tracking Number tracking and purchase costs in one
@@ -72674,13 +72690,13 @@ function CnOrdersPage() {
             onClick={() => setCreateOpen(true)}
             className="flex items-center gap-1.5 bg-signal-blue text-white text-sm font-medium px-3.5 py-2 rounded-md hover:bg-signal-blue/90 transition-colors"
           >
-            <Plus size={15} /> New CN Order
+            <Plus size={15} /> New Parse Link Order
           </button>
         )}
       </div>
       {!supabase && (
         <div className="rounded-xl bg-amber-50 text-amber-800 px-3 py-2 text-sm">
-          Supabase is not connected — CN Purchase Orders need the database.
+          Supabase is not connected — Parse Link Orders need the database.
         </div>
       )}
       {loadError && (
@@ -72767,7 +72783,7 @@ function CnOrdersPage() {
       <div
         className="overflow-x-auto border-b border-slate-200"
         role="tablist"
-        aria-label="CN purchase workspace"
+        aria-label="Parse Link purchase workspace"
       >
         <div className="flex min-w-max gap-1">
           {tabs.map(({ id: tabId, label, icon: TabIcon }) => (
@@ -72941,7 +72957,7 @@ function CnOrdersPage() {
 
         {activeTab === "orders" && (
           <DataTable
-            caption="CN purchase orders"
+            caption="Parse Link orders"
             columns={cnOrderCols}
             rows={pagedOrders}
             rowKey={(r) => r.id}
@@ -72962,7 +72978,7 @@ function CnOrdersPage() {
               serverMode
                 ? pageError
                   ? {
-                      title: "Couldn't load CN purchase orders.",
+                      title: "Couldn't load Parse Link orders.",
                       hint: pageError,
                     }
                   : null
@@ -72972,19 +72988,19 @@ function CnOrdersPage() {
                     ? null
                     : loadError && !filtered.length
                       ? {
-                          title: "Couldn't load CN purchase orders.",
+                          title: "Couldn't load Parse Link orders.",
                           hint: loadError,
                         }
                       : null
             }
             onRetry={refreshAll}
-            emptyTitle="No CN purchase orders found."
+            emptyTitle="No Parse Link orders found."
           />
         )}
 
         {activeTab === "tks" && (
           <DataTable
-            caption="Tracking Numbers linked to CN orders"
+            caption="Tracking Numbers linked to Parse Link orders"
             columns={cnTkCols}
             rows={pagedTks}
             rowKey={(p) => p.id || p.tk}
@@ -72995,7 +73011,7 @@ function CnOrdersPage() {
             }
             error={tkError ? { title: tkError } : null}
             onRetry={loadTks}
-            emptyTitle="No Tracking Numbers linked to CN Orders found."
+            emptyTitle="No Tracking Numbers linked to Parse Link Orders found."
           />
         )}
 
@@ -73023,7 +73039,7 @@ function CnOrdersPage() {
           <>
             <div className="px-4 py-3 border-b border-mist-100 bg-mist-50 text-xs leading-5 text-ink-700 space-y-1">
               <p>
-                Customer charges come from New CN Purchase Order; Customer Paid
+                Customer charges come from New Parse Link Order; Customer Paid
                 and Outstanding are tracked separately. Actual costs are
                 recorded from the supplier receipt. Blank costs are unknown, not
                 zero.
@@ -73040,7 +73056,7 @@ function CnOrdersPage() {
               </p>
             </div>
             <DataTable
-              caption="CN purchase and finance"
+              caption="Parse Link purchase and finance"
               columns={cnFinanceCols}
               rows={pagedOrders}
               rowKey={(r) => r.id}
@@ -73104,9 +73120,9 @@ function CnOrdersPage() {
 // Detail page
 // ------------------------------------------------------------
 // ------------------------------------------------------------
-// CnPrintLabelButton — Print Label for CN Purchase Order TKs
+// CnPrintLabelButton — Print Label for Parse Link Order TKs
 // ------------------------------------------------------------
-// ដំណើរការពេល TK របស់ CN Order ទៅដល់ "Arrived Destination" (ឬក្រោយនោះ)។
+// ដំណើរការពេល TK របស់ Parse Link Order ទៅដល់ "Arrived Destination" (ឬក្រោយនោះ)។
 // ប្រើ PrintLabelModal ដែលមានស្រាប់ (Package label ដូច Packages / TK)។
 const CN_LABEL_READY_TK_STATUSES = new Set([
   "Arrived Destination",
@@ -73136,7 +73152,7 @@ function CnPrintLabelModalLoader({ row, tk, onClose }) {
         emitCBToast("err", "Print Label", "Cannot load Tracking Number " + tk);
         return onClose();
       }
-      // Label shows the CN order no (company ID) as the Order ID.
+      // Label shows the Parse Link order no (company ID) as the Order ID.
       setPkg({
         ...data,
         order_no: row.order_id,
@@ -73161,7 +73177,7 @@ function CnPrintLabelModalLoader({ row, tk, onClose }) {
   );
 }
 
-// Row-style label / value list used by the CN order detail page
+// Row-style label / value list used by the Parse Link order detail page
 // (label on the left, value on the right, hairline between rows).
 function CnInfoRows({ items }) {
   return (
@@ -73205,7 +73221,7 @@ function CnCardHead({ icon: Ic, title, pill, right }) {
   );
 }
 
-// Fonts for the CN Order detail page (Poppins + Khmer fallbacks). Loaded with
+// Fonts for the Parse Link Order detail page (Poppins + Khmer fallbacks). Loaded with
 // a <link> because an @import in the middle of CB_DESIGN_CSS is ignored.
 if (typeof document !== "undefined" && !document.getElementById("cb-cn-font")) {
   const l = document.createElement("link");
@@ -73301,7 +73317,7 @@ html.cb-admin-dark .cn-detail-page{--cn-surface:#1b1b1b;--cn-soft:#141414;--cn-b
 @media(max-width:639px){.cn-detail-page .cn-detail-shell{padding:14px;border-radius:12px}.cn-detail-header{gap:16px}.cn-detail-title{font-size:24px}.cn-detail-actions{justify-content:flex-start}.cn-detail-tabs{margin-top:18px;margin-bottom:18px;gap:20px}.cn-detail-block{padding:16px}.cn-detail-info>div{grid-template-columns:112px minmax(0,1fr);gap:12px;font-size:13px}.cn-detail-sidebar,.cn-detail-finance{grid-template-columns:minmax(0,1fr)}.cn-detail-costs{grid-template-columns:minmax(0,1fr);gap:16px}.cn-detail-page .cb-surface>div.flex{flex-wrap:wrap}.cn-detail-page .cb-surface h2{white-space:normal}.cn-detail-page .cb-surface dl.grid{grid-template-columns:1fr}}
 `;
 
-// Loading placeholder that mirrors the real CN order detail layout
+// Loading placeholder that mirrors the real Parse Link order detail layout
 // (header, tabs, Order details card, tracking panel, sidebar cards) so the
 // page doesn't jump when the data arrives.
 // List -> new-tab hand-off. The list already holds the full cn_orders row, so
@@ -73599,7 +73615,7 @@ function CnOrderDetailPage() {
         "Cannot edit package",
         pkgErr?.message || `${tk} was not found.`,
       );
-    // so the modal can resolve the Land / Sea / Air method of this CN order
+    // so the modal can resolve the Land / Sea / Air method of this Parse Link order
     CN_ORDER_NO_BY_ID[row.id] = row.order_id;
     CN_SHIP_METHOD_BY_ID[row.id] = row.shipping_method || "";
     if (drawer) setUpdatePkg({ row: pkgRow, ...drawer });
@@ -73850,7 +73866,7 @@ function CnOrderDetailPage() {
       emitCBToast(
         "err",
         "Delete unavailable",
-        "Connect to Supabase before deleting a CN Order.",
+        "Connect to Supabase before deleting a Parse Link Order.",
       );
       return;
     }
@@ -73879,7 +73895,7 @@ function CnOrderDetailPage() {
       setCnDelAsk({
         orderNo: String(row.order_id || ""),
         tks: linkedTks,
-        message: `${row.order_id} will be permanently deleted with its linked ${linkedTks.length} Tracking Number/package record(s). Those Tracking Numbers will be removed from Packages/Tracking Number, Shipment Lookup, customer shipment tracking, sorting and pending delivery items. Active container entries will be marked Removed; unrelated Tracking Numbers in the same container/delivery will remain. CN Order parcels, history and images will also be deleted. This cannot be undone.`,
+        message: `${row.order_id} will be permanently deleted with its linked ${linkedTks.length} Tracking Number/package record(s). Those Tracking Numbers will be removed from Packages/Tracking Number, Shipment Lookup, customer shipment tracking, sorting and pending delivery items. Active container entries will be marked Removed; unrelated Tracking Numbers in the same container/delivery will remain. Parse Link Order parcels, history and images will also be deleted. This cannot be undone.`,
         resolve,
       }),
     );
@@ -73942,7 +73958,7 @@ function CnOrderDetailPage() {
         "err",
         "Delete failed",
         e?.message ||
-          "Unable to delete the CN Order and linked shipment records.",
+          "Unable to delete the Parse Link Order and linked shipment records.",
       );
       return;
     }
@@ -73990,13 +74006,13 @@ function CnOrderDetailPage() {
     if (storageCleanupWarnings.length) {
       emitCBToast(
         "warn",
-        "CN Order and linked Tracking Numbers deleted",
+        "Parse Link Order and linked Tracking Numbers deleted",
         `${row.order_id}. Some image files may need storage cleanup.`,
       );
     } else {
       emitCBToast(
         "ok",
-        "CN Order and linked Tracking Numbers deleted",
+        "Parse Link Order and linked Tracking Numbers deleted",
         `${row.order_id} · ${linkedTks.length} linked Tracking Number/package record(s) removed.`,
       );
     }
@@ -74006,7 +74022,7 @@ function CnOrderDetailPage() {
   if (!row)
     return (
       <div className="py-12 text-center text-slate-400">
-        CN Order not found.
+        Parse Link Order not found.
       </div>
     );
 
@@ -74063,7 +74079,7 @@ function CnOrderDetailPage() {
       old_code: oldCode,
       new_code: patch.dest_branch_code,
       changed_by: by,
-      reason: "Changed from CN Order detail",
+      reason: "Changed from Parse Link Order detail",
     });
     return saved;
   }
@@ -74514,7 +74530,7 @@ function CnOrderDetailPage() {
       aria-busy={loading}
     >
       <style>{CN_DETAIL_LAYOUT_CSS}</style>
-      <DetailBreadcrumb backTo="/cn-orders" backLabel="CN Purchase Orders" />
+      <DetailBreadcrumb backTo="/cn-orders" backLabel="Parse Link Orders" />
       <DetailPageTitle />
       <div className="cn-detail-shell">
         <header className="cn-detail-header">
@@ -75679,7 +75695,7 @@ const SUPPORT_TOOLS = [
     code: "RR",
     color: "bg-rose-500",
     title: "Rollback Refund",
-    desc: "Undo a CN order refund by Order ID: takes the money back from the wallet and returns the order to Approve Purchase.",
+    desc: "Undo a Parse Link order refund by Order ID: takes the money back from the wallet and returns the order to Approve Purchase.",
     perm: "support.rollback_refund",
   },
   {
@@ -75769,7 +75785,7 @@ const isCompletedStatus = (s) =>
 
 // Finds everything a tracking number points to:
 //  • a Shipment (TK package), or
-//  • a Parse Link CN order (matched by the TK, or by the China domestic
+//  • a Parse Link order (matched by the TK, or by the China domestic
 //    tracking number saved on the order) together with all its linked TKs.
 async function findOrdersByTracking(raw) {
   const q = String(raw || "").trim();
@@ -75821,7 +75837,7 @@ async function findOrdersByTracking(raw) {
 }
 
 // Completed → Inbound Warehouse. Writes the package status, the TK
-// Tracking History and (for Parse Link) the CN order status + history.
+// Tracking History and (for Parse Link) the Parse Link order status + history.
 async function rollbackCompletedToInboundWarehouse({ group, ids, user, note }) {
   requirePermission(user, "support.rollback");
   const by = cnBy(user);
@@ -75864,7 +75880,7 @@ async function rollbackCompletedToInboundWarehouse({ group, ids, user, note }) {
 
   let cnRolled = false;
   if (group.kind === "cn" && group.order) {
-    // A DB trigger may already have synced the CN order — re-read first.
+    // A DB trigger may already have synced the Parse Link order — re-read first.
     const { data: latest } = await supabase
       .from("cn_orders")
       .select("*")
@@ -75882,7 +75898,7 @@ async function rollbackCompletedToInboundWarehouse({ group, ids, user, note }) {
         .eq("status", latest.status);
       if (cErr)
         throw new Error(
-          `Packages were rolled back, but the CN order status could not be changed: ${cErr.message}`,
+          `Packages were rolled back, but the Parse Link order status could not be changed: ${cErr.message}`,
         );
       cnRolled = true;
     }
@@ -75955,7 +75971,9 @@ function RollbackGroupCard({ group, user, onDone }) {
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 p-5">
         <div>
           <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-            {isCn ? "Parse Link · CN Order" : "Shipment · Tracking Number"}
+            {isCn
+              ? "Parse Link · Parse Link Order"
+              : "Shipment · Tracking Number"}
           </div>
           <div className="mt-0.5 text-lg font-bold text-slate-900">
             {isCn ? group.order.order_id : first?.tk}
@@ -76042,7 +76060,7 @@ function RollbackGroupCard({ group, user, onDone }) {
                 The selected packages move from Completed back to Inbound
                 Warehouse
                 {isCn
-                  ? ", and the CN order goes back to Inbound Warehouse"
+                  ? ", and the Parse Link order goes back to Inbound Warehouse"
                   : ""}
                 . Payments are not changed.
               </span>
@@ -76740,8 +76758,9 @@ function RollbackRefundPage() {
                 Rollback Refund
               </h1>
               <p className="text-sm text-slate-500">
-                Undo a refunded CN order: the refunded money is taken back from
-                the customer wallet and the order returns to Approve Purchase.
+                Undo a refunded Parse Link order: the refunded money is taken
+                back from the customer wallet and the order returns to Approve
+                Purchase.
               </p>
             </div>
           </div>
@@ -76758,7 +76777,7 @@ function RollbackRefundPage() {
         {!canRun ? (
           <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
             You do not have permission to roll back refunds. Ask a Super Admin
-            to grant "Rollback Refunded CN Orders" in Role Management.
+            to grant "Rollback Refunded Parse Link Orders" in Role Management.
           </div>
         ) : (
           <>
@@ -80989,8 +81008,465 @@ function BoSkeleton({ tab }) {
   );
 }
 
+// ------------------------------------------------------------
+// Business Overview -> "Order Completed" tab
+// ------------------------------------------------------------
+// Every finished order (Shipments + Parse Link). The server returns ONE page
+// (15 rows by default) plus the totals for the current filters; pages already
+// seen are kept in OC_CACHE so going back is instant. A row opens the Package
+// detail (Shipment) or the Parse Link detail.
+const OC_CACHE = new Map();
+function OrderCompletedTab({ from, to, nonce }) {
+  const navigate = useNavigate();
+  const [field, setField] = useState("uid");
+  const [draft, setDraft] = useState("");
+  const [query, setQuery] = useState("");
+  const [wh, setWh] = useState("");
+  const [kind, setKind] = useState("");
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(15);
+  const key = [from, to, kind, wh, field, query, pageSize, page].join("|");
+  const [state, setState] = useState(() => OC_CACHE.get(key) || null);
+  const [loading, setLoading] = useState(!OC_CACHE.has(key));
+  const [err, setErr] = useState("");
+  const keyRef = useRef(key);
+  keyRef.current = key;
+  const seenNonce = useRef(nonce);
+  const lastWh = useRef([]);
+
+  async function fetchPage(k, pg, size, quiet) {
+    const { data, error } = await supabase.rpc("order_completed_page", {
+      p_from: from,
+      p_to: to,
+      p_kind: kind || null,
+      p_wh: wh || null,
+      p_field: field,
+      p_q: query || null,
+      p_limit: size,
+      p_offset: pg * size,
+    });
+    if (error) {
+      if (!quiet && keyRef.current === k) {
+        setErr(error.message || "Unable to load completed orders.");
+        setLoading(false);
+      }
+      return null;
+    }
+    OC_CACHE.set(k, data);
+    return data;
+  }
+
+  useEffect(() => {
+    if (!supabase) return undefined;
+    let alive = true;
+    if (seenNonce.current !== nonce) {
+      // Refresh button: forget every cached page.
+      seenNonce.current = nonce;
+      OC_CACHE.clear();
+    }
+    const hit = OC_CACHE.get(key);
+    setErr("");
+    if (hit) {
+      setState(hit);
+      setLoading(false);
+    } else {
+      setLoading(true);
+      fetchPage(key, page, pageSize, false).then((d) => {
+        if (alive && d && keyRef.current === key) {
+          setState(d);
+          setLoading(false);
+        }
+      });
+    }
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, nonce]);
+
+  // Quietly pre-load the next page so "Next" feels instant.
+  useEffect(() => {
+    if (!state || !supabase) return;
+    const pages = Math.ceil((state.total || 0) / pageSize);
+    if (page + 1 >= pages) return;
+    const nk = [from, to, kind, wh, field, query, pageSize, page + 1].join("|");
+    if (!OC_CACHE.has(nk)) fetchPage(nk, page + 1, pageSize, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state]);
+
+  if (state?.warehouses) lastWh.current = state.warehouses;
+  const rows = state?.rows || [];
+  const total = Number(state?.total) || 0;
+  const st = state?.stats || {};
+  const n = (v) => Number(v) || 0;
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const hasFilter = !!(query || draft || wh || kind);
+  const resetPage = () => setPage(0);
+
+  const fieldOptions = [
+    { value: "uid", label: "Customer ID" },
+    { value: "order", label: "Order ID" },
+    { value: "tk", label: "Tracking Number" },
+    { value: "customer", label: "Customer Name" },
+  ];
+  const hrefOf = (r) =>
+    r.kind === "parse_link"
+      ? `/cn-orders/${encodeURIComponent(r.order_no)}`
+      : `/packages/${encodeURIComponent(r.tracking)}`;
+
+  async function exportCsv() {
+    const all = await supabase.rpc("order_completed_page", {
+      p_from: from,
+      p_to: to,
+      p_kind: kind || null,
+      p_wh: wh || null,
+      p_field: field,
+      p_q: query || null,
+      p_limit: 100,
+      p_offset: 0,
+    });
+    // Export walks the server 100 rows at a time (current filters).
+    let data = all.data?.rows || [];
+    const t = Number(all.data?.total) || 0;
+    for (let off = 100; off < Math.min(t, 5000); off += 100) {
+      const r = await supabase.rpc("order_completed_page", {
+        p_from: from,
+        p_to: to,
+        p_kind: kind || null,
+        p_wh: wh || null,
+        p_field: field,
+        p_q: query || null,
+        p_limit: 100,
+        p_offset: off,
+      });
+      data = data.concat(r.data?.rows || []);
+    }
+    const head = [
+      "Completed At",
+      "Type",
+      "Order ID",
+      "Tracking Number",
+      "Customer ID",
+      "Customer",
+      "Shipping Method",
+      "Warehouse",
+      "Shipping Fee",
+      "Goods",
+      "Order Value",
+    ];
+    const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const lines = data.map((r) => {
+      const c = tkCustomerParts(r);
+      return [
+        fmtIsoDayTime(r.completed_at),
+        r.kind === "parse_link" ? "Parse Link" : "Shipment",
+        r.order_no || "",
+        r.tracking || "",
+        fmtCustomerId(c.id),
+        c.name,
+        r.shipping_method || "",
+        r.warehouse || "",
+        n(r.shipping_fee).toFixed(2),
+        n(r.goods).toFixed(2),
+        n(r.total).toFixed(2),
+      ]
+        .map(esc)
+        .join(",");
+    });
+    const blob = new Blob(
+      ["\uFEFF" + [head.map(esc).join(","), ...lines].join("\n")],
+      {
+        type: "text/csv;charset=utf-8",
+      },
+    );
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `order-completed-${fmtIsoDay(new Date())}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+
+  const columns = [
+    {
+      key: "completed_at",
+      label: "Completed At",
+      render: (r) => (
+        <div className="whitespace-nowrap">
+          <div className="text-ink-900">
+            {fmtIsoDayTime(r.completed_at) || "—"}
+          </div>
+          <div className="text-xs text-signal-blue">
+            {timeAgoLabel(r.completed_at)}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "order",
+      label: "Order ID",
+      render: (r) => (
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <HoverCopy value={r.order_no || r.tracking} label="Copy">
+              <span className="font-semibold text-ink-900">
+                {r.order_no || r.tracking}
+              </span>
+            </HoverCopy>
+            <span
+              className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${
+                r.kind === "parse_link"
+                  ? "bg-violet-50 text-violet-700"
+                  : "bg-emerald-50 text-emerald-700"
+              }`}
+            >
+              {r.kind === "parse_link" ? "Parse Link" : "Shipment"}
+            </span>
+          </div>
+          {r.order_no && r.tracking && (
+            <HoverCopy value={r.tracking} label="Copy Tracking Number">
+              <span className="font-mono text-xs text-ink-600/70">
+                {r.tracking}
+              </span>
+            </HoverCopy>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: "customer",
+      label: "Customer",
+      render: (r) => {
+        const c = tkCustomerParts(r);
+        return (
+          <div>
+            <div className="font-medium text-ink-900">{c.name}</div>
+            <HoverCopy value={fmtCustomerId(c.id)} label="Copy Customer ID">
+              <span className="text-xs text-ink-600/70">
+                ID {fmtCustomerId(c.id)}
+              </span>
+            </HoverCopy>
+          </div>
+        );
+      },
+    },
+    {
+      key: "method",
+      label: "Shipping Method",
+      render: (r) => {
+        const m = normShipMethod(r.shipping_method);
+        return m ? (
+          <span className="inline-flex items-center gap-1.5 text-ink-800">
+            <ShipMethodIcon m={m} size={16} className="text-signal-blue" />
+            {m}
+          </span>
+        ) : (
+          <span className="text-ink-600/50">—</span>
+        );
+      },
+    },
+    {
+      key: "warehouse",
+      label: "Warehouse",
+      render: (r) => <span className="text-ink-800">{r.warehouse || "—"}</span>,
+    },
+    {
+      key: "value",
+      label: "Order Value",
+      render: (r) => (
+        <div className="text-right">
+          <div className="font-semibold text-ink-900 tabular-nums">
+            {money(n(r.total))}
+          </div>
+          <div className="text-xs text-ink-600/70">
+            {r.kind === "parse_link" ? "Goods + fees" : "Shipping only"}
+          </div>
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <div className="space-y-4">
+      {loading && !state ? (
+        <div className="cbx-kpi-strip cbx-kpi-pro" aria-busy="true">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="cbx-kpi-cell">
+              <div className="h-3 w-28 animate-pulse rounded bg-slate-100" />
+              <div className="mt-4 h-7 w-24 animate-pulse rounded bg-slate-100" />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <StatStrip
+          items={[
+            {
+              icon: "CircleCheck",
+              label: "Completed Orders",
+              value: total.toLocaleString(),
+              tone: "teal",
+              delta: total
+                ? `Avg ${money(n(st.total_value) / total)}`
+                : undefined,
+            },
+            {
+              icon: "Truck",
+              label: "Shipping revenue",
+              value: money(n(st.shipping_revenue)),
+              tone: "blue",
+              delta: `${n(st.shipments)} shipments`,
+            },
+            {
+              icon: "ShoppingCart",
+              label: "Parse Link value",
+              value: money(n(st.parse_link_value)),
+              tone: "violet",
+              delta: `${n(st.parse_links)} parse link`,
+            },
+          ]}
+        />
+      )}
+      {err && (
+        <div className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
+          {err}
+        </div>
+      )}
+      <div className="cb-surface cb-card">
+        <div className="flex items-center gap-3 flex-wrap px-4 lg:px-5 py-3 border-b border-mist-200">
+          <div className="flex h-10 min-w-[300px] items-center rounded-xl border border-slate-200 bg-white transition-colors hover:border-slate-300 focus-within:border-blue-500 focus-within:hover:border-blue-500 sm:w-[420px]">
+            <CbSelect
+              compact
+              className="h-full w-[170px] shrink-0 border-r border-slate-200 [&_button]:!h-full [&_button]:!rounded-l-xl [&_button]:!rounded-r-none [&_button]:!border-0 [&_button]:font-medium"
+              value={field}
+              onChange={(v) => {
+                setField(v || "uid");
+                setQuery("");
+                setDraft("");
+                resetPage();
+              }}
+              options={fieldOptions}
+            />
+            <input
+              value={draft}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                if (!e.target.value.trim() && query) {
+                  setQuery("");
+                  resetPage();
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  setQuery(draft.trim());
+                  resetPage();
+                }
+              }}
+              placeholder={`Search ${fieldOptions.find((o) => o.value === field)?.label}`}
+              style={{ outline: "none", boxShadow: "none", border: 0 }}
+              className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm placeholder:text-slate-400"
+            />
+            <button
+              type="button"
+              title="Search"
+              aria-label="Search"
+              onClick={() => {
+                setQuery(draft.trim());
+                resetPage();
+              }}
+              className="flex h-full w-10 shrink-0 items-center justify-center border-l border-slate-200 text-slate-400 hover:text-signal-blue"
+            >
+              <Search size={15} />
+            </button>
+          </div>
+          <CbSelect
+            compact
+            className="min-w-[170px]"
+            value={kind}
+            onChange={(v) => {
+              setKind(v || "");
+              resetPage();
+            }}
+            allowClear
+            clearLabel="All types"
+            placeholder="Type"
+            options={[
+              { value: "shipment", label: "Shipment" },
+              { value: "parse_link", label: "Parse Link" },
+            ]}
+          />
+          <CbSelect
+            compact
+            className="min-w-[190px]"
+            value={wh}
+            onChange={(v) => {
+              setWh(v || "");
+              resetPage();
+            }}
+            allowClear
+            clearLabel="All warehouses"
+            placeholder="Warehouse"
+            icon={Icons.Warehouse}
+            options={(lastWh.current || []).map((w) => ({
+              value: w,
+              label: w,
+            }))}
+          />
+          {hasFilter && (
+            <button
+              type="button"
+              onClick={() => {
+                setQuery("");
+                setDraft("");
+                setWh("");
+                setKind("");
+                resetPage();
+              }}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-red-50 px-4 text-sm font-semibold text-red-600 hover:bg-red-100"
+            >
+              <Icons.X size={14} /> Clear
+            </button>
+          )}
+          <div className="ml-auto">
+            <button
+              type="button"
+              onClick={exportCsv}
+              disabled={!total}
+              className="h-10 px-3 inline-flex items-center gap-2 rounded-md border border-mist-200 text-sm font-semibold hover:bg-mist-50 disabled:opacity-40"
+            >
+              <Icons.Download size={16} /> Export CSV
+            </button>
+          </div>
+        </div>
+        <DataTable
+          columns={columns}
+          rows={rows}
+          loading={loading}
+          skeletonRows={Math.min(pageSize, 8)}
+          onRowClick={(r) => navigate(hrefOf(r))}
+          emptyTitle="No completed orders"
+          emptyHint="Nothing matches this period and these filters."
+        />
+        <PaginationBar
+          page={page}
+          pageCount={pageCount}
+          total={total}
+          shown={rows.length}
+          onPage={setPage}
+          pageSize={pageSize}
+          onPageSize={(sz) => {
+            setPageSize(sz);
+            setPage(0);
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
 function BusinessOverviewPage() {
+  const { user } = useAuth();
   const [tab, setTab] = useState("finance");
+  const [ocNonce, setOcNonce] = useState(0);
   const [range, setRange] = useState({ preset: "last30", from: "", to: "" });
   const resolved = resolveDateRange(range);
   const from = resolved.from || resolveDateRange({ preset: "last30" }).from;
@@ -81046,6 +81522,10 @@ function BusinessOverviewPage() {
 
   const rSpin = skel;
   const rClick = async () => {
+    if (tab === "orders") {
+      setOcNonce((v) => v + 1);
+      return;
+    }
     setSkel(true);
     if (jzNeedsFetch(`bo:${rangeKey}`, BO_TABLES, 120000)) await fetchNow();
     await new Promise((r) => setTimeout(r, 650));
@@ -81063,6 +81543,9 @@ function BusinessOverviewPage() {
     ["operations", "Operations", "Truck"],
     ["customers", "Customers", "Users"],
     ["staff", "Staff Activity", "History"],
+    ...(hasPermission(user, "order_completed.view")
+      ? [["orders", "Order Completed", "CircleCheck"]]
+      : []),
   ];
 
   return (
@@ -81112,7 +81595,9 @@ function BusinessOverviewPage() {
         </div>
       </div>
 
-      {error ? (
+      {tab === "orders" ? (
+        <OrderCompletedTab from={from} to={to} nonce={ocNonce} />
+      ) : error ? (
         <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-medium text-red-700">
           {error}
         </div>
@@ -82408,13 +82893,13 @@ function ReportsPage() {
 // ============================================================
 // SHIPPING PAYMENT + WALLET (see supabase_wallet_payment.sql)
 // Tracking stage is always shown as-is; payment is shown as Paid / Unpaid on
-// the shipping fee itself (same as a CN Order), not as a status.
+// the shipping fee itself (same as a Parse Link Order), not as a status.
 // ============================================================
 const PAY_STATUS = {
   PENDING: "Pending Shipping Payment",
   PAID: "Shipping Paid",
 };
-// A TK always shows its real stage (like a CN Order). Whether the shipping fee
+// A TK always shows its real stage (like a Parse Link Order). Whether the shipping fee
 // is paid is shown by the Paid / Unpaid badge on the fee itself, not as a status.
 function pkgDisplayStatus(p) {
   return p?.status;
@@ -82786,7 +83271,7 @@ function WalletProofCell({ txId, type }) {
   );
 }
 
-// Top up for one known customer (Customer detail / CN orders). Same app-style
+// Top up for one known customer (Customer detail / Parse Link orders). Same app-style
 // modal as WalletTopUpCreateModal, minus the customer search.
 function TopUpModal({ customer, onClose, onDone }) {
   const [method, setMethod] = useState("");
@@ -83098,7 +83583,7 @@ function printInvoiceHtml(html) {
   f.srcdoc = html;
 }
 
-// Shipment (TK) invoice in the same layout as the CN order invoice:
+// Shipment (TK) invoice in the same layout as the Parse Link order invoice:
 // Order ID · Tracking · Qty · Shipping Fee · Total.
 function shipmentInvoiceHtml({ company, customer, rows, issuedBy, when }) {
   const e = htmlEsc;
@@ -83583,8 +84068,8 @@ function AirInvoiceModal({ row, onClose }) {
 }
 
 // Sidebar card on the TK detail page.
-// CN Purchase Order invoice: same select -> preview -> print flow as AIR Indo,
-// but it reads only CN orders and keeps the AIR invoice implementation untouched.
+// Parse Link Order invoice: same select -> preview -> print flow as AIR Indo,
+// but it reads only Parse Link orders and keeps the AIR invoice implementation untouched.
 function cnInvoiceHtml({
   company,
   customer,
@@ -83714,7 +84199,7 @@ function cnInvoiceHtml({
   // Columns are built from what the invoice actually has; widths are scaled to 100%.
   const cols = [
     ["#", 5],
-    ["CN Order ID", 14],
+    ["Parse Link Order ID", 14],
     hasTk && ["Tracking Number", 15],
     ["Product / Variant", 19],
     ["Qty", 6],
@@ -83731,7 +84216,7 @@ function cnInvoiceHtml({
 @page{size:A4;margin:16mm 14mm}*{box-sizing:border-box}body{font-family:'Inter','Noto Sans Khmer',Arial,sans-serif;font-size:14px;color:#111;margin:0}
 .top{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;margin-bottom:22px}.logo img{max-height:60px;max-width:200px;object-fit:contain}.logo b{font-size:20px}.top h1{font-size:22px;font-weight:600;margin:0;text-align:center}.meta{text-align:right;line-height:1.55}.cust{line-height:1.8;margin-bottom:16px;font-size:15px}
 table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:12px}th,td{border:1px solid #9aa3b5;padding:8px 5px;text-align:center;vertical-align:middle;overflow-wrap:anywhere}th{background:#f1f3f6;font-weight:700}.left{text-align:left}.total{text-align:right;font-weight:700;padding-right:14px}.sum{font-weight:700}.sign{display:grid;grid-template-columns:repeat(3,1fr);text-align:center;margin-top:34px;font-size:14px;font-weight:600}.sign div{padding-bottom:48px}.line{border-top:1px solid #d5d9e0;margin-top:18px}
-</style></head><body><div class="top"><div class="logo">${logo ? `<img src="${e(logo)}" alt="">` : `<b>${e(company?.name || "")}</b>`}</div><h1>CN Order Invoice</h1><div class="meta"><div><b>Date:</b> ${e(when)}</div><div><b>Issued By:</b> ${e(issuedBy)}</div></div></div>
+</style></head><body><div class="top"><div class="logo">${logo ? `<img src="${e(logo)}" alt="">` : `<b>${e(company?.name || "")}</b>`}</div><h1>Parse Link Order Invoice</h1><div class="meta"><div><b>Date:</b> ${e(when)}</div><div><b>Issued By:</b> ${e(issuedBy)}</div></div></div>
 <div class="cust"><div><b>Customer ID:</b> ${e(fmtCustomerId(customer.code))}</div><div><b>Customer Name:</b> ${e(customer.name)}</div><div><b>Phone Number:</b> ${e(customer.phone)}</div><div><b>Total Order:</b> ${orders.length}</div></div>
 <table><colgroup>${widths.map((w) => `<col style="width:${w}%">`).join("")}</colgroup><tr>${head}</tr>
 ${rowsHtml}<tr><td colspan="${widths.length - 1}" class="total">Total Amount</td><td class="sum">${usd(grand)}</td></tr></table><div class="sign"><div>Customer Signature</div><div>Employee Signature</div><div>Authorized Signature</div></div><div class="line"></div></body></html>`;
@@ -83976,7 +84461,7 @@ function CnInvoiceModal({ row, onClose }) {
                   <div className="flex-1 min-w-0">
                     <b className="text-sm block truncate">{o.order_id}</b>
                     <span className="text-xs text-slate-500">
-                      {o.product_name || o.shop_name || "CN Order"} ·{" "}
+                      {o.product_name || o.shop_name || "Parse Link Order"} ·{" "}
                       {o.status ? cnStageLabel(o.status) : "—"}
                     </span>
                   </div>
@@ -84188,7 +84673,7 @@ function useShipPayRequest(pkg, stage) {
     return () => window.removeEventListener(SHIP_PAY_EVENT, h);
   }, []);
 
-  // Same rule as a CN Order: from Arrived Destination on the customer can pay
+  // Same rule as a Parse Link Order: from Arrived Destination on the customer can pay
   // by themselves, so no "Request Shipping Fee Payment" is needed.
   const reached =
     PACKAGE_STAGES.indexOf(stage) >=
@@ -87243,13 +87728,13 @@ function CustomerDetailPage() {
             shipping_payment_cash: "Paid by admin",
             shipping_payment_wallet: "Shipping payment (wallet)",
             shipping_payment_refund: "Shipping fee refunded (rollback)",
-            cn_order_payment_cash: "CN order paid by admin",
-            cn_order_payment_wallet: "CN order payment (wallet)",
+            cn_order_payment_cash: "Parse Link order paid by admin",
+            cn_order_payment_wallet: "Parse Link order payment (wallet)",
             shop_order_payment_wallet: "Shop order payment (wallet)",
             shop_order_refund_wallet: "Shop order refund (wallet)",
             withdraw: "Withdraw",
-            cn_order_refund: "CN order refund",
-            cn_order_refund_reversal: "CN order refund reversed",
+            cn_order_refund: "Parse Link order refund",
+            cn_order_refund_reversal: "Parse Link order refund reversed",
           }[r.type] || r.type;
         const path = txDetailPath(r);
         const amt = Number(r.amount) || 0;
@@ -87402,10 +87887,10 @@ function CustomerDetailPage() {
     },
   ];
 
-  // One combined Order section for CN purchase orders and TK/package records.
+  // One combined Order section for Parse Link orders and TK/package records.
   // AIR (Indonesia) remains a separate tab and is intentionally not merged.
-  // Parse Link: ONE row per CN order (JZE...). Its TK packages (cn_order_id)
-  // are not listed again. Shipment: one row per package with no CN order.
+  // Parse Link: ONE row per Parse Link order (JZE...). Its TK packages (cn_order_id)
+  // are not listed again. Shipment: one row per package with no Parse Link order.
   const visibleCnOrders = canViewCnOrders ? cnOrderRows : [];
   const cnIdSet = new Set(visibleCnOrders.map((r) => String(r.id)));
   const cnTksById = {}; // cn order id -> its Tracking Numbers (search only)
@@ -87418,7 +87903,7 @@ function CustomerDetailPage() {
   const orderRows = [
     ...packages
       .filter((r) => {
-        // hide TKs that already belong to a listed CN order
+        // hide TKs that already belong to a listed Parse Link order
         if (r.cn_order_id && cnIdSet.has(String(r.cn_order_id))) return false;
         if (r.tk) {
           if (seenTk.has(r.tk)) return false;
@@ -87449,12 +87934,12 @@ function CustomerDetailPage() {
       new Date(b.updated_at || b.created_at || 0) -
       new Date(a.updated_at || a.created_at || 0),
   );
-  // Parse Link (has CN order) vs Shipment (customer's own TK)
+  // Parse Link (has Parse Link order) vs Shipment (customer's own TK)
   const orderTypeOf = (r) =>
     r._orderKind === "cn" || r.cn_order_id
       ? PKG_TYPE.PARSE_LINK
       : PKG_TYPE.SHIPMENT;
-  // Every row opens its detail page (CN order detail / package detail)
+  // Every row opens its detail page (Parse Link order detail / package detail)
   const orderPathOf = (r) =>
     r._orderKind === "cn"
       ? `/cn-orders/${encodeURIComponent(r.order_id || r.id)}`
@@ -87720,7 +88205,7 @@ function CustomerDetailPage() {
     return (r.data || []).filter((x) => (field === "tk" ? isTk(x) : !isTk(x)));
   }
 
-  // Order tab search: reads this customer's CN orders / packages straight
+  // Order tab search: reads this customer's Parse Link orders / packages straight
   // from the database (cached per search by CdTable).
   async function searchCustomerOrders(field, term) {
     const safe = String(term || "")
@@ -88830,7 +89315,7 @@ function ReverseTopUpModal({ row, onClose, onDone }) {
 // ------------------------------------------------------------
 // LOYALTY POINTS (Finance) — standalone page: /loyalty
 // Needs supabase_customer_points.sql (loyalty_* tables + RPCs).
-// Points are earned ONLY when a CN Purchase Order becomes Paid. The master
+// Points are earned ONLY when a Parse Link Order becomes Paid. The master
 // switch (Settings tab) keeps the whole program hidden from customers and
 // stops new points from being earned until the promotion starts.
 // ------------------------------------------------------------
@@ -88949,8 +89434,8 @@ function LoyaltySettingsForm({ settings, canManage, onSaved }) {
             </span>
             <span className="block text-xs text-slate-600">
               {enabled
-                ? "Customers can see their points, and CN Orders that become Paid now earn points."
-                : "Customers cannot see Points or Rewards, and CN Orders that become Paid earn nothing. Orders paid while OFF never earn points later."}
+                ? "Customers can see their points, and Parse Link Orders that become Paid now earn points."
+                : "Customers cannot see Points or Rewards, and Parse Link Orders that become Paid earn nothing. Orders paid while OFF never earn points later."}
             </span>
           </span>
         </label>
@@ -88984,7 +89469,7 @@ function LoyaltySettingsForm({ settings, canManage, onSaved }) {
       </div>
       {valid && (
         <div className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-600">
-          Rule: every <b>{money(sp)}</b> paid on a CN Order earns{" "}
+          Rule: every <b>{money(sp)}</b> paid on a Parse Link Order earns{" "}
           <b>
             {pp} point{pp > 1 ? "s" : ""}
           </b>
@@ -90182,7 +90667,7 @@ function LoyaltyPage() {
 
 // ============================================================
 // PAYMENTS (Finance) — /payments  (DRSB "Payments" look)
-// Every payment that was PAID (shipping fee, CN order, shop product order)
+// Every payment that was PAID (shipping fee, Parse Link order, shop product order)
 // plus refunds, read from wallet_transactions. "Paid By" is Customer when the
 // customer paid from the app (created_by = "Customer"), otherwise the admin
 // who recorded it. Permission: payment.view
@@ -90193,12 +90678,12 @@ const PAY_KIND = {
   shipping_payment_wallet: ["Shipping Fee", "Wallet", "pay"],
   shipping_payment_cash: ["Shipping Fee", "Cash", "pay"],
   shipping_payment_refund: ["Shipping Fee", "Wallet", "refund"],
-  cn_order_payment: ["CN Order", "Wallet", "pay"],
-  cn_order_payment_wallet: ["CN Order", "Wallet", "pay"],
-  cn_order_payment_cash: ["CN Order", "Cash", "pay"],
+  cn_order_payment: ["Parse Link Order", "Wallet", "pay"],
+  cn_order_payment_wallet: ["Parse Link Order", "Wallet", "pay"],
+  cn_order_payment_cash: ["Parse Link Order", "Cash", "pay"],
   shop_order_payment_wallet: ["Product Order", "Wallet", "pay"],
-  cn_order_refund: ["CN Order", "Wallet", "refund"],
-  cn_order_refund_reversal: ["CN Order", "Wallet", "reversal"],
+  cn_order_refund: ["Parse Link Order", "Wallet", "refund"],
+  cn_order_refund_reversal: ["Parse Link Order", "Wallet", "reversal"],
   shop_order_refund_wallet: ["Product Order", "Wallet", "refund"],
 };
 const PAY_TABS = ["All", "Paid", "Refunded"];
@@ -90581,8 +91066,8 @@ async function enrichPaymentRows(list) {
       shopRefs.filter((v) => PAY_UUID.test(v)),
     ),
   ]);
-  // Second pass: CN orders reached only through a package, and every TK that
-  // belongs to the CN orders shown here (so the row can list its tracking).
+  // Second pass: Parse Link orders reached only through a package, and every TK that
+  // belongs to the Parse Link orders shown here (so the row can list its tracking).
   const knownCn = new Set([...cnByNo, ...cnById].map((c) => String(c.id)));
   const extraCnIds = pkgs
     .map((p) => p.cn_order_id)
@@ -90611,7 +91096,7 @@ async function enrichPaymentRows(list) {
     (tksOfCn[String(p.cn_order_id)] ||= []).push(p.tk);
   });
   const pkgTo = (tk) => (tk ? `/packages/${encodeURIComponent(tk)}` : null);
-  // CN order detail is addressed by its JZE number (same as the other pages).
+  // Parse Link order detail is addressed by its JZE number (same as the other pages).
   const cnTo = (no) => (no ? `/cn-orders/${encodeURIComponent(no)}` : null);
 
   return list.map((r) => {
@@ -94072,7 +94557,7 @@ function PaymentsPage() {
             clearLabel="All types"
             options={[
               { value: "Shipping Fee", label: "Shipping Fee" },
-              { value: "CN Order", label: "CN Order" },
+              { value: "Parse Link Order", label: "Parse Link Order" },
               { value: "Product Order", label: "Product Order" },
             ]}
           />
@@ -94152,7 +94637,7 @@ function PaymentsPage() {
             rows={rows}
             rowKey={(r) => r.id}
             rowClassName={walletTxRowCls(sel)}
-            // Whole row opens its detail: Parse Link -> CN Order detail,
+            // Whole row opens its detail: Parse Link -> Parse Link Order detail,
             // Shipment -> Shipment (TK) detail, Shop -> Shop order.
             onRowClick={(r, e) => {
               const to = r._order.to;
@@ -99326,7 +99811,7 @@ function DeliveryDetailView({
                       OVER: "Oversize",
                     }[pkg?.size_class];
                     const qty = Number(pkg?.package_count) || 1;
-                    // Whole row opens in a new tab: Parse Link -> CN Order (JZE...)
+                    // Whole row opens in a new tab: Parse Link -> Parse Link Order (JZE...)
                     // detail; Shipment -> its Shipment / Package (TK) detail.
                     const orderNo = pkg?.cn_order_id
                       ? CN_ORDER_NO_BY_ID[pkg.cn_order_id] ||
@@ -100714,7 +101199,7 @@ function DeliveryPage() {
     </>
   );
 
-  // /delivery/:id -> full delivery detail page (like CN order detail)
+  // /delivery/:id -> full delivery detail page (like Parse Link order detail)
   if (routeId) {
     const row = rows.find(
       (r) => String(r.id) === routeId || r.delivery_no === routeId,
@@ -101453,7 +101938,7 @@ function CustomerRecoveryDetail({ row, user, onClose, onChanged }) {
                 <div className="grid grid-cols-2 gap-3 text-center sm:grid-cols-4">
                   {[
                     ["Tracking Number / Packages", counts?.tk],
-                    ["CN Orders", counts?.cn],
+                    ["Parse Link Orders", counts?.cn],
                     ["Wallet tx", counts?.wallet],
                     ["Addresses", counts?.addr],
                   ].map(([label, v]) => (
@@ -103372,7 +103857,7 @@ async function oaFetchAll() {
     }),
   ]);
 
-  // A TK linked to a CN order (Parse link) opens the CN order detail, which
+  // A TK linked to a Parse Link order (Parse link) opens the Parse Link order detail, which
   // is addressed by its order number — look it up when the TK row lacks it.
   const cnNoById = {};
   const cnMethodById = {};
@@ -106724,7 +107209,7 @@ function ShopItemThumb({ src, size = 56, onOpen }) {
       rel="noreferrer"
       onClick={(e) => {
         e.stopPropagation();
-        // Open the same popup viewer as CN orders instead of a new tab.
+        // Open the same popup viewer as Parse Link orders instead of a new tab.
         if (onOpen) {
           e.preventDefault();
           onOpen();
@@ -107060,7 +107545,7 @@ function ShopOrderDetailSkeleton() {
 }
 
 // Right-side "Tracking History" drawer for a Shop order: Timeline + History,
-// same look as the CN order drawer. Actors show as the staff e-mail.
+// same look as the Parse Link order drawer. Actors show as the staff e-mail.
 function ShopHistoryDrawer({ order, hist, isPickup, onClose }) {
   const emailOf = useStaffEmailOf();
   const [tab, setTab] = useState("timeline");
@@ -107432,7 +107917,7 @@ function ShopOrderDetailPage() {
   const d = dlg ? dialogs[dlg] : null;
   const addr = o.delivery_address;
   const pk = o.pickup_location;
-  // Gallery of every item picture on this order (same viewer as CN orders).
+  // Gallery of every item picture on this order (same viewer as Parse Link orders).
   const itemImages = items
     .filter((i) => i.image_snapshot)
     .map((i) => ({ url: i.image_snapshot }));
@@ -110414,6 +110899,10 @@ function AdminApp() {
               <Route path="/cn-orders/:id" element={<CnOrderDetailPage />} />
               <Route path="/packages/:tk" element={<PackageDetail />} />
               <Route path="/shipment-lookup" element={<ShipmentLookup />} />
+              <Route
+                path="/order-completed"
+                element={<Navigate to="/overview" replace />}
+              />
               <Route path="/wh-arrived" element={<WHArrivedPage />} />
               <Route
                 path="/shipping-to-branch"
@@ -110934,7 +111423,7 @@ html.cb-admin-dark .cb-app .cb-sk,html.cb-admin-dark .cb-premium-dialog .cb-sk{b
 .cb-app .cbx-topbar{height:72px;}
 
 
-/* ================= Clean Enterprise look — Phase 4 (CN orders) ================= */
+/* ================= Clean Enterprise look — Phase 4 (Parse Link orders) ================= */
 button.cbx-kpi-cell{width:100%;border:0;cursor:pointer;font:inherit;}
 .cbx-kpi-cell.is-on{box-shadow:inset 0 0 0 2px var(--cbx-blue,#2563eb);}
 .cbx-select{appearance:none;-webkit-appearance:none;height:44px;min-width:160px;width:auto;padding:0 40px 0 14px;border:1px solid var(--cbx-border,#e3e8ef);border-radius:10px;background-color:var(--cbx-card,#fff);color:var(--cbx-text,#1f2937);font-size:14.5px;font-weight:500;cursor:pointer;}
@@ -111017,7 +111506,7 @@ html.cb-admin-dark{
 .cb-app main{padding:28px 32px;}
 .cb-page-enter{max-width:1680px;}
 .cb-page-enter.is-settings{max-width:1080px;}
-/* CN Orders / Packages-TK / WH Arrived: fill the full width when zoomed out (no centered max-width cap) */
+/* Parse Link Orders / Packages-TK / WH Arrived: fill the full width when zoomed out (no centered max-width cap) */
 .cb-page-enter.is-wide{max-width:none;}
 /* One background colour for the whole app shell: sidebar, topbar, page area and cards are all white (light mode only; dark mode keeps its own palette) */
 html:not(.cb-admin-dark) div.cb-app{background:#fff;}
@@ -111035,7 +111524,7 @@ html.cb-admin-dark .cb-app :is(.cb-card,.cb-surface,.cbx-card){background:var(--
 .cb-app .cbx-kpi-cell{padding:22px 24px;}
 .cb-app .cbx-kpi-cell.is-on{box-shadow:inset 0 -3px 0 var(--cbx-blue);background:var(--cbx-blue-soft);}
 .cb-app .cbx-kpi-cell:focus-visible{outline:2px solid var(--cbx-blue);outline-offset:-3px;}
-/* Premium KPI cards (CN Purchase Orders): separate soft cards, tinted icon tile, accent bar. */
+/* Premium KPI cards (Parse Link Orders): separate soft cards, tinted icon tile, accent bar. */
 .cb-app .cbx-kpi-strip.cbx-kpi-pro{gap:16px;background:transparent;border:0;box-shadow:none;overflow:visible;border-radius:0;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));}
 .cb-app .cbx-kpi-pro .cbx-kpi-cell{position:relative;overflow:hidden;border:1px solid var(--cbx-border,#e8edf4);border-radius:18px;padding:20px 22px 22px;background:linear-gradient(160deg,color-mix(in srgb,var(--kc) 7%,#fff) 0%,var(--cbx-card,#fff) 58%);box-shadow:0 1px 2px rgba(15,23,42,.04),0 6px 18px -8px rgba(15,23,42,.10);transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease;}
 .cb-app .cbx-kpi-pro .cbx-kpi-cell::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:linear-gradient(90deg,var(--kc),color-mix(in srgb,var(--kc) 35%,transparent));opacity:.9;}
@@ -111141,7 +111630,7 @@ html.cb-admin-dark .cb-app :is(.cb-card,.cb-surface,.cbx-card){background:var(--
 /* Sidebar menu: scrolls normally but hides the scrollbar track/thumb. */
 .cb-nav-noscrollbar{scrollbar-width:none;-ms-overflow-style:none;-webkit-overflow-scrolling:touch;}
 .cb-nav-noscrollbar::-webkit-scrollbar{display:none;width:0;height:0;}
-/* Status chip rows (CN Orders / Shipments / AIR): same look, no visible scrollbar. */
+/* Status chip rows (Parse Link Orders / Shipments / AIR): same look, no visible scrollbar. */
 .jz-customer .jz-chip-row{scrollbar-width:none;-ms-overflow-style:none;-webkit-overflow-scrolling:touch;}
 .jz-customer .jz-chip-row::-webkit-scrollbar{display:none;width:0;height:0;}
 .jz-customer{--jz-c-chip-bg:linear-gradient(180deg,rgba(255,255,255,.82),rgba(255,255,255,.5));}
