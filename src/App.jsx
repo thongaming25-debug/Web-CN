@@ -3284,6 +3284,7 @@ const NAV_SECTIONS = [
         path: "/withdrawals",
       },
       { label: "Payments", icon: "CreditCard", path: "/payments" },
+      { label: "Cash Handover", icon: "Banknote", path: "/cash-handover" },
       { label: "Payment Gateway", icon: "Landmark", path: "/payment-gateway" },
       { label: "Service Charge", icon: "Receipt", path: "/service-charge" },
       { label: "Loyalty Points", icon: "Gift", path: "/loyalty" },
@@ -3595,6 +3596,14 @@ const PERMISSION_GROUPS = [
       ],
       ["withdrawal.approve", "Withdrawal Requests: approve / reject"],
       ["payment.view", "View Payments (menu & list)"],
+      [
+        "cash.handover",
+        "Cash Handover: hand over the cash I received (menu & submit)",
+      ],
+      [
+        "cash.confirm",
+        "Cash Handover: confirm / reject cash from staff, see all staff cash",
+      ],
       ["payment_gateway.view", "Payment Gateway: view overview & settings"],
       [
         "payment_gateway.transactions",
@@ -3698,6 +3707,7 @@ const PATH_VIEW = {
   "/wallet-top-up": "payment.manage",
   "/withdrawals": "withdrawal.view",
   "/payments": "payment.view",
+  "/cash-handover": "cash.handover",
   "/payment-gateway": "payment_gateway.view",
   "/devices": "devices.view",
   "/service-charge": "service_charge.view",
@@ -4144,6 +4154,10 @@ function computeAllowedPaths(u) {
   // record in Supabase/localStorage was created before exception.view existed.
   if (hasPermission(u, "tk.view") && !paths.includes("/exceptions")) {
     paths.push("/exceptions");
+  }
+  // Whoever can confirm cash can always open the Cash Handover page.
+  if (hasPermission(u, "cash.confirm") && !paths.includes("/cash-handover")) {
+    paths.push("/cash-handover");
   }
 
   // Notification Center follows the Dashboard scopes: a role with
@@ -16650,7 +16664,6 @@ function WHReceivedPage() {
       "Status",
       "Inbound Warehouse At",
     ];
-    const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const lines = filtered.map((r) => {
       const c = tkCustomerParts(r);
       const f = shippingFeeOf(r);
@@ -16660,24 +16673,17 @@ function WHReceivedPage() {
         r.tk,
         fmtCustomerId(c.id),
         c.name,
-        f.state === "none" ? "" : f.state === "paid" ? f.total : f.due,
+        f.state === "none" ? "" : Number(f.state === "paid" ? f.total : f.due),
         r.status,
         fmtIsoDayTime(r.updated_at || r.created_at),
-      ]
-        .map(esc)
-        .join(",");
+      ];
     });
-    const blob = new Blob(
-      ["﻿" + [head.map(esc).join(","), ...lines].join("\n")],
-      {
-        type: "text/csv;charset=utf-8",
-      },
+    exportTableToExcel(
+      `warehouse-received-${fmtIsoDay(new Date())}.xlsx`,
+      head,
+      lines,
+      "Warehouse Received",
     );
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `warehouse-received-${fmtIsoDay(new Date())}.csv`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
 
   const columns = [
@@ -16893,8 +16899,8 @@ function WHReceivedPage() {
                 onClick={exportCsv}
                 disabled={!filtered.length}
                 className="h-10 w-10 flex items-center justify-center rounded-md border border-mist-200 hover:bg-mist-50 disabled:opacity-40"
-                aria-label="Export CSV"
-                title="Export CSV"
+                aria-label="Export Excel"
+                title="Export Excel"
               >
                 <Icons.Download size={16} />
               </button>
@@ -18713,6 +18719,12 @@ const ADMIN_KM = {
   "Search pages...": "ស្វែងរកទំព័រ...",
   "Search Results": "លទ្ធផលស្វែងរក",
   "No pages found": "រកមិនឃើញទំព័រ",
+  "Search pages, TK, Order ID, customer...":
+    "ស្វែងរកទំព័រ, TK, Order ID, អតិថិជន...",
+  "No results found": "រកមិនឃើញលទ្ធផល",
+  "Try a page name, TK, Order ID, customer ID, name or phone.":
+    "សាកល្បងឈ្មោះទំព័រ, TK, Order ID, Customer ID, ឈ្មោះ ឬលេខទូរស័ព្ទ។",
+  "Searching…": "កំពុងស្វែងរក…",
   "Try another page name or route.": "សូមសាកល្បងឈ្មោះទំព័រ ឬផ្លូវផ្សេង។",
   Navigate: "រុករក",
   Open: "បើក",
@@ -19465,7 +19477,7 @@ const ADMIN_KM_EXTRA = {
   "Authorized Signature": "ហត្ថលេខាអ្នកមានសិទ្ធិ",
   "Total Amount": "ទឹកប្រាក់សរុប",
   Delivered: "បានដឹកដល់",
-  "Export CSV": "នាំចេញ CSV",
+  "Export Excel": "នាំចេញ Excel",
   "Copy order ID": "ចម្លងលេខការបញ្ជាទិញ",
   "Order details": "ព័ត៌មានលម្អិតការបញ្ជាទិញ",
   Role: "តួនាទី",
@@ -20371,6 +20383,11 @@ const ADMIN_ZH = {
   "Search pages...": "搜索页面...",
   "Search Results": "搜索结果",
   "No pages found": "未找到页面",
+  "Search pages, TK, Order ID, customer...": "搜索页面、TK、订单号、客户...",
+  "No results found": "未找到结果",
+  "Try a page name, TK, Order ID, customer ID, name or phone.":
+    "试试页面名称、TK、订单号、客户 ID、姓名或电话。",
+  "Searching…": "搜索中…",
   "Try another page name or route.": "请尝试其他页面名称或路径。",
   Navigate: "导航",
   Open: "打开",
@@ -21946,6 +21963,92 @@ function Topbar({ title, onMenuClick }) {
     setActiveIndex(0);
   }, [commandQuery, commandOpen]);
 
+  // Live record search (customers, shipments, Parse Link orders) while the
+  // palette is open. Debounced; a late answer for an old query is ignored.
+  const [recHits, setRecHits] = useState(null);
+  const [recLoading, setRecLoading] = useState(false);
+  const recQ = useRef("");
+  useEffect(() => {
+    const q = commandQuery.trim();
+    recQ.current = q;
+    if (!commandOpen || !q || !supabase) {
+      setRecHits(null);
+      setRecLoading(false);
+      return undefined;
+    }
+    setRecLoading(true);
+    const timer = setTimeout(async () => {
+      const { data, error } = await supabase.rpc("global_search", {
+        p_q: q,
+        p_limit: 5,
+      });
+      if (recQ.current !== q) return;
+      setRecHits(error ? null : data);
+      setRecLoading(false);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [commandQuery, commandOpen]);
+
+  const recordGroups = useMemo(() => {
+    if (!recHits) return [];
+    const can = (path) =>
+      user?.allowedPaths === "*" ||
+      (Array.isArray(user?.allowedPaths) && user.allowedPaths.includes(path));
+    const out = [];
+    if (can("/customers") && recHits.customers?.length)
+      out.push({
+        label: "Customers",
+        items: recHits.customers.map((c) => ({
+          key: `c-${c.code}`,
+          icon: "Users",
+          title: c.name || `Customer ${c.code}`,
+          sub: `ID ${fmtCustomerId(c.code)}${c.phone ? ` · ${c.phone}` : ""}`,
+          tag: c.archived ? "Archived" : "",
+          path: `/customers/${encodeURIComponent(c.code)}`,
+        })),
+      });
+    if (can("/packages") && recHits.shipments?.length)
+      out.push({
+        label: "Shipments",
+        items: recHits.shipments.map((p) => {
+          const c = tkCustomerParts(p);
+          return {
+            key: `p-${p.tk}`,
+            icon: "Package",
+            title: p.order_no || p.tk,
+            sub: `${p.tk} · ${c.name}`,
+            tag: p.status,
+            path: `/packages/${encodeURIComponent(p.tk)}`,
+          };
+        }),
+      });
+    if (can("/cn-orders") && recHits.parse_links?.length)
+      out.push({
+        label: "Parse Link Orders",
+        items: recHits.parse_links.map((o) => {
+          const c = tkCustomerParts(o);
+          return {
+            key: `o-${o.order_id}`,
+            icon: "ShoppingCart",
+            title: o.order_id,
+            sub: `${o.matched_tk ? `${o.matched_tk} · ` : ""}${c.name}`,
+            tag: cnStageLabel(o.status),
+            path: `/cn-orders/${encodeURIComponent(o.order_id)}`,
+          };
+        }),
+      });
+    return out;
+  }, [recHits, user?.allowedPaths]);
+  const recordItems = useMemo(
+    () => recordGroups.flatMap((g) => g.items),
+    [recordGroups],
+  );
+  // One keyboard list: matching pages first, then matching records.
+  const navItems = useMemo(
+    () => [...filteredCommandItems, ...recordItems],
+    [filteredCommandItems, recordItems],
+  );
+
   useEffect(() => {
     if (!commandOpen) return;
     const id = requestAnimationFrame(() => commandInputRef.current?.focus());
@@ -21976,25 +22079,20 @@ function Topbar({ title, onMenuClick }) {
       if (e.key === "ArrowDown") {
         e.preventDefault();
         setActiveIndex((i) =>
-          filteredCommandItems.length
-            ? (i + 1) % filteredCommandItems.length
-            : 0,
+          navItems.length ? (i + 1) % navItems.length : 0,
         );
       }
 
       if (e.key === "ArrowUp") {
         e.preventDefault();
         setActiveIndex((i) =>
-          filteredCommandItems.length
-            ? (i - 1 + filteredCommandItems.length) %
-              filteredCommandItems.length
-            : 0,
+          navItems.length ? (i - 1 + navItems.length) % navItems.length : 0,
         );
       }
 
-      if (e.key === "Enter" && filteredCommandItems[activeIndex]) {
+      if (e.key === "Enter" && navItems[activeIndex]) {
         e.preventDefault();
-        navigate(filteredCommandItems[activeIndex].path);
+        navigate(navItems[activeIndex].path);
         setCommandOpen(false);
         setCommandQuery("");
       }
@@ -22002,7 +22100,7 @@ function Topbar({ title, onMenuClick }) {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [commandOpen, filteredCommandItems, activeIndex, navigate]);
+  }, [commandOpen, navItems, activeIndex, navigate]);
 
   function openCommandPalette() {
     setMenuOpen(false);
@@ -22385,7 +22483,7 @@ function Topbar({ title, onMenuClick }) {
                 ref={commandInputRef}
                 value={commandQuery}
                 onChange={(e) => setCommandQuery(e.target.value)}
-                placeholder={t("Search pages...")}
+                placeholder={t("Search pages, TK, Order ID, customer...")}
                 className="flex-1 bg-transparent outline-none text-base text-ink-900 placeholder:text-ink-600/40"
                 autoComplete="off"
                 aria-label="Search pages"
@@ -22394,11 +22492,15 @@ function Topbar({ title, onMenuClick }) {
 
             <div className="max-h-[68vh] overflow-y-auto py-3">
               {commandQuery.trim() ? (
-                filteredCommandItems.length ? (
+                filteredCommandItems.length ||
+                recordItems.length ||
+                recLoading ? (
                   <div className="px-3">
-                    <div className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-wide text-ink-600/45">
-                      {t("Search Results")}
-                    </div>
+                    {filteredCommandItems.length > 0 && (
+                      <div className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-wide text-ink-600/45">
+                        {t("Search Results")}
+                      </div>
+                    )}
                     {filteredCommandItems.map((item, index) => (
                       <button
                         key={`${item.path}-${index}`}
@@ -22421,6 +22523,54 @@ function Topbar({ title, onMenuClick }) {
                         </span>
                       </button>
                     ))}
+                    {recordGroups.map((g) => (
+                      <div key={g.label} className="mt-3">
+                        <div className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-wide text-ink-600/45">
+                          {g.label}
+                        </div>
+                        {g.items.map((item) => {
+                          const index =
+                            filteredCommandItems.length +
+                            recordItems.indexOf(item);
+                          const RI = Icons[item.icon] || Icons.Circle;
+                          return (
+                            <button
+                              key={item.key}
+                              type="button"
+                              onMouseEnter={() => setActiveIndex(index)}
+                              onClick={() => goToCommandItem(item)}
+                              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-left transition-colors ${
+                                index === activeIndex
+                                  ? "bg-blue-50 text-signal-blue"
+                                  : "text-ink-800 hover:bg-mist-50"
+                              }`}
+                            >
+                              <span className="w-7 grid place-items-center shrink-0 text-ink-600/70">
+                                <RI size={20} strokeWidth={1.6} />
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block text-[15px] font-medium truncate">
+                                  {item.title}
+                                </span>
+                                <span className="block text-[12px] text-ink-600/55 truncate">
+                                  {item.sub}
+                                </span>
+                              </span>
+                              {item.tag && (
+                                <span className="shrink-0 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+                                  {item.tag}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ))}
+                    {recLoading && !recordItems.length && (
+                      <div className="px-3 py-4 text-sm text-ink-600/55">
+                        {t("Searching…")}
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="px-6 py-14 text-center">
@@ -22429,10 +22579,12 @@ function Topbar({ title, onMenuClick }) {
                       className="mx-auto text-ink-600/20 mb-3"
                     />
                     <div className="text-sm font-medium text-ink-800">
-                      {t("No pages found")}
+                      {t("No results found")}
                     </div>
                     <div className="text-xs text-ink-600/45 mt-1">
-                      {t("Try another page name or route.")}
+                      {t(
+                        "Try a page name, TK, Order ID, customer ID, name or phone.",
+                      )}
                     </div>
                   </div>
                 )
@@ -22866,36 +23018,12 @@ function useTableRows(path, fallbackRows) {
 }
 
 function exportRowsToCSV(filename, columns, rows) {
-  // Spreadsheet apps run a cell that starts with = + - @ as a formula, so text
-  // typed by a user (a customer name, a note) could execute when staff open
-  // the export. Prefix such text with an apostrophe. Plain numbers and
-  // phone-style values (e.g. -5, 12.5, +855 12 345 678) are left untouched.
-  const SAFE_NUMERIC = /^[+-]?\d+([.,]\d+)*$/;
-  const SAFE_PHONE = /^\+[\d\s().-]+$/;
-  const neutralise = (v) => {
-    const s = String(v ?? "");
-    return /^[=+\-@\t\r]/.test(s) &&
-      !SAFE_NUMERIC.test(s) &&
-      !SAFE_PHONE.test(s)
-      ? `'${s}`
-      : s;
-  };
-  const esc = (v) => `"${neutralise(v).replace(/"/g, '""')}"`;
-  const header = columns.map((c) => esc(c.label)).join(",");
-  const body = rows
-    .map((r) => columns.map((c) => esc(c.csv ? c.csv(r) : r[c.key])).join(","))
-    .join("\n");
-  const blob = new Blob([`${header}\n${body}`], {
-    type: "text/csv;charset=utf-8;",
-  });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
+  // Kept for the existing callers: the file is now a real Excel workbook.
+  exportRowsToExcel(
+    String(filename).replace(/\.csv$/i, ".xlsx"),
+    columns,
+    rows,
+  );
 }
 
 // ------------------------------------------------------------
@@ -23074,6 +23202,17 @@ function exportRowsToExcel(filename, columns, rows, sheetName) {
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
+}
+
+// Every download in the app is an Excel (.xlsx) file. This takes a header
+// row plus an array of value arrays (numbers stay numbers in Excel).
+function exportTableToExcel(filename, head, lines, sheetName) {
+  exportRowsToExcel(
+    filename,
+    head.map((label, i) => ({ key: i, label })),
+    lines,
+    sheetName,
+  );
 }
 
 // ------------------------------------------------------------
@@ -41086,26 +41225,12 @@ ${m.rows.map((r) => `<tr>${r.map((c) => td(c)).join("")}</tr>`).join("")}
 function exportManifest(kind, container, tks, whRows) {
   const m = buildManifest(container, tks, whRows);
   const base = `Manifest_${container.container_number}`;
-  if (kind === "csv") {
-    const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const lines = [
-      ...m.meta.map(([k, v]) => [esc(k), esc(v)].join(",")),
-      "",
-      m.head.map(esc).join(","),
-      ...m.rows.map((r) => r.map(esc).join(",")),
-    ];
-    downloadBlob(
-      `${base}.csv`,
-      new Blob(["\uFEFF" + lines.join("\n")], {
-        type: "text/csv;charset=utf-8;",
-      }),
-    );
-  } else if (kind === "xls") {
-    downloadBlob(
-      `${base}.xls`,
-      new Blob(["\uFEFF" + manifestHtml(m, base)], {
-        type: "application/vnd.ms-excel;charset=utf-8;",
-      }),
+  if (kind === "csv" || kind === "xls" || kind === "excel") {
+    exportTableToExcel(
+      `${base}.xlsx`,
+      m.head,
+      [...m.rows, [], ...m.meta.map(([k, v]) => [k, v])],
+      "Manifest",
     );
   } else {
     const w = window.open("", "_blank");
@@ -41144,8 +41269,7 @@ function ManifestMenu({ container, tks, whRows }) {
       {open && (
         <div className="absolute right-0 mt-1 w-56 bg-white border border-mist-200 rounded-md shadow-lg z-20 py-1">
           {[
-            ["csv", "CSV"],
-            ["xls", "Excel (.xls)"],
+            ["excel", "Excel (.xlsx)"],
             ["print", "PDF (Print / Save as PDF)"],
           ].map(([k, label]) => (
             <button
@@ -41502,7 +41626,7 @@ function ContainersPageInner() {
       )}
       <button
         type="button"
-        onClick={() => exportManifest("csv", row.c, row.tks, store.whRows)}
+        onClick={() => exportManifest("excel", row.c, row.tks, store.whRows)}
         className="text-ink-700 font-medium hover:underline"
       >
         Manifest
@@ -59480,7 +59604,7 @@ function CustomerBotCard({ canManage }) {
         </label>
         {exists && info.bot_username && (
           <div className="grid grid-cols-3 gap-3 text-center text-sm">
-            <div className="rounded-xl bg-slate-50 p-3">
+            <div className="rounded-lg bg-slate-50 px-4 py-3.5">
               <div className="text-xs text-slate-500">Bot</div>
               <a
                 href={`https://t.me/${info.bot_username}`}
@@ -59491,11 +59615,11 @@ function CustomerBotCard({ canManage }) {
                 @{info.bot_username}
               </a>
             </div>
-            <div className="rounded-xl bg-slate-50 p-3">
+            <div className="rounded-lg bg-slate-50 px-4 py-3.5">
               <div className="text-xs text-slate-500">Linked customers</div>
               <div className="font-bold text-slate-900">{info.linked}</div>
             </div>
-            <div className="rounded-xl bg-slate-50 p-3">
+            <div className="rounded-lg bg-slate-50 px-4 py-3.5">
               <div className="text-xs text-slate-500">Failed / pending</div>
               <div className="font-bold text-slate-900">
                 {info.failed} / {info.pending}
@@ -81154,7 +81278,6 @@ function OrderCompletedTab({ from, to, nonce }) {
       "Goods",
       "Order Value",
     ];
-    const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const lines = data.map((r) => {
       const c = tkCustomerParts(r);
       return [
@@ -81166,24 +81289,17 @@ function OrderCompletedTab({ from, to, nonce }) {
         c.name,
         r.shipping_method || "",
         r.warehouse || "",
-        n(r.shipping_fee).toFixed(2),
-        n(r.goods).toFixed(2),
-        n(r.total).toFixed(2),
-      ]
-        .map(esc)
-        .join(",");
+        n(r.shipping_fee),
+        n(r.goods),
+        n(r.total),
+      ];
     });
-    const blob = new Blob(
-      ["\uFEFF" + [head.map(esc).join(","), ...lines].join("\n")],
-      {
-        type: "text/csv;charset=utf-8",
-      },
+    exportTableToExcel(
+      `order-completed-${fmtIsoDay(new Date())}.xlsx`,
+      head,
+      lines,
+      "Order Completed",
     );
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `order-completed-${fmtIsoDay(new Date())}.csv`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
 
   const columns = [
@@ -81433,7 +81549,7 @@ function OrderCompletedTab({ from, to, nonce }) {
               disabled={!total}
               className="h-10 px-3 inline-flex items-center gap-2 rounded-md border border-mist-200 text-sm font-semibold hover:bg-mist-50 disabled:opacity-40"
             >
-              <Icons.Download size={16} /> Export CSV
+              <Icons.Download size={16} /> Export Excel
             </button>
           </div>
         </div>
@@ -81463,9 +81579,1979 @@ function OrderCompletedTab({ from, to, nonce }) {
   );
 }
 
+// ------------------------------------------------------------
+// Business Overview -> list reports (Unpaid Shipping Fees, Wallet
+// Transactions, Warehouse Stock, Top Customers)
+// ------------------------------------------------------------
+// One generic, server-paginated report. Every report passes a config: the
+// RPC to call, search fields, dropdown filters, KPI strip, columns and CSV.
+// Pages already seen are kept in BOL_CACHE so going back is instant.
+const BOL_CACHE = new Map();
+const boCustCell = (r) => {
+  const c = tkCustomerParts(r);
+  return (
+    <div>
+      <div className="font-medium text-ink-900">{c.name}</div>
+      <HoverCopy value={fmtCustomerId(c.id)} label="Copy Customer ID">
+        <span className="text-xs text-ink-600/70">
+          ID {fmtCustomerId(c.id)}
+        </span>
+      </HoverCopy>
+    </div>
+  );
+};
+const boOrderCell = (r) => (
+  <div className="min-w-0">
+    <div className="flex flex-wrap items-center gap-2">
+      <HoverCopy value={r.order_no || r.tracking} label="Copy">
+        <span className="font-semibold text-ink-900">
+          {r.order_no || r.tracking}
+        </span>
+      </HoverCopy>
+      <span
+        className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${
+          r.is_parse_link
+            ? "bg-violet-50 text-violet-700"
+            : "bg-emerald-50 text-emerald-700"
+        }`}
+      >
+        {r.is_parse_link ? "Parse Link" : "Shipment"}
+      </span>
+    </div>
+    {r.order_no && r.tracking && (
+      <HoverCopy value={r.tracking} label="Copy Tracking Number">
+        <span className="font-mono text-xs text-ink-600/70">{r.tracking}</span>
+      </HoverCopy>
+    )}
+  </div>
+);
+const boMethodCell = (r) => {
+  const m = normShipMethod(r.shipping_method);
+  return m ? (
+    <span className="inline-flex items-center gap-1.5 text-ink-800">
+      <ShipMethodIcon m={m} size={16} className="text-signal-blue" />
+      {m}
+    </span>
+  ) : (
+    <span className="text-ink-600/50">—</span>
+  );
+};
+const boDaysCell = (r) => {
+  const d = Number(r.days) || 0;
+  return (
+    <div className="whitespace-nowrap">
+      <div
+        className={`font-semibold tabular-nums ${d >= 7 ? "text-red-600" : d >= 3 ? "text-amber-600" : "text-ink-900"}`}
+      >
+        {d} {d === 1 ? "day" : "days"}
+      </div>
+      <div className="text-xs text-ink-600/70">
+        since {fmtIsoDayTime(r.since) || "—"}
+      </div>
+    </div>
+  );
+};
+// Parse Link -> Parse Link detail, Shipment -> Package detail.
+const boOrderHref = (r) =>
+  r.is_parse_link && r.order_no
+    ? `/cn-orders/${encodeURIComponent(r.order_no)}`
+    : `/packages/${encodeURIComponent(r.tracking)}`;
+const BO_AGE_OPTIONS = [
+  { value: "3", label: "3+ days" },
+  { value: "7", label: "7+ days" },
+  { value: "14", label: "14+ days" },
+  { value: "30", label: "30+ days" },
+];
+const boN = (v) => Number(v) || 0;
+
+const BO_LIST_KINDS = ["unpaid", "wallet", "stock", "top"];
+const BO_LIST_CFG = {
+  unpaid: {
+    rpc: "bo_unpaid_fees_page",
+    file: "unpaid-shipping-fees",
+    usesPeriod: false,
+    fields: [
+      { value: "uid", label: "Customer ID" },
+      { value: "order", label: "Order ID" },
+      { value: "tk", label: "Tracking Number" },
+      { value: "customer", label: "Customer Name" },
+    ],
+    filters: [
+      {
+        key: "status",
+        param: "p_status",
+        placeholder: "Status",
+        clearLabel: "All statuses",
+        from: "statuses",
+      },
+      {
+        key: "age",
+        param: "p_age",
+        num: true,
+        placeholder: "Waiting",
+        clearLabel: "Any time",
+        options: BO_AGE_OPTIONS,
+      },
+    ],
+    stats: (st, total) => [
+      {
+        icon: "DollarSign",
+        label: "Unpaid shipping fees",
+        value: money(boN(st.unpaid)),
+        tone: "red",
+        delta: `${boN(st.shipments)} shipments`,
+      },
+      {
+        icon: "Users",
+        label: "Customers owing",
+        value: boN(st.customers).toLocaleString(),
+        tone: "amber",
+      },
+      {
+        icon: "Clock",
+        label: "Longest waiting",
+        value: `${boN(st.oldest_days)} days`,
+        tone: "blue",
+      },
+    ],
+    columns: [
+      { key: "order", label: "Order ID", render: boOrderCell },
+      { key: "customer", label: "Customer", render: boCustCell },
+      { key: "method", label: "Shipping Method", render: boMethodCell },
+      {
+        key: "status",
+        label: "Status",
+        render: (r) => <StatusBadge label={r.status} />,
+      },
+      { key: "days", label: "Waiting", render: boDaysCell },
+      {
+        key: "due",
+        label: "Amount Due",
+        render: (r) => (
+          <div className="text-right">
+            <div className="font-semibold tabular-nums text-red-600">
+              {money(boN(r.due))}
+            </div>
+            {boN(r.paid) > 0 && (
+              <div className="text-xs text-ink-600/70">
+                Paid {money(boN(r.paid))}
+              </div>
+            )}
+          </div>
+        ),
+      },
+    ],
+    href: boOrderHref,
+    empty: [
+      "No unpaid shipping fees",
+      "Every shipment with a fee has been paid.",
+    ],
+    csvHead: [
+      "Type",
+      "Order ID",
+      "Tracking Number",
+      "Customer ID",
+      "Customer",
+      "Shipping Method",
+      "Status",
+      "Waiting (days)",
+      "Since",
+      "Fee",
+      "Paid",
+      "Amount Due",
+    ],
+    csvRow: (r) => {
+      const c = tkCustomerParts(r);
+      return [
+        r.is_parse_link ? "Parse Link" : "Shipment",
+        r.order_no,
+        r.tracking,
+        fmtCustomerId(c.id),
+        c.name,
+        r.shipping_method,
+        r.status,
+        r.days,
+        fmtIsoDayTime(r.since),
+        boN(r.fee),
+        boN(r.paid),
+        boN(r.due),
+      ];
+    },
+  },
+  wallet: {
+    rpc: "bo_wallet_tx_page",
+    file: "wallet-transactions",
+    usesPeriod: true,
+    fields: [
+      { value: "uid", label: "Customer ID" },
+      { value: "customer", label: "Customer Name" },
+      { value: "ref", label: "Reference" },
+    ],
+    filters: [
+      {
+        key: "type",
+        param: "p_type",
+        placeholder: "Type",
+        clearLabel: "All types",
+        from: "types",
+        label: (v) => BO_TYPE_LABELS[v] || v,
+      },
+    ],
+    stats: (st, total) => [
+      {
+        icon: "CircleCheck",
+        label: "Transactions",
+        value: total.toLocaleString(),
+        tone: "teal",
+        delta: `Net ${money(boN(st.net))}`,
+      },
+      {
+        icon: "TrendingUp",
+        label: "Money in",
+        value: money(boN(st.credits)),
+        tone: "teal",
+      },
+      {
+        icon: "TrendingDown",
+        label: "Money out",
+        value: money(boN(st.debits)),
+        tone: "red",
+        delta: boN(st.cash) ? `Cash ${money(boN(st.cash))}` : undefined,
+      },
+    ],
+    columns: [
+      {
+        key: "at",
+        label: "Date",
+        render: (r) => (
+          <div className="whitespace-nowrap">
+            <div className="text-ink-900">
+              {fmtIsoDayTime(r.created_at) || "—"}
+            </div>
+            <div className="text-xs text-signal-blue">
+              {timeAgoLabel(r.created_at)}
+            </div>
+          </div>
+        ),
+      },
+      { key: "customer", label: "Customer", render: boCustCell },
+      {
+        key: "type",
+        label: "Type",
+        render: (r) => (
+          <div className="min-w-0">
+            <div className="font-medium text-ink-900">
+              {BO_TYPE_LABELS[r.type] || r.type}
+            </div>
+            {r.ref && (
+              <HoverCopy value={r.ref} label="Copy Reference">
+                <span className="font-mono text-xs text-ink-600/70">
+                  {r.ref}
+                </span>
+              </HoverCopy>
+            )}
+          </div>
+        ),
+      },
+      {
+        key: "by",
+        label: "By",
+        render: (r) => (
+          <span className="text-ink-800">{r.created_by || "—"}</span>
+        ),
+      },
+      {
+        key: "amount",
+        label: "Amount",
+        render: (r) => {
+          const a = boN(r.amount);
+          const cash = boN(r.cash_amount);
+          return (
+            <div className="text-right">
+              <div
+                className={`font-semibold tabular-nums ${a < 0 ? "text-red-600" : a > 0 ? "text-emerald-600" : "text-ink-900"}`}
+              >
+                {a > 0 ? "+" : ""}
+                {money(a)}
+              </div>
+              {cash > 0 && (
+                <div className="text-xs text-ink-600/70">
+                  Cash {money(cash)}
+                </div>
+              )}
+            </div>
+          );
+        },
+      },
+    ],
+    href: (r) =>
+      r.customer
+        ? `/customers/${encodeURIComponent(tkCustomerParts(r).id)}`
+        : null,
+    empty: [
+      "No transactions",
+      "Nothing matches this period and these filters.",
+    ],
+    csvHead: [
+      "Date",
+      "Customer ID",
+      "Customer",
+      "Type",
+      "Reference",
+      "Amount",
+      "Cash",
+      "By",
+      "Note",
+    ],
+    csvRow: (r) => {
+      const c = tkCustomerParts(r);
+      return [
+        fmtIsoDayTime(r.created_at),
+        fmtCustomerId(c.id),
+        c.name,
+        BO_TYPE_LABELS[r.type] || r.type,
+        r.ref,
+        boN(r.amount),
+        boN(r.cash_amount),
+        r.created_by,
+        r.note,
+      ];
+    },
+  },
+  stock: {
+    rpc: "bo_warehouse_stock_page",
+    file: "warehouse-stock",
+    usesPeriod: false,
+    fields: [
+      { value: "uid", label: "Customer ID" },
+      { value: "order", label: "Order ID" },
+      { value: "tk", label: "Tracking Number" },
+      { value: "customer", label: "Customer Name" },
+    ],
+    filters: [
+      {
+        key: "wh",
+        param: "p_wh",
+        placeholder: "Warehouse",
+        clearLabel: "All warehouses",
+        from: "warehouses",
+        icon: "Warehouse",
+      },
+      {
+        key: "status",
+        param: "p_status",
+        placeholder: "Stage",
+        clearLabel: "All stages",
+        from: "statuses",
+      },
+      {
+        key: "age",
+        param: "p_age",
+        num: true,
+        placeholder: "Waiting",
+        clearLabel: "Any time",
+        options: BO_AGE_OPTIONS,
+      },
+    ],
+    stats: (st, total) => [
+      {
+        icon: "Package",
+        label: "Shipments in stock",
+        value: total.toLocaleString(),
+        tone: "blue",
+        delta: boN(st.waiting_7)
+          ? `${boN(st.waiting_7)} waiting 7+ days`
+          : undefined,
+      },
+      {
+        icon: "Clock",
+        label: "Longest waiting",
+        value: `${boN(st.oldest_days)} days`,
+        tone: "amber",
+      },
+      {
+        icon: "Warehouse",
+        label: "Weight / Volume",
+        value: `${boN(st.weight).toLocaleString(undefined, { maximumFractionDigits: 1 })} kg`,
+        tone: "violet",
+        delta: `${boN(st.cbm).toLocaleString(undefined, { maximumFractionDigits: 2 })} CBM`,
+      },
+    ],
+    columns: [
+      { key: "order", label: "Order ID", render: boOrderCell },
+      { key: "customer", label: "Customer", render: boCustCell },
+      { key: "method", label: "Shipping Method", render: boMethodCell },
+      {
+        key: "wh",
+        label: "Warehouse",
+        render: (r) => (
+          <div>
+            <div className="text-ink-900">{r.warehouse || "—"}</div>
+            {r.shelf_number && (
+              <div className="text-xs text-ink-600/70">
+                Shelf {r.shelf_number}
+              </div>
+            )}
+          </div>
+        ),
+      },
+      {
+        key: "status",
+        label: "Stage",
+        render: (r) => <StatusBadge label={r.status} />,
+      },
+      { key: "days", label: "Waiting", render: boDaysCell },
+    ],
+    href: boOrderHref,
+    empty: ["Warehouse is empty", "No shipment matches these filters."],
+    csvHead: [
+      "Type",
+      "Order ID",
+      "Tracking Number",
+      "Customer ID",
+      "Customer",
+      "Shipping Method",
+      "Warehouse",
+      "Shelf",
+      "Stage",
+      "Waiting (days)",
+      "Since",
+      "Weight (kg)",
+      "CBM",
+    ],
+    csvRow: (r) => {
+      const c = tkCustomerParts(r);
+      return [
+        r.is_parse_link ? "Parse Link" : "Shipment",
+        r.order_no,
+        r.tracking,
+        fmtCustomerId(c.id),
+        c.name,
+        r.shipping_method,
+        r.warehouse,
+        r.shelf_number,
+        r.status,
+        r.days,
+        fmtIsoDayTime(r.since),
+        boN(r.weight_kg),
+        boN(r.cbm),
+      ];
+    },
+  },
+  top: {
+    rpc: "bo_top_customers_page",
+    file: "top-customers",
+    usesPeriod: true,
+    fields: [
+      { value: "uid", label: "Customer ID" },
+      { value: "customer", label: "Customer Name" },
+    ],
+    filters: [
+      {
+        key: "sort",
+        param: "p_sort",
+        placeholder: "Rank by",
+        def: "spent",
+        noClear: true,
+        options: [
+          { value: "spent", label: "Rank by Spent" },
+          { value: "topup", label: "Rank by Top Up" },
+          { value: "orders", label: "Rank by Orders" },
+          { value: "balance", label: "Rank by Balance" },
+        ],
+      },
+    ],
+    stats: (st, total) => [
+      {
+        icon: "Users",
+        label: "Active customers",
+        value: total.toLocaleString(),
+        tone: "blue",
+        delta: `${boN(st.orders)} orders`,
+      },
+      {
+        icon: "TrendingDown",
+        label: "Total spent",
+        value: money(boN(st.spent)),
+        tone: "red",
+      },
+      {
+        icon: "TrendingUp",
+        label: "Total top up",
+        value: money(boN(st.top_up)),
+        tone: "teal",
+      },
+    ],
+    columns: [
+      {
+        key: "rank",
+        label: "#",
+        render: (r) => (
+          <span
+            className={`inline-flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${r.rank <= 3 ? "bg-amber-100 text-amber-700" : "bg-slate-100 text-slate-600"}`}
+          >
+            {r.rank}
+          </span>
+        ),
+      },
+      { key: "customer", label: "Customer", render: boCustCell },
+      {
+        key: "orders",
+        label: "Orders",
+        render: (r) => (
+          <div>
+            <div className="font-semibold tabular-nums text-ink-900">
+              {boN(r.shipments) + boN(r.parse_links)}
+            </div>
+            <div className="text-xs text-ink-600/70">
+              {boN(r.shipments)} shipments · {boN(r.parse_links)} parse link
+            </div>
+          </div>
+        ),
+      },
+      {
+        key: "top_up",
+        label: "Top Up",
+        render: (r) => (
+          <span className="tabular-nums text-emerald-600">
+            {money(boN(r.top_up))}
+          </span>
+        ),
+      },
+      {
+        key: "spent",
+        label: "Spent",
+        render: (r) => (
+          <span className="font-semibold tabular-nums text-ink-900">
+            {money(boN(r.spent))}
+          </span>
+        ),
+      },
+      {
+        key: "balance",
+        label: "Balance",
+        render: (r) => (
+          <span className="tabular-nums text-ink-900">
+            {money(boN(r.balance))}
+          </span>
+        ),
+      },
+      {
+        key: "last",
+        label: "Last Activity",
+        render: (r) => (
+          <div className="whitespace-nowrap">
+            <div className="text-ink-900">
+              {r.last_at ? fmtIsoDayTime(r.last_at) : "—"}
+            </div>
+            {r.last_at && (
+              <div className="text-xs text-signal-blue">
+                {timeAgoLabel(r.last_at)}
+              </div>
+            )}
+          </div>
+        ),
+      },
+    ],
+    href: (r) => `/customers/${encodeURIComponent(tkCustomerParts(r).id)}`,
+    empty: ["No customers", "Nothing matches this period."],
+    csvHead: [
+      "Rank",
+      "Customer ID",
+      "Customer",
+      "Shipments",
+      "Parse Link",
+      "Top Up",
+      "Spent",
+      "Balance",
+      "Last Activity",
+    ],
+    csvRow: (r) => {
+      const c = tkCustomerParts(r);
+      return [
+        r.rank,
+        fmtCustomerId(c.id),
+        c.name,
+        r.shipments,
+        r.parse_links,
+        boN(r.top_up),
+        boN(r.spent),
+        boN(r.balance),
+        r.last_at ? fmtIsoDayTime(r.last_at) : "",
+      ];
+    },
+  },
+};
+
+function BoListReport({ kind, from, to, nonce }) {
+  const cfg = BO_LIST_CFG[kind];
+  const navigate = useNavigate();
+  const [field, setField] = useState(cfg.fields[0].value);
+  const [draft, setDraft] = useState("");
+  const [query, setQuery] = useState("");
+  const [fv, setFv] = useState(() =>
+    Object.fromEntries(cfg.filters.map((f) => [f.key, f.def || ""])),
+  );
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(15);
+  const period = cfg.usesPeriod ? `${from}|${to}` : "-";
+  const keyFor = (pg) =>
+    [kind, period, JSON.stringify(fv), field, query, pageSize, pg].join("|");
+  const key = keyFor(page);
+  const [state, setState] = useState(() => BOL_CACHE.get(key) || null);
+  const [loading, setLoading] = useState(!BOL_CACHE.has(key));
+  const [err, setErr] = useState("");
+  const keyRef = useRef(key);
+  keyRef.current = key;
+  const seenNonce = useRef(nonce);
+  const lastOpts = useRef({});
+
+  const argsFor = (pg, size) => {
+    const a = {
+      p_field: field,
+      p_q: query || null,
+      p_limit: size,
+      p_offset: pg * size,
+    };
+    if (cfg.usesPeriod) {
+      a.p_from = from;
+      a.p_to = to;
+    }
+    cfg.filters.forEach((f) => {
+      const v = fv[f.key];
+      a[f.param] = v === "" || v == null ? null : f.num ? Number(v) : v;
+    });
+    return a;
+  };
+
+  async function fetchPage(k, pg, size, quiet) {
+    const { data, error } = await supabase.rpc(cfg.rpc, argsFor(pg, size));
+    if (error) {
+      if (!quiet && keyRef.current === k) {
+        setErr(error.message || "Unable to load this report.");
+        setLoading(false);
+      }
+      return null;
+    }
+    BOL_CACHE.set(k, data);
+    return data;
+  }
+
+  useEffect(() => {
+    if (!supabase) return undefined;
+    let alive = true;
+    if (seenNonce.current !== nonce) {
+      seenNonce.current = nonce;
+      for (const k of [...BOL_CACHE.keys()])
+        if (k.startsWith(`${kind}|`)) BOL_CACHE.delete(k);
+    }
+    const hit = BOL_CACHE.get(key);
+    setErr("");
+    if (hit) {
+      setState(hit);
+      setLoading(false);
+    } else {
+      setLoading(true);
+      fetchPage(key, page, pageSize, false).then((d) => {
+        if (alive && d && keyRef.current === key) {
+          setState(d);
+          setLoading(false);
+        }
+      });
+    }
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, nonce]);
+
+  // Quietly pre-load the next page so "Next" feels instant.
+  useEffect(() => {
+    if (!state || !supabase) return;
+    const pages = Math.ceil((Number(state.total) || 0) / pageSize);
+    if (page + 1 >= pages) return;
+    const nk = keyFor(page + 1);
+    if (!BOL_CACHE.has(nk)) fetchPage(nk, page + 1, pageSize, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state]);
+
+  cfg.filters.forEach((f) => {
+    if (f.from && state?.[f.from]) lastOpts.current[f.key] = state[f.from];
+  });
+  const rows = state?.rows || [];
+  const total = Number(state?.total) || 0;
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const hasFilter = !!(
+    query ||
+    draft ||
+    cfg.filters.some((f) => (fv[f.key] || "") !== (f.def || ""))
+  );
+  const resetPage = () => setPage(0);
+  const setF = (k, v) => {
+    setFv((o) => ({ ...o, [k]: v || "" }));
+    resetPage();
+  };
+
+  async function exportCsv() {
+    let data = [];
+    for (let off = 0; off < 5000; off += 100) {
+      const r = await supabase.rpc(cfg.rpc, argsFor(off / 100, 100));
+      const part = r.data?.rows || [];
+      data = data.concat(part);
+      if (part.length < 100) break;
+    }
+    exportTableToExcel(
+      `${cfg.file}-${fmtIsoDay(new Date())}.xlsx`,
+      cfg.csvHead,
+      data.map((r) => cfg.csvRow(r)),
+      cfg.file,
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {loading && !state ? (
+        <div className="cbx-kpi-strip cbx-kpi-pro" aria-busy="true">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="cbx-kpi-cell">
+              <div className="h-3 w-28 animate-pulse rounded bg-slate-100" />
+              <div className="mt-4 h-7 w-24 animate-pulse rounded bg-slate-100" />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <StatStrip items={cfg.stats(state?.stats || {}, total)} />
+      )}
+      {err && (
+        <div className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
+          {err}
+        </div>
+      )}
+      <div className="cb-surface cb-card">
+        <div className="flex items-center gap-3 flex-wrap px-4 lg:px-5 py-3 border-b border-mist-200">
+          <div className="flex h-10 min-w-[300px] items-center rounded-xl border border-slate-200 bg-white transition-colors hover:border-slate-300 focus-within:border-blue-500 focus-within:hover:border-blue-500 sm:w-[420px]">
+            <CbSelect
+              compact
+              className="h-full w-[170px] shrink-0 border-r border-slate-200 [&_button]:!h-full [&_button]:!rounded-l-xl [&_button]:!rounded-r-none [&_button]:!border-0 [&_button]:font-medium"
+              value={field}
+              onChange={(v) => {
+                setField(v || cfg.fields[0].value);
+                setQuery("");
+                setDraft("");
+                resetPage();
+              }}
+              options={cfg.fields}
+            />
+            <input
+              value={draft}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                if (!e.target.value.trim() && query) {
+                  setQuery("");
+                  resetPage();
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  setQuery(draft.trim());
+                  resetPage();
+                }
+              }}
+              placeholder={`Search ${cfg.fields.find((o) => o.value === field)?.label}`}
+              style={{ outline: "none", boxShadow: "none", border: 0 }}
+              className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm placeholder:text-slate-400"
+            />
+            <button
+              type="button"
+              title="Search"
+              aria-label="Search"
+              onClick={() => {
+                setQuery(draft.trim());
+                resetPage();
+              }}
+              className="flex h-full w-10 shrink-0 items-center justify-center border-l border-slate-200 text-slate-400 hover:text-signal-blue"
+            >
+              <Search size={15} />
+            </button>
+          </div>
+          {cfg.filters.map((f) => (
+            <CbSelect
+              key={f.key}
+              compact
+              className="min-w-[190px]"
+              value={fv[f.key]}
+              onChange={(v) => setF(f.key, v)}
+              allowClear={!f.noClear}
+              clearLabel={f.clearLabel}
+              placeholder={f.placeholder}
+              icon={f.icon ? Icons[f.icon] : undefined}
+              options={
+                f.options ||
+                (lastOpts.current[f.key] || []).map((o) => ({
+                  value: o,
+                  label: f.label ? f.label(o) : o,
+                }))
+              }
+            />
+          ))}
+          {hasFilter && (
+            <button
+              type="button"
+              onClick={() => {
+                setQuery("");
+                setDraft("");
+                setFv(
+                  Object.fromEntries(
+                    cfg.filters.map((f) => [f.key, f.def || ""]),
+                  ),
+                );
+                resetPage();
+              }}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-red-50 px-4 text-sm font-semibold text-red-600 hover:bg-red-100"
+            >
+              <Icons.X size={14} /> Clear
+            </button>
+          )}
+          <div className="ml-auto">
+            <button
+              type="button"
+              onClick={exportCsv}
+              disabled={!total}
+              className="h-10 px-3 inline-flex items-center gap-2 rounded-md border border-mist-200 text-sm font-semibold hover:bg-mist-50 disabled:opacity-40"
+            >
+              <Icons.Download size={16} /> Export Excel
+            </button>
+          </div>
+        </div>
+        <DataTable
+          columns={cfg.columns}
+          rows={rows}
+          loading={loading}
+          skeletonRows={Math.min(pageSize, 8)}
+          onRowClick={(r) => {
+            const h = cfg.href(r);
+            if (h) navigate(h);
+          }}
+          emptyTitle={cfg.empty[0]}
+          emptyHint={cfg.empty[1]}
+        />
+        <PaginationBar
+          page={page}
+          pageCount={pageCount}
+          total={total}
+          shown={rows.length}
+          onPage={setPage}
+          pageSize={pageSize}
+          onPageSize={(sz) => {
+            setPageSize(sz);
+            setPage(0);
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------
+// pages/CashHandover.jsx
+// ------------------------------------------------------------
+// Staff hand the cash they received to a confirmer in batches. Sources:
+// Shipping Fee paid in Cash, Parse Link paid in Cash, Delivery COD.
+// Everything runs through server functions (cash_pending, cash_submit_handover,
+// cash_handover_page, cash_handover_detail, cash_review_handover).
+const CH_SOURCE = {
+  shipping: { label: "Shipping Fee", cls: "bg-emerald-50 text-emerald-700" },
+  parse_link: { label: "Parse Link", cls: "bg-violet-50 text-violet-700" },
+  delivery_cod: { label: "Delivery COD", cls: "bg-amber-50 text-amber-700" },
+};
+const CH_STATUS_CLS = {
+  Pending: "bg-amber-50 text-amber-700",
+  Confirmed: "bg-emerald-50 text-emerald-700",
+  Rejected: "bg-red-50 text-red-700",
+};
+const chNo = (n) => `CH-${String(n).padStart(6, "0")}`;
+const chKey = (r) => `${r.source}:${r.ref_id}`;
+const ChBadge = ({ cls, children }) => (
+  <span
+    className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap ${cls}`}
+  >
+    {children}
+  </span>
+);
+const chDiffCls = (d) =>
+  Math.abs(Number(d) || 0) < 0.005
+    ? "text-slate-500"
+    : Number(d) < 0
+      ? "text-red-600"
+      : "text-amber-600";
+const chDiffText = (d) => {
+  const v = Number(d) || 0;
+  return Math.abs(v) < 0.005
+    ? "No difference"
+    : `${v > 0 ? "+" : "-"}${money(Math.abs(v))} ${v > 0 ? "over" : "short"}`;
+};
+
+function chItemColumns({ withStaff = false } = {}) {
+  return [
+    {
+      key: "at",
+      label: "Received",
+      render: (r) => (
+        <div className="whitespace-nowrap">
+          <div className="text-ink-900">
+            {fmtIsoDayTime(r.collected_at) || "—"}
+          </div>
+          <div className="text-xs text-signal-blue">
+            {timeAgoLabel(r.collected_at)}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "type",
+      label: "Type",
+      render: (r) => (
+        <div className="min-w-0">
+          <ChBadge
+            cls={
+              (CH_SOURCE[r.source] || {}).cls || "bg-slate-100 text-slate-600"
+            }
+          >
+            {(CH_SOURCE[r.source] || {}).label || r.source}
+          </ChBadge>
+          {r.ref_label && (
+            <div className="mt-1">
+              <HoverCopy value={r.ref_label} label="Copy">
+                <span className="font-mono text-xs text-ink-600/80">
+                  {r.ref_label}
+                </span>
+              </HoverCopy>
+            </div>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: "customer",
+      label: "Customer",
+      render: (r) => {
+        if (!r.customer) return <span className="text-ink-600/50">—</span>;
+        const c = tkCustomerParts(r);
+        return (
+          <div>
+            <div className="font-medium text-ink-900">{c.name}</div>
+            <div className="text-xs text-ink-600/70">
+              ID {fmtCustomerId(c.id)}
+            </div>
+          </div>
+        );
+      },
+    },
+    ...(withStaff
+      ? [
+          {
+            key: "by",
+            label: "Received by",
+            render: (r) => (
+              <span className="text-ink-800">{r.collected_by || "—"}</span>
+            ),
+          },
+        ]
+      : []),
+    {
+      key: "amount",
+      label: "Amount",
+      render: (r) => (
+        <div className="text-right font-semibold tabular-nums text-ink-900">
+          {money(Number(r.amount))}
+        </div>
+      ),
+    },
+  ];
+}
+
+function CashSubmitModal({ items, onClose, onDone }) {
+  const expected =
+    Math.round(items.reduce((s, r) => s + Number(r.amount || 0), 0) * 100) /
+    100;
+  const [counted, setCounted] = useState(expected.toFixed(2));
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const c = Number(counted);
+  const valid = counted !== "" && Number.isFinite(c) && c >= 0;
+  const diff = valid ? Math.round((c - expected) * 100) / 100 : 0;
+  const needReason = valid && Math.abs(diff) >= 0.005;
+
+  async function submit(e) {
+    e.preventDefault();
+    if (busy || !valid) return;
+    if (needReason && !reason.trim()) {
+      setErr("The amount differs from the system. Please write the reason.");
+      return;
+    }
+    setBusy(true);
+    setErr("");
+    const { data, error } = await supabase.rpc("cash_submit_handover", {
+      p_items: items.map((r) => ({ source: r.source, ref_id: r.ref_id })),
+      p_counted: c,
+      p_reason: reason.trim() || null,
+    });
+    setBusy(false);
+    if (error) {
+      setErr(error.message || "Could not hand over the cash.");
+      return;
+    }
+    emitCBToast(
+      "ok",
+      "Cash handed over",
+      `${chNo(data?.no)} · ${money(c)} is waiting for confirmation.`,
+    );
+    onDone(data);
+  }
+
+  return (
+    <AppModal
+      title="Hand Over Cash"
+      subtitle={`${items.length} item${items.length === 1 ? "" : "s"} selected`}
+      maxW="max-w-lg"
+      className="cbx-modal-fin"
+      onClose={onClose}
+      onSubmit={submit}
+      busy={busy}
+      error={err}
+      submitLabel="Hand Over"
+      busyLabel="Submitting…"
+      submitDisabled={!valid}
+    >
+      <div className="space-y-6">
+        <div className="flex items-center justify-between rounded-lg bg-slate-50 px-4 py-3.5 text-sm text-slate-600">
+          <span>Amount in the system</span>
+          <b className="text-base tabular-nums text-slate-900">
+            {money(expected)}
+          </b>
+        </div>
+        <div>
+          <label className={`${FIN_LABEL} mb-2`} htmlFor="ch-counted">
+            Cash you counted <span className="text-red-500">*</span>
+          </label>
+          <div className="relative">
+            <input
+              id="ch-counted"
+              inputMode="decimal"
+              className={FIN_FIELD}
+              style={WTU_NO_RING}
+              value={counted}
+              onChange={(e) =>
+                setCounted(e.target.value.replace(/[^0-9.]/g, ""))
+              }
+              autoFocus
+            />
+            <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-slate-900">
+              USD
+            </span>
+          </div>
+          <div className={`mt-2 text-sm font-semibold ${chDiffCls(diff)}`}>
+            {valid ? chDiffText(diff) : ""}
+          </div>
+        </div>
+        {needReason && (
+          <div>
+            <label className={`${FIN_LABEL} mb-2`} htmlFor="ch-reason">
+              Reason for the difference <span className="text-red-500">*</span>
+            </label>
+            <textarea
+              id="ch-reason"
+              rows={3}
+              className={FIN_AREA}
+              style={WTU_NO_RING}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="e.g. customer paid $1 less, change given…"
+            />
+          </div>
+        )}
+      </div>
+    </AppModal>
+  );
+}
+
+function CashHandoverDetail({ id, onClose, onChanged }) {
+  const [state, setState] = useState(null);
+  const [err, setErr] = useState("");
+  const [note, setNote] = useState("");
+  const [rejecting, setRejecting] = useState(false); // reject needs its own screen
+  const [busy, setBusy] = useState("");
+  const load = React.useCallback(async () => {
+    const { data, error } = await supabase.rpc("cash_handover_detail", {
+      p_id: id,
+    });
+    if (error) setErr(error.message || "Could not load this handover.");
+    else setState(data);
+  }, [id]);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function review(action) {
+    if (busy) return;
+    if (action === "reject" && !note.trim()) {
+      setErr("Write the reason for rejecting.");
+      return;
+    }
+    setBusy(action);
+    setErr("");
+    const { error } = await supabase.rpc("cash_review_handover", {
+      p_id: id,
+      p_action: action,
+      p_note: action === "reject" ? note.trim() || null : null,
+    });
+    setBusy("");
+    if (error) {
+      setErr(error.message || "Could not update this handover.");
+      return;
+    }
+    emitCBToast(
+      "ok",
+      action === "confirm" ? "Cash confirmed" : "Handover rejected",
+      action === "confirm"
+        ? "The cash was marked as received."
+        : "The cash went back to the staff.",
+    );
+    onChanged();
+    onClose();
+  }
+
+  const h = state?.handover;
+  return (
+    <AppModal
+      title={h ? chNo(h.no) : "Cash Handover"}
+      subtitle={h ? `${h.submitted_by} · ${fmtIsoDayTime(h.submitted_at)}` : ""}
+      className="cbx-modal-fin cbx-modal-fin-lg"
+      onClose={onClose}
+      error={err}
+      footer={
+        state?.can_review ? (
+          rejecting ? (
+            <>
+              <button
+                type="button"
+                className="cbx-btn"
+                onClick={() => {
+                  setRejecting(false);
+                  setErr("");
+                }}
+                disabled={!!busy}
+              >
+                Back
+              </button>
+              <button
+                type="button"
+                className="cbx-btn cbx-btn-danger"
+                onClick={() => review("reject")}
+                disabled={!!busy || !note.trim()}
+              >
+                {busy === "reject" ? "Rejecting…" : "Reject Handover"}
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="cbx-btn"
+                onClick={onClose}
+                disabled={!!busy}
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                className="cbx-btn"
+                onClick={() => {
+                  setRejecting(true);
+                  setErr("");
+                }}
+                disabled={!!busy}
+              >
+                Reject…
+              </button>
+              <button
+                type="button"
+                className="cbx-btn cbx-btn-primary"
+                onClick={() => review("confirm")}
+                disabled={!!busy}
+              >
+                {busy === "confirm" ? "Confirming…" : "Confirm Received"}
+              </button>
+            </>
+          )
+        ) : (
+          <button type="button" className="cbx-btn" onClick={onClose}>
+            Close
+          </button>
+        )
+      }
+    >
+      {!state ? (
+        <div className="space-y-2" aria-busy="true">
+          {[0, 1, 2].map((i) => (
+            <div
+              key={i}
+              className="h-10 animate-pulse rounded-lg bg-slate-100"
+            />
+          ))}
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-lg bg-slate-50 px-4 py-3.5">
+              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Status
+              </div>
+              <div className="mt-1">
+                <ChBadge cls={CH_STATUS_CLS[h.status]}>{h.status}</ChBadge>
+              </div>
+            </div>
+            <div className="rounded-lg bg-slate-50 px-4 py-3.5">
+              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                System
+              </div>
+              <div className="mt-1 font-bold tabular-nums text-slate-900">
+                {money(Number(h.expected_amount))}
+              </div>
+            </div>
+            <div className="rounded-lg bg-slate-50 px-4 py-3.5">
+              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Counted
+              </div>
+              <div className="mt-1 font-bold tabular-nums text-slate-900">
+                {money(Number(h.counted_amount))}
+              </div>
+            </div>
+            <div className="rounded-lg bg-slate-50 px-4 py-3.5">
+              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Difference
+              </div>
+              <div className={`mt-1 font-bold ${chDiffCls(h.difference)}`}>
+                {chDiffText(h.difference)}
+              </div>
+            </div>
+          </div>
+          {h.reason && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              <b>Reason:</b> {h.reason}
+            </div>
+          )}
+          {h.status !== "Pending" && (
+            <div className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-700">
+              {h.status === "Confirmed" ? "Confirmed" : "Rejected"} by{" "}
+              <b>{h.confirmed_by || "—"}</b>
+              {h.confirmed_at ? ` · ${fmtIsoDayTime(h.confirmed_at)}` : ""}
+              {h.review_note ? ` — ${h.review_note}` : ""}
+            </div>
+          )}
+          {h.status === "Rejected" ? (
+            <div className="text-sm text-slate-500">
+              This handover was rejected, so its cash is back in the staff’s “To
+              Hand Over” list.
+            </div>
+          ) : (
+            <div className="overflow-hidden rounded-xl border border-slate-200">
+              <DataTable
+                columns={chItemColumns()}
+                rows={state.items || []}
+                skeletonRows={3}
+                emptyTitle="No items"
+                emptyHint=""
+              />
+            </div>
+          )}
+          {state.can_review && rejecting && (
+            <div className="rounded-lg border border-red-200 bg-red-50/60 p-4">
+              <div className="mb-3 text-sm font-semibold text-red-700">
+                You are rejecting {chNo(h.no)}. The cash goes back to{" "}
+                {h.submitted_by} so they can hand it over again.
+              </div>
+              <label className={`${FIN_LABEL} mb-2`} htmlFor="ch-note">
+                Reason for rejecting <span className="text-red-500">*</span>
+              </label>
+              <textarea
+                id="ch-note"
+                rows={3}
+                autoFocus
+                className={FIN_AREA}
+                style={WTU_NO_RING}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+              />
+            </div>
+          )}
+        </div>
+      )}
+    </AppModal>
+  );
+}
+
+function CashHandoverPage() {
+  const { user } = useAuth();
+  const canHand = hasPermission(user, "cash.handover");
+  const canConfirm = hasPermission(user, "cash.confirm");
+  const [tab, setTab] = useState(canHand ? "pending" : "handovers");
+  const [spin, setSpin] = useState(false);
+  const [reload, setReload] = useState(0);
+
+  // ---- To Hand Over (mine) / Outstanding (everyone) ----
+  const [pend, setPend] = useState(null);
+  const [pendErr, setPendErr] = useState("");
+  const [sel, setSel] = useState(() => new Set());
+  const [modal, setModal] = useState(false);
+  const [detailId, setDetailId] = useState(null);
+  const allMode = tab === "outstanding";
+  useEffect(() => {
+    if (tab !== "pending" && tab !== "outstanding") return undefined;
+    let alive = true;
+    setPend(null);
+    setPendErr("");
+    supabase.rpc("cash_pending", { p_all: allMode }).then(({ data, error }) => {
+      if (!alive) return;
+      setSpin(false);
+      if (error) setPendErr(error.message || "Could not load cash.");
+      else {
+        setPend(data);
+        setSel(new Set());
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, [tab, reload, allMode]);
+
+  // ---- Handovers (history) ----
+  const [hq, setHq] = useState("");
+  const [hdraft, setHdraft] = useState("");
+  const [hstatus, setHstatus] = useState("");
+  const [hstaff, setHstaff] = useState("");
+  const [hpage, setHpage] = useState(0);
+  const [hsize, setHsize] = useState(15);
+  const [hist, setHist] = useState(null);
+  const [histErr, setHistErr] = useState("");
+  const staffRef = useRef([]);
+  useEffect(() => {
+    if (tab !== "handovers") return undefined;
+    let alive = true;
+    setHistErr("");
+    supabase
+      .rpc("cash_handover_page", {
+        p_status: hstatus || null,
+        p_staff: hstaff || null,
+        p_from: null,
+        p_to: null,
+        p_q: hq || null,
+        p_limit: hsize,
+        p_offset: hpage * hsize,
+      })
+      .then(({ data, error }) => {
+        if (!alive) return;
+        setSpin(false);
+        if (error) setHistErr(error.message || "Could not load handovers.");
+        else setHist(data);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [tab, hq, hstatus, hstaff, hpage, hsize, reload]);
+  if (hist?.staff) staffRef.current = hist.staff;
+
+  const rows = pend?.rows || [];
+  const selected = rows.filter((r) => sel.has(chKey(r)));
+  const selTotal = selected.reduce((s, r) => s + Number(r.amount || 0), 0);
+  const allSel = rows.length > 0 && selected.length === rows.length;
+  const toggle = (r) =>
+    setSel((o) => {
+      const n = new Set(o);
+      n.has(chKey(r)) ? n.delete(chKey(r)) : n.add(chKey(r));
+      return n;
+    });
+
+  const pendCols = [
+    {
+      key: "sel",
+      label: (
+        <input
+          type="checkbox"
+          aria-label="Select all"
+          checked={allSel}
+          onChange={() => setSel(allSel ? new Set() : new Set(rows.map(chKey)))}
+        />
+      ),
+      render: (r) => (
+        <input
+          type="checkbox"
+          aria-label="Select"
+          checked={sel.has(chKey(r))}
+          onClick={(e) => e.stopPropagation()}
+          onChange={() => toggle(r)}
+        />
+      ),
+    },
+    ...chItemColumns(),
+  ];
+
+  const tabs = [
+    ...(canHand ? [["pending", "To Hand Over"]] : []),
+    ["handovers", "Handovers"],
+    ...(canConfirm ? [["outstanding", "Outstanding (All Staff)"]] : []),
+  ];
+  const refresh = () => {
+    setSpin(true);
+    setReload((v) => v + 1);
+  };
+  const hRows = hist?.rows || [];
+  const hTotal = Number(hist?.total) || 0;
+  const hs = hist?.stats || {};
+  const hasHFilter = !!(hq || hdraft || hstatus || hstaff);
+
+  const histCols = [
+    {
+      key: "no",
+      label: "Handover",
+      render: (r) => (
+        <div>
+          <div className="font-semibold text-ink-900">{chNo(r.no)}</div>
+          <div className="text-xs text-ink-600/70">
+            {r.items} item{Number(r.items) === 1 ? "" : "s"}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "at",
+      label: "Submitted",
+      render: (r) => (
+        <div className="whitespace-nowrap">
+          <div className="text-ink-900">{fmtIsoDayTime(r.submitted_at)}</div>
+          <div className="text-xs text-signal-blue">
+            {timeAgoLabel(r.submitted_at)}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "by",
+      label: "Staff",
+      render: (r) => (
+        <span className="font-medium text-ink-900">{r.submitted_by}</span>
+      ),
+    },
+    {
+      key: "amt",
+      label: "Counted",
+      render: (r) => (
+        <div className="text-right">
+          <div className="font-semibold tabular-nums text-ink-900">
+            {money(Number(r.counted_amount))}
+          </div>
+          <div className="text-xs text-ink-600/70">
+            System {money(Number(r.expected_amount))}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "diff",
+      label: "Difference",
+      render: (r) => (
+        <span className={`text-sm font-semibold ${chDiffCls(r.difference)}`}>
+          {chDiffText(r.difference)}
+        </span>
+      ),
+    },
+    {
+      key: "status",
+      label: "Status",
+      render: (r) => (
+        <div>
+          <ChBadge cls={CH_STATUS_CLS[r.status]}>{r.status}</ChBadge>
+          {r.confirmed_by && (
+            <div className="mt-1 text-xs text-ink-600/70">
+              by {r.confirmed_by}
+            </div>
+          )}
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <div className="w-full min-w-0">
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="cb-page-title text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
+            Cash Handover
+          </h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Hand over the cash you received (Shipping Fee, Parse Link, Delivery
+            COD) and get it confirmed.
+          </p>
+        </div>
+        <button
+          type="button"
+          title="Refresh"
+          aria-label="Refresh"
+          onClick={refresh}
+          disabled={spin}
+          className="cbx-chip justify-center"
+          style={{ width: 44, padding: 0 }}
+        >
+          <Icons.RefreshCw size={16} className={spin ? "animate-spin" : ""} />
+        </button>
+      </div>
+
+      <div className="mb-4 inline-flex flex-wrap rounded-xl bg-slate-100 p-1">
+        {tabs.map(([k, label]) => (
+          <button
+            key={k}
+            type="button"
+            onClick={() => setTab(k)}
+            className={`rounded-lg px-4 py-1.5 text-sm font-semibold transition ${
+              tab === k
+                ? "bg-white text-slate-900 shadow-sm"
+                : "text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {(tab === "pending" || tab === "outstanding") && (
+        <div className="space-y-4">
+          {pendErr && (
+            <div className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
+              {pendErr}
+            </div>
+          )}
+          <StatStrip
+            items={[
+              {
+                icon: "Wallet",
+                label: allMode ? "Cash not handed over" : "Cash to hand over",
+                value: money(Number(pend?.total) || 0),
+                tone: "amber",
+                delta: `${Number(pend?.count) || 0} items`,
+              },
+              ...(allMode
+                ? [
+                    {
+                      icon: "Users",
+                      label: "Staff holding cash",
+                      value: String((pend?.by_staff || []).length),
+                      tone: "blue",
+                    },
+                  ]
+                : [
+                    {
+                      icon: "CircleCheck",
+                      label: "Selected",
+                      value: money(selTotal),
+                      tone: "teal",
+                      delta: `${selected.length} items`,
+                    },
+                  ]),
+            ]}
+          />
+          {allMode && (pend?.by_staff || []).length > 0 && (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {pend.by_staff.map((s) => (
+                <div
+                  key={s.staff}
+                  className="rounded-2xl border border-slate-200 bg-white p-4"
+                >
+                  <div className="truncate text-sm font-semibold text-slate-900">
+                    {s.staff}
+                  </div>
+                  <div className="mt-1 text-xl font-extrabold tabular-nums text-amber-600">
+                    {money(Number(s.amount))}
+                  </div>
+                  <div className="text-xs text-slate-500">{s.count} items</div>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="cb-surface cb-card">
+            <DataTable
+              columns={allMode ? chItemColumns({ withStaff: true }) : pendCols}
+              rows={rows}
+              loading={!pend && !pendErr}
+              skeletonRows={5}
+              onRowClick={allMode ? undefined : toggle}
+              emptyTitle={allMode ? "No cash waiting" : "Nothing to hand over"}
+              emptyHint={
+                allMode
+                  ? "All cash has been handed over."
+                  : "Cash you receive will appear here."
+              }
+            />
+            {!allMode && rows.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-mist-200 px-4 py-3 lg:px-5">
+                <div className="text-sm text-slate-600">
+                  <b className="tabular-nums text-slate-900">
+                    {selected.length}
+                  </b>{" "}
+                  selected ·{" "}
+                  <b className="tabular-nums text-slate-900">
+                    {money(selTotal)}
+                  </b>
+                </div>
+                <button
+                  type="button"
+                  disabled={!selected.length}
+                  onClick={() => setModal(true)}
+                  className="inline-flex h-10 items-center gap-2 rounded-xl bg-blue-600 px-5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-40"
+                >
+                  <Icons.Banknote size={16} /> Hand Over Cash
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {tab === "handovers" && (
+        <div className="space-y-4">
+          {histErr && (
+            <div className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
+              {histErr}
+            </div>
+          )}
+          <StatStrip
+            items={[
+              {
+                icon: "Clock",
+                label: "Waiting for confirmation",
+                value: String(Number(hs.pending_count) || 0),
+                tone: "amber",
+                delta: money(Number(hs.pending_amount) || 0),
+              },
+              {
+                icon: "CircleCheck",
+                label: "Confirmed",
+                value: money(Number(hs.confirmed_amount) || 0),
+                tone: "teal",
+              },
+              {
+                icon: "TriangleAlert",
+                label: "Total difference",
+                value: money(Number(hs.difference) || 0),
+                tone:
+                  Math.abs(Number(hs.difference) || 0) < 0.005 ? "ink" : "red",
+              },
+            ]}
+          />
+          <div className="cb-surface cb-card">
+            <div className="flex items-center gap-3 flex-wrap px-4 lg:px-5 py-3 border-b border-mist-200">
+              <div className="flex h-10 min-w-[260px] items-center rounded-xl border border-slate-200 bg-white focus-within:border-blue-500 sm:w-[340px]">
+                <input
+                  value={hdraft}
+                  onChange={(e) => {
+                    setHdraft(e.target.value);
+                    if (!e.target.value.trim() && hq) {
+                      setHq("");
+                      setHpage(0);
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      setHq(hdraft.trim());
+                      setHpage(0);
+                    }
+                  }}
+                  placeholder="Search handover no. or staff"
+                  style={{ outline: "none", boxShadow: "none", border: 0 }}
+                  className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm placeholder:text-slate-400"
+                />
+                <button
+                  type="button"
+                  aria-label="Search"
+                  onClick={() => {
+                    setHq(hdraft.trim());
+                    setHpage(0);
+                  }}
+                  className="flex h-full w-10 items-center justify-center border-l border-slate-200 text-slate-400 hover:text-signal-blue"
+                >
+                  <Search size={15} />
+                </button>
+              </div>
+              <CbSelect
+                compact
+                className="min-w-[170px]"
+                value={hstatus}
+                onChange={(v) => {
+                  setHstatus(v || "");
+                  setHpage(0);
+                }}
+                allowClear
+                clearLabel="All statuses"
+                placeholder="Status"
+                options={["Pending", "Confirmed", "Rejected"].map((v) => ({
+                  value: v,
+                  label: v,
+                }))}
+              />
+              {(hist?.can_confirm || staffRef.current.length > 1) && (
+                <CbSelect
+                  compact
+                  className="min-w-[190px]"
+                  value={hstaff}
+                  onChange={(v) => {
+                    setHstaff(v || "");
+                    setHpage(0);
+                  }}
+                  allowClear
+                  clearLabel="All staff"
+                  placeholder="Staff"
+                  options={staffRef.current.map((v) => ({
+                    value: v,
+                    label: v,
+                  }))}
+                />
+              )}
+              {hasHFilter && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHq("");
+                    setHdraft("");
+                    setHstatus("");
+                    setHstaff("");
+                    setHpage(0);
+                  }}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-red-50 px-4 text-sm font-semibold text-red-600 hover:bg-red-100"
+                >
+                  <Icons.X size={14} /> Clear
+                </button>
+              )}
+            </div>
+            <DataTable
+              columns={histCols}
+              rows={hRows}
+              loading={!hist && !histErr}
+              skeletonRows={5}
+              onRowClick={(r) => setDetailId(r.id)}
+              emptyTitle="No handovers yet"
+              emptyHint="Handovers you submit will appear here."
+            />
+            <PaginationBar
+              page={hpage}
+              pageCount={Math.max(1, Math.ceil(hTotal / hsize))}
+              total={hTotal}
+              shown={hRows.length}
+              onPage={setHpage}
+              pageSize={hsize}
+              onPageSize={(sz) => {
+                setHsize(sz);
+                setHpage(0);
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {modal && (
+        <CashSubmitModal
+          items={selected}
+          onClose={() => setModal(false)}
+          onDone={() => {
+            setModal(false);
+            setTab("handovers");
+            setHpage(0);
+            setReload((v) => v + 1);
+          }}
+        />
+      )}
+      {detailId && (
+        <CashHandoverDetail
+          id={detailId}
+          onClose={() => setDetailId(null)}
+          onChanged={() => setReload((v) => v + 1)}
+        />
+      )}
+    </div>
+  );
+}
+
+// Business Overview landing page: one card per report. A card opens that
+// report (?report=key) with a back link; the data is only fetched on open.
+const BO_REPORTS = [
+  {
+    key: "finance",
+    group: "Financial",
+    title: "Finance",
+    icon: "DollarSign",
+    tone: "#059669",
+    desc: "Top ups, Parse Link and shipping income, refunds, wallet balance and daily top up vs spending.",
+  },
+  {
+    key: "orders",
+    group: "Financial",
+    title: "Order Completed",
+    icon: "CircleCheck",
+    tone: "#7c3aed",
+    desc: "Every completed Shipment and Parse Link order, with search, filters and export.",
+  },
+  {
+    key: "unpaid",
+    group: "Financial",
+    title: "Unpaid Shipping Fees",
+    icon: "TriangleAlert",
+    tone: "#dc2626",
+    desc: "Shipments still waiting for the shipping fee, with amount due, customer and how long they have waited.",
+  },
+  {
+    key: "wallet",
+    group: "Financial",
+    title: "Wallet Transactions",
+    icon: "Wallet",
+    tone: "#0891b2",
+    desc: "Every top up, payment and refund by type, with search, filters and export.",
+  },
+  {
+    key: "operations",
+    group: "Operations",
+    title: "Operations",
+    icon: "Truck",
+    tone: "#2563eb",
+    desc: "New shipments and Parse Link orders per day, status breakdown, pending deliveries and exceptions.",
+  },
+  {
+    key: "stock",
+    group: "Operations",
+    title: "Warehouse Stock",
+    icon: "Warehouse",
+    tone: "#ea580c",
+    desc: "Shipments currently held in a warehouse, by stage, shelf and how many days they have waited.",
+  },
+  {
+    key: "customers",
+    group: "People",
+    title: "Customers",
+    icon: "Users",
+    tone: "#d97706",
+    desc: "New and active customers, dormant balances, top spenders and highest wallet balances.",
+  },
+  {
+    key: "top",
+    group: "People",
+    title: "Top Customers",
+    icon: "Trophy",
+    tone: "#ca8a04",
+    desc: "Full ranking of customers by spending, top up, orders or balance for the chosen period.",
+  },
+  {
+    key: "staff",
+    group: "People",
+    title: "Staff Activity",
+    icon: "History",
+    tone: "#475569",
+    desc: "Recorded actions per staff member and the most common actions.",
+  },
+];
+function BoHub({ reports, onOpen }) {
+  const [q, setQ] = useState("");
+  const term = q.trim().toLowerCase();
+  const list = term
+    ? reports.filter((r) =>
+        `${r.title} ${r.desc} ${r.group}`.toLowerCase().includes(term),
+      )
+    : reports;
+  const groups = [...new Set(list.map((r) => r.group))];
+  return (
+    <div className="space-y-5">
+      <div className="flex h-11 max-w-md items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 focus-within:border-blue-500">
+        <Search size={16} className="text-slate-400" />
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Search reports…"
+          style={{ outline: "none", boxShadow: "none", border: 0 }}
+          className="h-full min-w-0 flex-1 bg-transparent text-sm placeholder:text-slate-400"
+        />
+      </div>
+      {groups.length === 0 && (
+        <div className="rounded-xl border border-dashed border-slate-200 p-8 text-center text-sm text-slate-500">
+          No report matches “{q}”.
+        </div>
+      )}
+      {groups.map((g) => (
+        <section
+          key={g}
+          className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+        >
+          <h2 className="mb-4 flex items-center gap-2.5 text-lg font-bold text-slate-900">
+            <span className="h-5 w-1 rounded-full bg-blue-600" />
+            {g}
+          </h2>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {list
+              .filter((r) => r.group === g)
+              .map((r) => {
+                const I = Icons[r.icon] || Icons.Circle;
+                return (
+                  <button
+                    key={r.key}
+                    type="button"
+                    onClick={() => onOpen(r.key)}
+                    className="group flex min-h-[170px] flex-col rounded-2xl border border-slate-200 bg-white p-5 text-left transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"
+                    style={{ "--kc": r.tone }}
+                  >
+                    <span
+                      className="grid h-12 w-12 place-items-center rounded-xl"
+                      style={{
+                        background: `color-mix(in srgb, ${r.tone} 12%, white)`,
+                        color: r.tone,
+                      }}
+                    >
+                      <I size={22} />
+                    </span>
+                    <span className="mt-4 text-base font-bold text-slate-900">
+                      {r.title}
+                    </span>
+                    <span className="mt-1 text-sm leading-snug text-slate-500">
+                      {r.desc}
+                    </span>
+                  </button>
+                );
+              })}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}
+
 function BusinessOverviewPage() {
   const { user } = useAuth();
-  const [tab, setTab] = useState("finance");
+  const [sp, setSp] = useSearchParams();
+  const canOrders = hasPermission(user, "order_completed.view");
+  const rp = sp.get("report");
+  const tab =
+    [
+      "finance",
+      "operations",
+      "customers",
+      "staff",
+      "unpaid",
+      "wallet",
+      "stock",
+      "top",
+    ].includes(rp) ||
+    (rp === "orders" && canOrders)
+      ? rp
+      : null;
+  // Browser Back returns to the card list.
+  const setTab = (k) => setSp(k ? { report: k } : {});
   const [ocNonce, setOcNonce] = useState(0);
   const [range, setRange] = useState({ preset: "last30", from: "", to: "" });
   const resolved = resolveDateRange(range);
@@ -81506,6 +83592,7 @@ function BusinessOverviewPage() {
 
   // Show cached numbers instantly; go back to the server only when something changed.
   useEffect(() => {
+    if (!tab || tab === "orders" || BO_LIST_KINDS.includes(tab)) return;
     const cached = BO_CACHE.get(rangeKey);
     if (cached) {
       setData(cached);
@@ -81518,11 +83605,11 @@ function BusinessOverviewPage() {
     if (!cached || jzNeedsFetch(`bo:${rangeKey}`, BO_TABLES, 120000))
       fetchNow();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rangeKey]);
+  }, [rangeKey, tab]);
 
   const rSpin = skel;
   const rClick = async () => {
-    if (tab === "orders") {
+    if (tab === "orders" || BO_LIST_KINDS.includes(tab)) {
       setOcNonce((v) => v + 1);
       return;
     }
@@ -81551,52 +83638,74 @@ function BusinessOverviewPage() {
   return (
     <div className="w-full min-w-0">
       <style>{`@keyframes boGrow{from{width:0}}@keyframes boFade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}.bo-fade{animation:boFade .42s cubic-bezier(.22,1,.36,1) both}@media (prefers-reduced-motion:reduce){.bo-fade{animation:none}}`}</style>
-      <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-        <div>
+      {tab ? (
+        <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <button
+              type="button"
+              onClick={() => setTab(null)}
+              className="mb-2 inline-flex items-center gap-1.5 text-sm font-semibold text-blue-700 hover:text-blue-800"
+            >
+              <Icons.ChevronLeft size={16} /> Business Overview
+            </button>
+            <h1 className="cb-page-title text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
+              {BO_REPORTS.find((r) => r.key === tab)?.title}
+            </h1>
+            <p className="mt-1 text-sm text-slate-500">
+              {BO_REPORTS.find((r) => r.key === tab)?.desc}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {!["unpaid", "stock"].includes(tab) && (
+              <DateRangeFilter
+                label="Period"
+                value={range}
+                onChange={setRange}
+              />
+            )}
+            <button
+              type="button"
+              title="Refresh"
+              aria-label="Refresh"
+              disabled={rSpin}
+              onClick={rClick}
+              className="cbx-chip justify-center"
+              style={{ width: 44, padding: 0 }}
+            >
+              <Icons.RefreshCw
+                size={16}
+                className={busy ? "animate-spin" : ""}
+              />
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="mb-5">
           <h1 className="cb-page-title text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
             Business Overview
           </h1>
           <p className="mt-1 text-sm text-slate-500">
             Money in and out, daily operations, customers and staff activity.
+            Choose a report to open it.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <DateRangeFilter label="Period" value={range} onChange={setRange} />
-          <button
-            type="button"
-            title="Refresh"
-            aria-label="Refresh"
-            disabled={rSpin}
-            onClick={rClick}
-            className="cbx-chip justify-center"
-            style={{ width: 44, padding: 0 }}
-          >
-            <Icons.RefreshCw size={16} className={busy ? "animate-spin" : ""} />
-          </button>
-        </div>
-      </div>
+      )}
 
-      <div className="mb-5 overflow-x-auto border-b border-slate-200">
-        <div className="flex min-w-max gap-1">
-          {tabs.map(([k, label, ic]) => {
-            const I = Icons[ic] || Icons.Circle;
-            return (
-              <button
-                key={k}
-                type="button"
-                onClick={() => setTab(k)}
-                className={`-mb-px inline-flex items-center gap-2 whitespace-nowrap cbx-tabline border-b-2 px-4 py-3 text-sm font-semibold transition ${tab === k ? "border-blue-600 text-blue-700" : "border-transparent text-slate-500 hover:border-blue-600 hover:text-blue-700"}`}
-              >
-                <I size={16} />
-                {label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {tab === "orders" ? (
+      {!tab ? (
+        <BoHub
+          reports={BO_REPORTS.filter((r) => r.key !== "orders" || canOrders)}
+          onOpen={setTab}
+        />
+      ) : tab === "orders" ? (
         <OrderCompletedTab from={from} to={to} nonce={ocNonce} />
+      ) : BO_LIST_KINDS.includes(tab) ? (
+        <BoListReport
+          key={tab}
+          kind={tab}
+          from={from}
+          to={to}
+          nonce={ocNonce}
+        />
       ) : error ? (
         <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-medium text-red-700">
           {error}
@@ -82316,34 +84425,19 @@ function rpCellText(col, r) {
   const x = col.t ? col.t(r) : col.v(r);
   return x == null || x === "" ? "" : String(x);
 }
-function rpExportCsv(cols, rows, base) {
-  const q = (s) => `"${String(s).replace(/"/g, '""')}"`;
-  const lines = [
-    cols.map((c) => q(c.label)).join(","),
-    ...rows.map((r) => cols.map((c) => q(rpCellText(c, r))).join(",")),
-  ];
-  downloadBlob(
-    `${base}.csv`,
-    new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8" }),
+function rpExportXls(cols, rows, base) {
+  exportTableToExcel(
+    `${base}.xlsx`,
+    cols.map((c) => c.label),
+    rows.map((r) => cols.map((c) => rpCellValue(c, r))),
+    base.split("-report-")[0] || "Report",
   );
 }
-function rpExportXls(cols, rows, base) {
-  const head = cols.map((c) => `<th>${htmlEsc(c.label)}</th>`).join("");
-  const body = rows
-    .map(
-      (r) =>
-        `<tr>${cols.map((c) => `<td>${htmlEsc(rpCellText(c, r))}</td>`).join("")}</tr>`,
-    )
-    .join("");
-  downloadBlob(
-    `${base}.xls`,
-    new Blob(
-      [
-        `\uFEFF<html><head><meta charset="utf-8"></head><body><table border="1"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></body></html>`,
-      ],
-      { type: "application/vnd.ms-excel;charset=utf-8" },
-    ),
-  );
+// Numbers stay numbers in Excel; everything else is text.
+function rpCellValue(col, r) {
+  const x = col.t ? col.t(r) : col.v(r);
+  if (x == null || x === "") return "";
+  return typeof x === "number" ? x : String(x);
 }
 
 // ---- Table: sort + pagination + export ----
@@ -82393,17 +84487,9 @@ function ReportTable({ tab, cols, rows, loading }) {
             type="button"
             className={btn}
             disabled={!sorted.length}
-            onClick={() => rpExportCsv(cols, sorted, base)}
-          >
-            <Icons.Download size={14} /> CSV
-          </button>
-          <button
-            type="button"
-            className={btn}
-            disabled={!sorted.length}
             onClick={() => rpExportXls(cols, sorted, base)}
           >
-            <Icons.FileSpreadsheet size={14} /> Excel
+            <Icons.FileSpreadsheet size={14} /> Excel (.xlsx)
           </button>
         </div>
       </div>
@@ -92588,7 +94674,6 @@ function PaymentGatewayPage() {
         all.push(...(data?.rows || []));
         if ((data?.rows || []).length < 100) break;
       }
-      const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
       const head = [
         "Transaction ID",
         "Customer ID",
@@ -92608,40 +94693,31 @@ function PaymentGatewayPage() {
         "Created",
         "Paid",
       ];
-      const lines = all.map((r) =>
-        [
-          r.merchant_ref,
-          r.customer_code,
-          r.customer_name,
-          "ABA PayWay",
-          pgMethodLabel(r.method),
-          r.bank_name,
-          r.payment_type,
-          r.bank_ref,
-          r.amount,
-          r.paid_amount,
-          r.currency,
-          r.payment_status,
-          r.wallet_status,
-          r.overall_status,
-          r.environment,
-          r.created_at,
-          r.paid_at,
-        ]
-          .map(esc)
-          .join(","),
+      const lines = all.map((r) => [
+        r.merchant_ref,
+        r.customer_code,
+        r.customer_name,
+        "ABA PayWay",
+        pgMethodLabel(r.method),
+        r.bank_name,
+        r.payment_type,
+        r.bank_ref,
+        Number(r.amount) || 0,
+        Number(r.paid_amount) || 0,
+        r.currency,
+        r.payment_status,
+        r.wallet_status,
+        r.overall_status,
+        r.environment,
+        r.created_at,
+        r.paid_at,
+      ]);
+      exportTableToExcel(
+        `payment-gateway-${env}-${localDayKey(new Date())}.xlsx`,
+        head,
+        lines,
+        "Payment Gateway",
       );
-      const blob = new Blob(
-        ["﻿" + [head.map(esc).join(","), ...lines].join("\n")],
-        {
-          type: "text/csv;charset=utf-8",
-        },
-      );
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = `payment-gateway-${env}-${localDayKey(new Date())}.csv`;
-      a.click();
-      URL.revokeObjectURL(a.href);
       emitCBToast("ok", "Export ready", `${all.length} transactions exported.`);
     } catch (e) {
       emitCBToast("err", "Export failed", pgErrText(e));
@@ -93072,7 +95148,7 @@ function PaymentGatewayPage() {
             className="flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
           >
             <Icons.Download size={15} />{" "}
-            {exporting ? "Exporting…" : "Export CSV"}
+            {exporting ? "Exporting…" : "Export Excel"}
           </button>
         )}
         <button
@@ -100258,24 +102334,20 @@ function DeliveryCourierCard({ couriers, expanded = false, onClose }) {
       "Fee earned",
       "Cash collected",
     ];
-    const lines = couriers.map((c) =>
-      [
-        `"${c.name.replace(/"/g, '""')}"`,
-        c.total,
-        c.delivered,
-        c.total ? Math.round((c.delivered / c.total) * 100) : 0,
-        c.fee.toFixed(2),
-        c.cash.toFixed(2),
-      ].join(","),
+    const lines = couriers.map((c) => [
+      c.name,
+      c.total,
+      c.delivered,
+      c.total ? Math.round((c.delivered / c.total) * 100) : 0,
+      Number(c.fee.toFixed(2)),
+      Number(c.cash.toFixed(2)),
+    ]);
+    exportTableToExcel(
+      "courier-performance.xlsx",
+      head,
+      lines,
+      "Courier Performance",
     );
-    const blob = new Blob(["\ufeff" + [head.join(","), ...lines].join("\n")], {
-      type: "text/csv;charset=utf-8",
-    });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = "courier-performance.csv";
-    a.click();
-    URL.revokeObjectURL(a.href);
   }
 
   return (
@@ -100289,7 +102361,7 @@ function DeliveryCourierCard({ couriers, expanded = false, onClose }) {
             type="button"
             onClick={exportCsv}
             disabled={!couriers.length}
-            title="Export CSV"
+            title="Export Excel"
             className="text-ink-600/55 hover:text-ink-900 disabled:opacity-40"
           >
             <Download size={14} />
@@ -100609,25 +102681,27 @@ function DeliverySalesReport({ rows, onClose }) {
   );
 
   function exportCsv() {
-    const lines = data.map((x) =>
+    const lines = data.map((x) => [
+      x.day,
+      x.n,
+      Number(x.wallet.toFixed(2)),
+      Number(x.cod.toFixed(2)),
+      Number((x.wallet + x.cod).toFixed(2)),
+      Number(x.cash.toFixed(2)),
+    ]);
+    exportTableToExcel(
+      "sale-performance.xlsx",
       [
-        x.day,
-        x.n,
-        x.wallet.toFixed(2),
-        x.cod.toFixed(2),
-        (x.wallet + x.cod).toFixed(2),
-        x.cash.toFixed(2),
-      ].join(","),
+        "Date",
+        "Delivered",
+        "Wallet fee",
+        "COD fee",
+        "Fee earned",
+        "Cash collected",
+      ],
+      lines,
+      "Sale Performance",
     );
-    const head = "Date,Delivered,Wallet fee,COD fee,Fee earned,Cash collected";
-    const blob = new Blob(["\ufeff" + [head, ...lines].join("\n")], {
-      type: "text/csv;charset=utf-8",
-    });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = "sale-performance.csv";
-    a.click();
-    URL.revokeObjectURL(a.href);
   }
 
   const th = "font-medium px-4 py-2.5 text-right";
@@ -100640,7 +102714,7 @@ function DeliverySalesReport({ rows, onClose }) {
             type="button"
             onClick={exportCsv}
             disabled={!data.length}
-            title="Export CSV"
+            title="Export Excel"
             className="text-ink-600/55 hover:text-ink-900 disabled:opacity-40"
           >
             <Download size={14} />
@@ -110273,7 +112347,7 @@ function ShopDashboardPage() {
               onClick={exportCsv}
             >
               <Icons.Download size={15} />
-              Export CSV
+              Export Excel
             </button>
             <button
               type="button"
@@ -110553,29 +112627,18 @@ function ShopDashboardPage() {
   );
 }
 
-// ---- CSV helpers ----
+// ---- Excel helpers ----
+// shopToCsv now just packages the table; shopDownload writes a real .xlsx.
 function shopToCsv(headers, rows) {
-  const esc = (v) => {
-    const s = v == null ? "" : String(v);
-    // Neutralise spreadsheet formulas coming from names (=, +, -, @).
-    const safe = /^[=+\-@]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s) ? `'${s}` : s;
-    return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
-  };
-  return [
-    headers.map(esc).join(","),
-    ...rows.map((r) => r.map(esc).join(",")),
-  ].join("\r\n");
+  return { headers, rows };
 }
-function shopDownload(name, text) {
-  const blob = new Blob(["\ufeff" + text], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+function shopDownload(name, table) {
+  exportTableToExcel(
+    String(name).replace(/\.csv$/i, ".xlsx"),
+    table.headers,
+    table.rows,
+    "Shop Report",
+  );
 }
 
 const SHOP_REPORT_GROUPS = [
@@ -110696,14 +112759,14 @@ function ShopReportsPage() {
     const body = rows.map((r) => [
       r.label,
       ...cols.map(([k, , kind]) =>
-        kind === "n" ? r[k] : Number(r[k]).toFixed(2),
+        kind === "n" ? r[k] : Number(Number(r[k]).toFixed(2)),
       ),
       r.cost_missing,
     ]);
     body.push([
       "TOTAL",
       ...cols.map(([k, , kind]) =>
-        kind === "n" ? totals[k] : Number(totals[k]).toFixed(2),
+        kind === "n" ? totals[k] : Number(Number(totals[k]).toFixed(2)),
       ),
       totals.cost_missing,
     ]);
@@ -110725,7 +112788,7 @@ function ShopReportsPage() {
             onClick={exportCsv}
             disabled={!rows.length}
           >
-            <Icons.Download size={15} /> Export CSV
+            <Icons.Download size={15} /> Export Excel
           </button>
         </div>
         <ShopRangePicker {...rg} />
@@ -110965,6 +113028,7 @@ function AdminApp() {
                 element={<WithdrawalDetailPage />}
               />
               <Route path="/payments" element={<PaymentsPage />} />
+              <Route path="/cash-handover" element={<CashHandoverPage />} />
               <Route path="/payment-gateway" element={<PaymentGatewayPage />} />
               <Route path="/devices" element={<DevicesPage />} />
               <Route path="/audit-logs" element={<AuditLogsPage />} />
@@ -111031,6 +113095,7 @@ function AdminApp() {
                     "/wallet-top-up",
                     "/withdrawals", // custom page above
                     "/payment-gateway", // custom page above
+                    "/cash-handover", // custom page above
                     "/loyalty", // custom page above
                     "/shop/dashboard", // custom pages above
                     "/shop/reports",
