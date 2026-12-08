@@ -6871,12 +6871,13 @@ function useCustomerPhone(code) {
 
 // Customer cell for order tables (like DRSB): no avatar — name + ID on the
 // first line, phone number under it. ID and phone copy on hover.
-function CnCustomerCell({ value }) {
+function CnCustomerCell({ value, phone: phoneProp }) {
   const raw = String(value || "").trim();
   const m = raw.match(/^((?:[A-Za-z]{1,8}-)?\d+)\s*·\s*(.+)$/);
   const code = m ? m[1] : "";
   const name = m ? m[2].trim() : "";
-  const phone = useCustomerPhone(code);
+  const looked = useCustomerPhone(phoneProp ? "" : code);
+  const phone = phoneProp || looked;
   if (!raw) return <span className="text-ink-600/40">—</span>;
   if (!m) return <span className="text-ink-800">{raw}</span>;
   return (
@@ -82559,15 +82560,7 @@ function chItemColumns({ withStaff = false } = {}) {
       label: "Customer",
       render: (r) => {
         if (!r.customer) return <span className="text-ink-600/50">—</span>;
-        const c = tkCustomerParts(r);
-        return (
-          <div>
-            <div className="font-medium text-ink-900">{c.name}</div>
-            <div className="text-xs text-ink-600/70">
-              ID {fmtCustomerId(c.id)}
-            </div>
-          </div>
-        );
+        return <CnCustomerCell value={r.customer} />;
       },
     },
     ...(withStaff
@@ -83147,7 +83140,7 @@ function OldDeletedShipments() {
     {
       key: "customer",
       label: "Customer",
-      render: (r) => <span className="text-ink-900">{r.customer || "—"}</span>,
+      render: (r) => <CnCustomerCell value={r.customer} />,
     },
     {
       key: "method",
@@ -83441,7 +83434,7 @@ function DeletedShipmentsPage() {
     {
       key: "customer",
       label: "Customer",
-      render: (r) => <span className="text-ink-900">{r.customer || "—"}</span>,
+      render: (r) => <CnCustomerCell value={r.customer} />,
     },
     {
       key: "method",
@@ -99693,18 +99686,15 @@ function WithdrawalsPage() {
     {
       key: "customer",
       label: "Customer",
-      render: (r) => (
-        <div>
-          <div className="font-semibold text-slate-800">
-            {r.customers?.name || "—"}
-          </div>
-          <div className="text-[11px] text-slate-400">
-            {r.customers?.customer_code
-              ? fmtCustomerId(r.customers.customer_code)
-              : ""}
-          </div>
-        </div>
-      ),
+      render: (r) =>
+        r.customers?.customer_code ? (
+          <CnCustomerCell
+            value={`${r.customers.customer_code} · ${r.customers.name || ""}`}
+            phone={r.customers.phone}
+          />
+        ) : (
+          <span className="text-slate-400">—</span>
+        ),
     },
     {
       key: "bank",
@@ -101252,7 +101242,7 @@ const DELIVERY_TONE = {
 function DeliveryStatusBadge({ status }) {
   return (
     <span
-      className={`inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded-sm whitespace-nowrap ${DELIVERY_TONE[status] || "bg-mist-100 text-ink-700"}`}
+      className={`inline-flex items-center text-sm font-bold px-2.5 py-1 rounded-lg whitespace-nowrap ${DELIVERY_TONE[status] || "bg-mist-100 text-ink-700"}`}
     >
       {status}
     </span>
@@ -101532,6 +101522,15 @@ async function findCustomerForDelivery(raw) {
   };
 }
 
+const DR_LABEL =
+  "mb-2 block text-sm font-bold uppercase tracking-wide text-slate-600";
+const DR_INPUT =
+  "h-12 w-full rounded-xl border border-slate-300 bg-white px-4 text-base font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-signal-blue focus:outline-none focus:ring-2 focus:ring-signal-blue/20";
+const DR_BTN_PRIMARY =
+  "inline-flex h-12 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-signal-blue px-6 text-base font-bold text-white hover:bg-signal-blue/90 disabled:opacity-50";
+const DR_BTN_GHOST =
+  "inline-flex h-12 items-center justify-center rounded-xl border border-slate-300 bg-white px-6 text-base font-semibold text-slate-800 hover:bg-slate-50";
+
 function RequestDeliveryDrawer({ open, onClose, activeTks, onSubmit }) {
   const { packages } = usePackageTracking();
   const { rows: warehouses } = useWarehouses();
@@ -101661,11 +101660,13 @@ function RequestDeliveryDrawer({ open, onClose, activeTks, onSubmit }) {
         onClick={onClose}
       />
       <aside
-        className="absolute right-0 top-0 flex h-full w-full max-w-xl flex-col bg-white shadow-2xl sm:rounded-l-2xl"
+        className="absolute right-0 top-0 flex h-full w-full max-w-2xl flex-col bg-white shadow-2xl sm:rounded-l-2xl"
         style={{ animation: "cbQvIn .26s cubic-bezier(.22,1,.36,1) both" }}
       >
-        <header className="flex items-center justify-between gap-3 border-b border-slate-200 px-6 py-5">
-          <h2 className="text-xl font-bold text-slate-900">Request Delivery</h2>
+        <header className="flex items-center justify-between gap-3 border-b border-slate-200 px-7 py-6">
+          <h2 className="text-2xl font-extrabold text-slate-900">
+            Request Delivery
+          </h2>
           <button
             type="button"
             onClick={onClose}
@@ -101676,66 +101677,68 @@ function RequestDeliveryDrawer({ open, onClose, activeTks, onSubmit }) {
           </button>
         </header>
 
-        <div className="cb-qv-stagger flex-1 space-y-5 overflow-y-auto bg-slate-50 px-6 py-6">
-          <section className="rounded-xl border border-slate-200 bg-white p-4">
-            <label className={LABEL_CLS}>Customer ID / Phone</label>
+        <div className="cb-qv-stagger flex-1 space-y-6 overflow-y-auto bg-slate-50 px-7 py-6">
+          <section className="rounded-2xl border border-slate-200 bg-white p-5">
+            <label className={DR_LABEL}>Customer ID / Phone</label>
             <div className="flex gap-2">
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && search()}
                 placeholder="e.g. 6 or 012345678"
-                className={INPUT_CLS}
+                className={DR_INPUT}
                 autoFocus
               />
               <button
                 type="button"
                 onClick={search}
                 disabled={searching}
-                className={CT_BTN_PRIMARY}
+                className={DR_BTN_PRIMARY}
               >
                 {searching ? (
-                  <Loader2 size={14} className="animate-spin" />
+                  <Loader2 size={16} className="animate-spin" />
                 ) : (
-                  <Search size={14} />
+                  <Search size={16} />
                 )}
                 Search
               </button>
             </div>
             {searched && !found && (
-              <p className="mt-2 text-sm text-signal-red">Customer not found</p>
+              <p className="mt-2 text-[15px] font-medium text-signal-red">
+                Customer not found
+              </p>
             )}
           </section>
 
           {found && (
             <>
-              <div className="border border-mist-200 rounded-md p-3 bg-mist-50/60">
-                <div className="font-semibold text-ink-900">
+              <div className="rounded-2xl border border-slate-200 bg-white p-5">
+                <div className="text-xl font-extrabold text-slate-900">
                   {found.customer.name}
                 </div>
-                <div className="text-xs text-ink-600/60">
+                <div className="mt-0.5 text-[15px] font-medium text-slate-600">
                   {fmtCustomerId(found.customer.customer_code)} ·{" "}
                   {found.customer.phone || "—"}
                 </div>
               </div>
 
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className={LABEL_CLS + " !mb-0"}>
+                <div className="flex items-center justify-between mb-2">
+                  <label className={DR_LABEL + " !mb-0"}>
                     Delivery Address
                   </label>
                   {supabase && found.customer.uuid && (
                     <button
                       type="button"
                       onClick={() => setAddrModal(true)}
-                      className="text-xs text-signal-blue hover:underline"
+                      className="text-[15px] font-semibold text-signal-blue hover:underline"
                     >
                       + Add address
                     </button>
                   )}
                 </div>
                 {found.addresses.length === 0 ? (
-                  <p className="text-sm text-ink-600/55">
+                  <p className="text-[15px] text-slate-600">
                     This customer has no address yet
                   </p>
                 ) : (
@@ -101743,27 +101746,27 @@ function RequestDeliveryDrawer({ open, onClose, activeTks, onSubmit }) {
                     {found.addresses.map((a) => (
                       <label
                         key={a.id}
-                        className={`flex gap-3 items-start border rounded-md p-3 cursor-pointer ${addrId === a.id ? "border-signal-blue bg-signal-blue/5" : "border-mist-200"}`}
+                        className={`flex gap-3.5 items-start border-2 rounded-xl p-4 cursor-pointer bg-white ${addrId === a.id ? "border-signal-blue bg-signal-blue/5" : "border-slate-200"}`}
                       >
                         <input
                           type="radio"
                           checked={addrId === a.id}
                           onChange={() => setAddrId(a.id)}
-                          className="mt-1"
+                          className="mt-1.5 h-4 w-4"
                         />
-                        <div className="text-sm">
-                          <div className="font-medium text-ink-900">
+                        <div className="text-[15px]">
+                          <div className="text-lg font-bold text-slate-900">
                             {a.label || "Address"}
                             {a.is_default && (
-                              <span className="ml-2 text-[10px] text-signal-teal">
+                              <span className="ml-2 rounded-md bg-emerald-50 px-2 py-0.5 align-middle text-xs font-bold text-emerald-700">
                                 Default
                               </span>
                             )}
                           </div>
-                          <div className="text-ink-600/70">
+                          <div className="mt-0.5 font-medium text-slate-700">
                             {a.recipient_name} · {a.phone}
                           </div>
-                          <div className="text-xs text-ink-600/55">
+                          <div className="text-sm text-slate-600">
                             {deliveryAddressText(a) || "—"}
                           </div>
                         </div>
@@ -101774,12 +101777,12 @@ function RequestDeliveryDrawer({ open, onClose, activeTks, onSubmit }) {
               </div>
 
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className={LABEL_CLS + " !mb-0"}>
+                <div className="flex items-center justify-between mb-2">
+                  <label className={DR_LABEL + " !mb-0"}>
                     Ready for delivery ({allItems.length})
                   </label>
                   {selectable.length > 0 && (
-                    <label className="text-xs flex items-center gap-1.5 cursor-pointer">
+                    <label className="text-[15px] font-semibold flex items-center gap-2 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={allOn}
@@ -101798,7 +101801,7 @@ function RequestDeliveryDrawer({ open, onClose, activeTks, onSubmit }) {
                   )}
                 </div>
                 {allItems.length === 0 ? (
-                  <p className="text-sm text-ink-600/55 border border-dashed border-mist-200 rounded-md py-6 text-center px-4">
+                  <p className="text-[15px] font-medium text-slate-600 border-2 border-dashed border-slate-200 rounded-xl py-8 text-center px-4 bg-white">
                     No packages in Inbound Warehouse for this customer
                   </p>
                 ) : (
@@ -101813,20 +101816,20 @@ function RequestDeliveryDrawer({ open, onClose, activeTks, onSubmit }) {
                       .filter(([, , list]) => list.length > 0)
                       .map(([kind, title, list]) => (
                         <div key={kind}>
-                          <div className="mb-1 flex items-center gap-2 text-[11px] font-bold uppercase tracking-wide text-ink-600/55">
+                          <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-slate-600">
                             <OriginBadge origin="China" />
                             <span>
                               {title} ({list.length})
                             </span>
                           </div>
-                          <div className="border border-mist-200 rounded-md divide-y divide-mist-100">
+                          <div className="overflow-hidden border border-slate-200 rounded-xl bg-white divide-y divide-slate-100">
                             {list.map((i) => {
                               const locked = activeTks.has(i._key);
                               const f = shippingFeeOf(i);
                               return (
                                 <label
                                   key={i._key}
-                                  className={`flex items-center gap-3 px-3 py-2.5 ${locked ? "opacity-50" : "cursor-pointer hover:bg-mist-50"}`}
+                                  className={`flex items-center gap-3.5 px-4 py-3.5 ${locked ? "opacity-50" : "cursor-pointer hover:bg-mist-50"}`}
                                 >
                                   <input
                                     type="checkbox"
@@ -101840,10 +101843,10 @@ function RequestDeliveryDrawer({ open, onClose, activeTks, onSubmit }) {
                                     }
                                   />
                                   <div className="flex-1 min-w-0">
-                                    <div className="text-sm font-medium text-ink-900">
+                                    <div className="text-base font-bold text-slate-900">
                                       {i.tk}
                                     </div>
-                                    <div className="text-xs text-ink-600/55 truncate">
+                                    <div className="text-sm font-medium text-slate-600 truncate">
                                       {i.weight_kg ?? i.weight ?? "—"} KG ·{" "}
                                       {i.cbm ?? "—"} CBM
                                       {i.product_name
@@ -101851,9 +101854,9 @@ function RequestDeliveryDrawer({ open, onClose, activeTks, onSubmit }) {
                                         : ""}
                                     </div>
                                   </div>
-                                  <div className="text-right text-xs">
+                                  <div className="text-right text-[15px]">
                                     {locked ? (
-                                      <span className="text-signal-amber">
+                                      <span className="font-semibold text-signal-amber">
                                         In delivery
                                       </span>
                                     ) : f.state === "due" ? (
@@ -101865,7 +101868,7 @@ function RequestDeliveryDrawer({ open, onClose, activeTks, onSubmit }) {
                                         Paid
                                       </span>
                                     ) : (
-                                      <span className="inline-flex whitespace-nowrap rounded-lg border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-[#DC2626]">
+                                      <span className="inline-flex whitespace-nowrap rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-bold text-[#DC2626]">
                                         Needs check
                                       </span>
                                     )}
@@ -101880,25 +101883,25 @@ function RequestDeliveryDrawer({ open, onClose, activeTks, onSubmit }) {
                 )}
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className={LABEL_CLS}>Delivery Fee ($)</label>
+                  <label className={DR_LABEL}>Delivery Fee ($)</label>
                   <input
                     type="number"
                     min="0"
                     step="0.01"
                     value={fee}
                     onChange={(e) => setFee(e.target.value)}
-                    className={INPUT_CLS}
+                    className={DR_INPUT}
                     placeholder="0.00"
                   />
                 </div>
                 <div>
-                  <label className={LABEL_CLS}>Payment Type</label>
+                  <label className={DR_LABEL}>Payment Type</label>
                   <select
                     value={payType}
                     onChange={(e) => setPayType(e.target.value)}
-                    className={INPUT_CLS}
+                    className={DR_INPUT}
                   >
                     {DELIVERY_PAYMENT_TYPES.map((t) => (
                       <option key={t.value} value={t.value}>
@@ -101909,19 +101912,19 @@ function RequestDeliveryDrawer({ open, onClose, activeTks, onSubmit }) {
                 </div>
               </div>
               <div>
-                <label className={LABEL_CLS}>Note</label>
+                <label className={DR_LABEL}>Note</label>
                 <textarea
                   rows={2}
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
-                  className={INPUT_CLS}
+                  className={DR_INPUT}
                 />
               </div>
             </>
           )}
 
           {err && (
-            <div className="flex items-center gap-2 text-sm text-signal-red bg-signal-red/10 rounded-md px-3 py-2">
+            <div className="flex items-center gap-2 text-[15px] font-medium text-signal-red bg-signal-red/10 rounded-xl px-4 py-3">
               <TriangleAlert size={14} className="shrink-0" />
               {err}
             </div>
@@ -101929,34 +101932,40 @@ function RequestDeliveryDrawer({ open, onClose, activeTks, onSubmit }) {
         </div>
 
         {found && (
-          <footer className="space-y-3 border-t border-slate-200 bg-white px-6 py-4 sm:rounded-bl-2xl">
-            <div className="flex justify-between text-sm">
-              <span className="text-ink-600/70">Selected Tracking Numbers</span>
-              <span className="font-medium">{chosen.length}</span>
+          <footer className="space-y-3 border-t border-slate-200 bg-white px-7 py-5 sm:rounded-bl-2xl">
+            <div className="flex justify-between text-base">
+              <span className="font-medium text-slate-600">
+                Selected Tracking Numbers
+              </span>
+              <span className="font-bold text-slate-900">{chosen.length}</span>
             </div>
-            <div className="flex justify-between text-sm">
-              <span className="text-ink-600/70">Unpaid shipping fee</span>
-              <span className="font-medium">{money(unpaid)}</span>
+            <div className="flex justify-between text-base">
+              <span className="font-medium text-slate-600">
+                Unpaid shipping fee
+              </span>
+              <span className="font-bold text-slate-900">{money(unpaid)}</span>
             </div>
-            <div className="flex justify-between text-sm">
-              <span className="text-ink-600/70">
+            <div className="flex justify-between text-base">
+              <span className="font-medium text-slate-600">
                 Delivery fee ({payType === "cod" ? "COD" : "Wallet"})
               </span>
-              <span className="font-medium">{money(deliveryFee)}</span>
+              <span className="font-bold text-slate-900">
+                {money(deliveryFee)}
+              </span>
             </div>
-            <div className="flex justify-between text-base font-bold text-ink-900">
+            <div className="flex justify-between text-xl font-extrabold text-slate-900">
               <span>Cash to collect</span>
               <span>{money(cashToCollect)}</span>
             </div>
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={onClose} className={CT_BTN_GHOST}>
+              <button type="button" onClick={onClose} className={DR_BTN_GHOST}>
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={submit}
                 disabled={saving || !chosen.length}
-                className={CT_BTN_PRIMARY}
+                className={DR_BTN_PRIMARY}
               >
                 {saving
                   ? "Submitting..."
@@ -102380,8 +102389,7 @@ function DeliveryDetailView({
   ].filter(Boolean);
 
   const card = "rounded-xl border border-slate-200 bg-white";
-  const cap =
-    "text-[11px] font-semibold uppercase tracking-wide text-slate-500";
+  const cap = "text-xs font-semibold uppercase tracking-wide text-slate-600";
 
   const canAct =
     (canEdit || canDispatch || canComplete || canCancel) &&
@@ -102393,7 +102401,7 @@ function DeliveryDetailView({
           <button
             type="button"
             onClick={onBack}
-            className="mb-2 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800"
+            className="mb-2 inline-flex items-center gap-1 text-[15px] text-slate-600 hover:text-slate-800"
           >
             <Icons.ArrowLeft size={14} /> Delivery
           </button>
@@ -102406,7 +102414,7 @@ function DeliveryDetailView({
           <button
             type="button"
             onClick={() => copy(row.delivery_no, "Delivery No")}
-            className="mt-1 inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800"
+            className="mt-1 inline-flex items-center gap-1 text-sm text-slate-600 hover:text-slate-800"
           >
             Requested {formatIso(row.requested_at)}
             <Icons.Copy size={12} />
@@ -102458,13 +102466,13 @@ function DeliveryDetailView({
 
       <div className="space-y-4">
         {feeMissing && (
-          <div className="flex items-center gap-2 rounded-lg bg-orange-50 px-4 py-2.5 text-sm text-orange-700">
+          <div className="flex items-center gap-2 rounded-lg bg-orange-50 px-4 py-2.5 text-[15px] text-orange-700">
             <Icons.CircleDollarSign size={16} />
             The delivery fee is not set yet. Set it before dispatch.
           </div>
         )}
         {cancelled && (
-          <div className="flex items-center gap-2 rounded-lg bg-red-50 px-4 py-2.5 text-sm text-red-700">
+          <div className="flex items-center gap-2 rounded-lg bg-red-50 px-4 py-2.5 text-[15px] text-red-700">
             <Icons.TriangleAlert size={16} />
             Cancelled{row.cancel_reason ? ` · ${row.cancel_reason}` : ""}
           </div>
@@ -102475,14 +102483,14 @@ function DeliveryDetailView({
           <div className={`${card} border-blue-200 bg-blue-50/50 p-4`}>
             <div className="flex items-center justify-between">
               <span className={cap}>Cash to collect</span>
-              <span className="text-xs font-semibold text-blue-600">
+              <span className="text-sm font-semibold text-blue-600">
                 Delivery Fee {money(fee)}
               </span>
             </div>
             <div className="mt-2 text-2xl font-bold text-slate-900">
               {money(row.cash_to_collect)}
             </div>
-            <div className="mt-1 text-xs text-slate-500">
+            <div className="mt-1 text-sm text-slate-600">
               <span className="mr-2 font-semibold text-blue-600">
                 {row.payment_type === "cod" ? "COD" : "Wallet"}
               </span>
@@ -102493,10 +102501,10 @@ function DeliveryDetailView({
           </div>
           <div className={`${card} p-4`}>
             <span className={cap}>Customer</span>
-            <div className="mt-2 text-base font-bold text-slate-900">
+            <div className="mt-2 text-lg font-extrabold text-slate-900">
               {row.customer_name}
             </div>
-            <div className="mt-1 text-xs text-slate-500">
+            <div className="mt-1 text-sm text-slate-600">
               {row.customer_phone || "—"} · Order ID{" "}
               {fmtCustomerId(row.customer_code)}
             </div>
@@ -102504,12 +102512,12 @@ function DeliveryDetailView({
           <div className={`${card} p-4`}>
             <span className={cap}>Courier</span>
             <div
-              className={`mt-2 text-base font-bold ${row.driver ? "text-slate-900" : "text-orange-700"}`}
+              className={`mt-2 text-lg font-extrabold ${row.driver ? "text-slate-900" : "text-orange-700"}`}
             >
               {row.driver || "Unassigned"}
             </div>
             {row.dispatched_at && (
-              <div className="mt-1 text-xs text-slate-500">
+              <div className="mt-1 text-sm text-slate-600">
                 Dispatched {formatIso(row.dispatched_at)}
               </div>
             )}
@@ -102518,7 +102526,7 @@ function DeliveryDetailView({
 
         {/* Drop-off */}
         <div className={`${card} p-5`}>
-          <div className="flex items-center justify-between text-xs text-slate-500">
+          <div className="flex items-center justify-between text-sm text-slate-600">
             <span className="inline-flex items-center gap-1.5 font-semibold uppercase tracking-wide">
               <Icons.MapPin size={13} /> Drop-off
             </span>
@@ -102527,7 +102535,7 @@ function DeliveryDetailView({
           <div className="mt-2 text-lg font-bold text-slate-900">
             {row.receiver_name || row.customer_name}
           </div>
-          <div className="mt-1 text-sm text-slate-600">
+          <div className="mt-1 text-[15px] text-slate-600">
             {row.address_text || "—"}
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
@@ -102535,17 +102543,17 @@ function DeliveryDetailView({
               href={mapsHref}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-blue-600 px-4 text-[15px] font-semibold text-white hover:bg-blue-700"
             >
               <Icons.Navigation size={14} /> Navigate
-              <span className="text-xs font-normal opacity-80">
+              <span className="text-sm font-normal opacity-80">
                 · Google Maps
               </span>
             </a>
             {phone ? (
               <a
                 href={`tel:${phone}`}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-[15px] font-semibold text-slate-700 hover:bg-slate-50"
               >
                 <Icons.Phone size={14} /> Call
               </a>
@@ -102560,7 +102568,7 @@ function DeliveryDetailView({
                   "Address",
                 )
               }
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-[15px] font-semibold text-slate-700 hover:bg-slate-50"
             >
               <Icons.Copy size={14} /> Copy
             </button>
@@ -102583,10 +102591,10 @@ function DeliveryDetailView({
                         {(done || active) && <Icons.Check size={12} />}
                       </span>
                       <div className="leading-tight">
-                        <div className="text-sm font-semibold text-slate-900">
+                        <div className="text-[15px] font-semibold text-slate-900">
                           {st.label}
                         </div>
-                        <div className="text-xs text-slate-500">
+                        <div className="text-sm text-slate-600">
                           {st.at ? formatIso(st.at) : "Not yet"}
                         </div>
                       </div>
@@ -102606,13 +102614,13 @@ function DeliveryDetailView({
         {/* Packages + Timeline */}
         <div className="grid gap-4 lg:grid-cols-[1fr_280px]">
           <div className={`${card} p-5`}>
-            <h3 className="text-base font-bold text-slate-900">
+            <h3 className="text-lg font-extrabold text-slate-900">
               Packages · {items.length}
             </h3>
             <div className="mt-3 overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="w-full text-[15px]">
                 <thead>
-                  <tr className="text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                  <tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-600">
                     <th className="py-2 pr-3">Tracking / Order</th>
                     <th className="py-2 pr-3">Size</th>
                     <th className="py-2 pr-3">Waiting</th>
@@ -102671,16 +102679,16 @@ function DeliveryDetailView({
                           <div className="font-mono font-semibold text-slate-900">
                             {deliveryItemLabel(i.tk)}
                           </div>
-                          <div className="text-xs text-slate-500">
+                          <div className="text-sm text-slate-600">
                             Order{" "}
                             <span className="font-mono">{orderNo || "—"}</span>
                           </div>
                         </td>
                         <td className="py-3 pr-3">
-                          <div className="font-medium text-slate-900">
+                          <div className="font-semibold text-slate-900">
                             {sizeName || "—"}
                           </div>
-                          <div className="text-xs text-slate-500">
+                          <div className="text-sm text-slate-600">
                             qty {qty}
                           </div>
                         </td>
@@ -102696,7 +102704,7 @@ function DeliveryDetailView({
                                   ? "Today"
                                   : `${days} day${days === 1 ? "" : "s"}`}
                               </div>
-                              <div className="text-xs text-slate-500">
+                              <div className="text-sm text-slate-600">
                                 arrived{" "}
                                 {arrived.toLocaleDateString("en-US", {
                                   month: "short",
@@ -102711,11 +102719,11 @@ function DeliveryDetailView({
                             {money(due > 0 ? due : fee)}
                           </div>
                           {due > 0 ? (
-                            <span className="inline-block rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-700">
+                            <span className="inline-block rounded bg-amber-50 px-1.5 py-0.5 text-xs font-semibold text-amber-700">
                               Due
                             </span>
                           ) : (
-                            <span className="inline-block rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                            <span className="inline-block rounded bg-emerald-50 px-1.5 py-0.5 text-xs font-semibold text-emerald-700">
                               Paid
                             </span>
                           )}
@@ -102729,22 +102737,22 @@ function DeliveryDetailView({
           </div>
 
           <div className={`${card} p-5`}>
-            <h3 className="text-base font-bold text-slate-900">Timeline</h3>
+            <h3 className="text-lg font-extrabold text-slate-900">Timeline</h3>
             <ol className="mt-3 space-y-3">
               {timeline.map((t) => (
                 <li key={t.t} className="flex gap-2.5">
                   <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-blue-600" />
                   <div className="leading-tight">
-                    <div className="text-sm font-semibold text-slate-900">
+                    <div className="text-[15px] font-semibold text-slate-900">
                       {t.t}
                       {t.sub ? (
-                        <span className="ml-1 text-xs font-normal text-slate-500">
+                        <span className="ml-1 text-sm font-normal text-slate-600">
                           · {t.sub}
                         </span>
                       ) : null}
                     </div>
                     {t.at ? (
-                      <div className="text-xs text-slate-500">
+                      <div className="text-sm text-slate-600">
                         {formatIso(t.at)}
                       </div>
                     ) : null}
@@ -102757,38 +102765,38 @@ function DeliveryDetailView({
 
         {/* Delivery info */}
         <div className={`${card} p-5`}>
-          <h3 className="text-base font-bold text-slate-900">Delivery</h3>
-          <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
+          <h3 className="text-lg font-extrabold text-slate-900">Delivery</h3>
+          <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 text-[15px]">
             <div>
-              <dt className="text-slate-500">Dispatched At</dt>
-              <dd className="font-medium text-slate-900">
+              <dt className="text-slate-600">Dispatched At</dt>
+              <dd className="font-semibold text-slate-900">
                 {row.dispatched_at
                   ? formatIso(row.dispatched_at)
                   : "Not scheduled"}
               </dd>
             </div>
             <div>
-              <dt className="text-slate-500">Delivered At</dt>
-              <dd className="font-medium text-slate-900">
+              <dt className="text-slate-600">Delivered At</dt>
+              <dd className="font-semibold text-slate-900">
                 {row.delivered_at ? formatIso(row.delivered_at) : "—"}
               </dd>
             </div>
             <div>
-              <dt className="text-slate-500">Created Date</dt>
-              <dd className="font-medium text-slate-900">
+              <dt className="text-slate-600">Created Date</dt>
+              <dd className="font-semibold text-slate-900">
                 {formatIso(row.requested_at)}
               </dd>
             </div>
             <div>
-              <dt className="text-slate-500">Payment</dt>
-              <dd className="font-medium text-slate-900">
+              <dt className="text-slate-600">Payment</dt>
+              <dd className="font-semibold text-slate-900">
                 {row.payment_type === "cod" ? "COD" : "Wallet"} · Delivery fee{" "}
                 {money(fee)}
               </dd>
             </div>
           </dl>
           {row.note ? (
-            <div className="mt-4 flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
+            <div className="mt-4 flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2.5 text-[15px] text-amber-900">
               <Icons.StickyNote size={15} className="mt-0.5 shrink-0" />
               <span>
                 <b>Note:</b> {row.note}
@@ -102828,14 +102836,38 @@ function DeliveryDispatchModal({ row, onClose, onConfirm }) {
 
   return (
     <AppModal
-      title={`Dispatch ${row.delivery_no}`}
+      title="Dispatch Delivery"
       onClose={onClose}
       onSubmit={submit}
       busy={busy}
       error={err}
       submitLabel="Dispatch"
       busyLabel="Processing..."
+      className="cbx-modal-fin"
+      footer={
+        <>
+          <button
+            type="button"
+            className="cbx-btn"
+            onClick={onClose}
+            disabled={busy}
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={busy}
+            className="cbx-btn cbx-btn-primary"
+          >
+            {busy && <Icons.Loader2 size={15} className="animate-spin" />}
+            {busy ? "Processing..." : "Dispatch"}
+          </button>
+        </>
+      }
     >
+      <p className="cbx-modal-text">
+        Dispatch {row.delivery_no}? It will move to In Delivery.
+      </p>
       <FormField label="Driver / Courier">
         <input
           value={driver}
@@ -102849,27 +102881,11 @@ function DeliveryDispatchModal({ row, onClose, onConfirm }) {
 }
 
 // ---- Delivery Dashboard analytics (summary / couriers / fee / per-day) ----
-const DELIVERY_RANGES = [
-  { key: "today", label: "Today" },
-  { key: "7d", label: "Last 7 days" },
-  { key: "30d", label: "Last 30 days" },
-  { key: "month", label: "This month" },
-  { key: "all", label: "All time" },
-];
-
-function deliveryRangeStart(key) {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  if (key === "today") return d;
-  if (key === "7d") return new Date(d.getTime() - 6 * 86400000);
-  if (key === "30d") return new Date(d.getTime() - 29 * 86400000);
-  if (key === "month") return new Date(d.getFullYear(), d.getMonth(), 1);
-  return null; // all time
-}
-
 function deliveryDayKey(d) {
   return d.toLocaleDateString("en-CA"); // YYYY-MM-DD in local time
 }
+
+const DL_CARD = "cb-surface cb-card";
 
 function computeDeliveryStats(rows, rangeKey) {
   const fee = (r) => Number(r.delivery_fee) || 0;
@@ -102908,16 +102924,19 @@ function computeDeliveryStats(rows, rangeKey) {
     fee,
   );
 
-  // delivered per day
+  // delivered per day — follows the chosen date range (min 7, max 62 days)
+  const rg = rangeKey && typeof rangeKey === "object" ? rangeKey : {};
+  const endD = new Date(`${rg.to || deliveryDayKey(new Date())}T12:00:00`);
   let days = 30;
-  if (rangeKey === "today") days = 7;
-  else if (rangeKey === "7d") days = 7;
-  else if (rangeKey === "month") days = new Date().getDate();
+  if (rg.from) {
+    const st = new Date(`${rg.from}T12:00:00`);
+    days = Math.round((endD - st) / 86400000) + 1;
+  }
+  days = Math.max(7, Math.min(62, days || 30));
   const perDay = [];
   const idx = {};
   for (let i = days - 1; i >= 0; i--) {
-    const d = new Date();
-    d.setHours(0, 0, 0, 0);
+    const d = new Date(endD);
     d.setDate(d.getDate() - i);
     const key = deliveryDayKey(d);
     idx[key] = perDay.length;
@@ -102989,77 +103008,77 @@ function DeliverySummaryCard({ s, waiting }) {
     },
   ];
   return (
-    <div className={CT_CARD + " p-5"}>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-5">
-        <div>
-          <div className="text-xs text-ink-600/60">Delivered rate</div>
-          <div className="text-3xl font-display font-bold text-ink-900 mt-1">
-            {s.rate.toFixed(1)}%
-          </div>
-          <div className="text-xs text-ink-600/55 mt-0.5">
-            {s.delivered} of {s.nonCancelled} non-cancelled
-          </div>
+    <div className="space-y-4">
+      <StatStrip
+        items={[
+          {
+            icon: "CircleCheck",
+            label: "Delivered rate",
+            value: `${s.rate.toFixed(1)}%`,
+            tone: "teal",
+            delta: `${s.delivered} of ${s.nonCancelled} non-cancelled`,
+          },
+          {
+            icon: "DollarSign",
+            label: "Fee earned",
+            value: money(s.feeEarned),
+            tone: "blue",
+            delta: `From ${s.delivered} delivered`,
+          },
+          {
+            icon: "Clock",
+            label: "Fee pending",
+            value: money(s.feePending),
+            tone: "amber",
+            delta: `From ${s.notYetDelivered} not yet delivered`,
+          },
+          {
+            icon: "PackageCheck",
+            label: "Ready (Inbound WH)",
+            value: String(waiting),
+            tone: "violet",
+            delta: "Tracking Numbers waiting to be requested",
+          },
+        ]}
+      />
+      <div className={DL_CARD + " p-5"}>
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-base font-bold text-slate-900">
+            Delivery status
+          </h2>
+          <span className="text-sm text-slate-500">
+            {s.total} deliveries · counted by requested date
+          </span>
         </div>
-        <div>
-          <div className="text-xs text-ink-600/60">Fee earned</div>
-          <div className="text-3xl font-display font-bold text-ink-900 mt-1">
-            {money(s.feeEarned)}
-          </div>
-          <div className="text-xs text-ink-600/55 mt-0.5">
-            From {s.delivered} delivered
-          </div>
+        <div className="flex h-2.5 rounded-full overflow-hidden bg-mist-100">
+          {segs.map(
+            (g) =>
+              g.n > 0 && (
+                <div
+                  key={g.label}
+                  className={g.bar}
+                  style={{ width: `${(g.n / s.total) * 100}%` }}
+                  title={`${g.label}: ${g.n}`}
+                />
+              ),
+          )}
         </div>
-        <div>
-          <div className="text-xs text-ink-600/60">Fee pending</div>
-          <div className="text-3xl font-display font-bold text-ink-900 mt-1">
-            {money(s.feePending)}
-          </div>
-          <div className="text-xs text-ink-600/55 mt-0.5">
-            From {s.notYetDelivered} not yet delivered
-          </div>
-        </div>
-        <div>
-          <div className="text-xs text-ink-600/60">Ready (Inbound WH)</div>
-          <div className="text-3xl font-display font-bold text-ink-900 mt-1">
-            {waiting}
-          </div>
-          <div className="text-xs text-ink-600/55 mt-0.5">
-            Tracking Numbers waiting to be requested
-          </div>
-        </div>
-      </div>
-
-      <div className="flex h-2 rounded-full overflow-hidden bg-mist-100 mt-5">
-        {segs.map(
-          (g) =>
-            g.n > 0 && (
-              <div
-                key={g.label}
-                className={g.bar}
-                style={{ width: `${(g.n / s.total) * 100}%` }}
-                title={`${g.label}: ${g.n}`}
-              />
-            ),
-        )}
-      </div>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-5 mt-3">
-        {segs.map((g) => (
-          <div key={g.label}>
-            <div className="flex items-center gap-1.5 text-xs text-ink-600/70">
-              <span className={`w-2 h-2 rounded-full ${g.dot}`} />
-              {g.label}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-5 mt-4">
+          {segs.map((g) => (
+            <div key={g.label}>
+              <div className="flex items-center gap-2 text-sm font-medium text-slate-600">
+                <span className={`w-2.5 h-2.5 rounded-full ${g.dot}`} />
+                {g.label}
+              </div>
+              <div className="mt-0.5 text-xl font-extrabold tabular-nums text-slate-900">
+                {g.n}{" "}
+                <span className="text-sm font-semibold text-slate-400">
+                  {pct(g.n)}%
+                </span>
+              </div>
             </div>
-            <div className="text-sm font-semibold text-ink-900 mt-0.5">
-              {g.n}{" "}
-              <span className="text-xs font-normal text-ink-600/50">
-                {pct(g.n)}%
-              </span>
-            </div>
-          </div>
-        ))}
-      </div>
-      <div className="border-t border-mist-200 mt-4 pt-3 text-xs text-ink-600/55">
-        Counted by delivery requested date
+          ))}
+        </div>
       </div>
     </div>
   );
@@ -103095,9 +103114,9 @@ function DeliveryCourierCard({ couriers, expanded = false, onClose }) {
   }
 
   return (
-    <div className={CT_CARD + " overflow-hidden"}>
+    <div className={DL_CARD + " overflow-hidden"}>
       <div className="flex items-center justify-between px-5 py-4">
-        <h2 className="text-sm font-semibold text-ink-900">
+        <h2 className="text-[15px] font-semibold text-ink-900">
           Courier performance
         </h2>
         <div className="flex items-center gap-3">
@@ -103106,7 +103125,7 @@ function DeliveryCourierCard({ couriers, expanded = false, onClose }) {
             onClick={exportCsv}
             disabled={!couriers.length}
             title="Export Excel"
-            className="text-ink-600/55 hover:text-ink-900 disabled:opacity-40"
+            className="text-slate-600 hover:text-ink-900 disabled:opacity-40"
           >
             <Download size={14} />
           </button>
@@ -103114,7 +103133,7 @@ function DeliveryCourierCard({ couriers, expanded = false, onClose }) {
             <button
               type="button"
               onClick={() => setAll((v) => !v)}
-              className="text-xs font-medium text-signal-blue hover:underline"
+              className="text-sm font-semibold text-signal-blue hover:underline"
             >
               {all ? "Show less" : "View All"}
             </button>
@@ -103123,7 +103142,7 @@ function DeliveryCourierCard({ couriers, expanded = false, onClose }) {
             <button
               type="button"
               onClick={onClose}
-              className="text-ink-600/55 hover:text-ink-900"
+              className="text-slate-600 hover:text-ink-900"
               title="Close"
             >
               <X size={15} />
@@ -103132,15 +103151,17 @@ function DeliveryCourierCard({ couriers, expanded = false, onClose }) {
         </div>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="w-full text-[15px]">
           <thead>
-            <tr className="bg-mist-50 text-[11px] uppercase tracking-wide text-ink-600/55">
-              <th className="text-left font-medium px-5 py-2.5">Courier</th>
-              <th className="text-left font-medium px-3 py-2.5">Total</th>
-              <th className="text-left font-medium px-3 py-2.5 w-[34%]">
+            <tr className="bg-mist-50 text-xs uppercase tracking-wide text-slate-600">
+              <th className="text-left font-semibold px-5 py-2.5">Courier</th>
+              <th className="text-left font-semibold px-3 py-2.5">Total</th>
+              <th className="text-left font-semibold px-3 py-2.5 w-[34%]">
                 Delivered
               </th>
-              <th className="text-right font-medium px-5 py-2.5">Fee earned</th>
+              <th className="text-right font-semibold px-5 py-2.5">
+                Fee earned
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -103157,12 +103178,12 @@ function DeliveryCourierCard({ couriers, expanded = false, onClose }) {
                   key={c.name}
                   className="border-t border-mist-200 hover:bg-mist-50/70"
                 >
-                  <td className="px-5 py-3 font-medium text-ink-900">
+                  <td className="px-5 py-3 font-semibold text-ink-900">
                     {c.name}
                   </td>
                   <td className="px-3 py-3 text-ink-700">{c.total}</td>
                   <td className="px-3 py-3">
-                    <div className="flex items-center gap-2 text-xs text-ink-600/70">
+                    <div className="flex items-center gap-2 text-sm text-slate-600">
                       <span className="w-6 text-right">{c.delivered}</span>
                       <div className="flex-1 h-1.5 rounded-full bg-mist-100 overflow-hidden">
                         <div
@@ -103174,7 +103195,7 @@ function DeliveryCourierCard({ couriers, expanded = false, onClose }) {
                     </div>
                   </td>
                   <td
-                    className={`px-5 py-3 text-right ${c.fee > 0 ? "text-ink-900 font-medium" : "text-ink-600/30"}`}
+                    className={`px-5 py-3 text-right ${c.fee > 0 ? "text-ink-900 font-semibold" : "text-ink-600/30"}`}
                   >
                     {money(c.fee)}
                   </td>
@@ -103185,7 +103206,7 @@ function DeliveryCourierCard({ couriers, expanded = false, onClose }) {
               <tr>
                 <td
                   colSpan={4}
-                  className="text-center text-sm text-ink-600/55 py-8"
+                  className="text-center text-[15px] text-slate-600 py-8"
                 >
                   No deliveries in this range
                 </td>
@@ -103206,9 +103227,9 @@ function DeliveryFeeByPayment({ wallet, cod }) {
     { label: "Cash on delivery", v: cod, dot: "bg-signal-blue/40" },
   ];
   return (
-    <div className={CT_CARD + " p-5"}>
-      <h2 className="text-sm font-semibold text-ink-900">Fee by payment</h2>
-      <div className="text-xs text-ink-600/55">Delivered only</div>
+    <div className={DL_CARD + " p-5"}>
+      <h2 className="text-[15px] font-semibold text-ink-900">Fee by payment</h2>
+      <div className="text-sm text-slate-600">Delivered only</div>
       <div className="flex h-2 rounded-full overflow-hidden bg-mist-100 mt-3">
         <div className="bg-signal-blue" style={{ width: `${p(wallet)}%` }} />
         <div className="bg-signal-blue/40" style={{ width: `${p(cod)}%` }} />
@@ -103217,7 +103238,7 @@ function DeliveryFeeByPayment({ wallet, cod }) {
         {rows.map((r) => (
           <div
             key={r.label}
-            className="flex items-center justify-between py-2 text-sm"
+            className="flex items-center justify-between py-2 text-[15px]"
           >
             <span className="flex items-center gap-2 text-ink-700">
               <span className={`w-2 h-2 rounded-full ${r.dot}`} />
@@ -103225,7 +103246,7 @@ function DeliveryFeeByPayment({ wallet, cod }) {
             </span>
             <span className="text-ink-900">
               {money(r.v)}{" "}
-              <span className="text-xs text-ink-600/50">{p(r.v)}%</span>
+              <span className="text-sm text-ink-600/50">{p(r.v)}%</span>
             </span>
           </div>
         ))}
@@ -103249,12 +103270,12 @@ function DeliveryPerDayChart({ data }) {
   const pos = hover !== null ? ((hover + 0.5) / n) * 100 : 0;
   const shift = pos < 12 ? "0%" : pos > 88 ? "-100%" : "-50%";
   return (
-    <div className={CT_CARD + " p-5"}>
+    <div className={DL_CARD + " p-5"}>
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-ink-900">
+        <h2 className="text-[15px] font-semibold text-ink-900">
           Delivered per day
         </h2>
-        <span className="text-xs text-ink-600/55">By requested date</span>
+        <span className="text-sm text-slate-600">By requested date</span>
       </div>
 
       <div className="relative mt-4" onMouseLeave={() => setHover(null)}>
@@ -103275,7 +103296,7 @@ function DeliveryPerDayChart({ data }) {
           }}
         >
           {h && (
-            <div className="rounded-md bg-ink-900 text-white px-2.5 py-1.5 text-xs shadow-lg whitespace-nowrap">
+            <div className="rounded-md bg-ink-900 text-white px-2.5 py-1.5 text-sm shadow-lg whitespace-nowrap">
               <div className="text-white/70">{h.full}</div>
               <div className="font-semibold">{h.count} delivered</div>
             </div>
@@ -103314,7 +103335,7 @@ function DeliveryPerDayChart({ data }) {
         {data.map((d, i) => (
           <div
             key={d.key}
-            className={`flex-1 text-center text-[9px] whitespace-nowrap overflow-visible transition-colors ${hover === i ? "text-ink-900 font-medium" : "text-ink-600/50"}`}
+            className={`flex-1 text-center text-[9px] whitespace-nowrap overflow-visible transition-colors ${hover === i ? "text-ink-900 font-semibold" : "text-ink-600/50"}`}
           >
             {i % step === 0 ? d.label : ""}
           </div>
@@ -103355,7 +103376,7 @@ function DeliveryReportCards({ active, onPick, pending = 0 }) {
   ];
   return (
     <div>
-      <div className="text-[11px] font-semibold uppercase tracking-wide text-ink-600/55 mb-2">
+      <div className="mb-2.5 text-xs font-bold uppercase tracking-wide text-slate-500">
         Open a report
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -103368,18 +103389,20 @@ function DeliveryReportCards({ active, onPick, pending = 0 }) {
               key={it.key}
               type="button"
               onClick={() => onPick(it.key)}
-              className={`text-left flex items-center gap-3 px-4 py-3 rounded-md border bg-white transition-all duration-150 hover:bg-mist-50 hover:-translate-y-px ${on ? "border-signal-blue ring-1 ring-signal-blue/30" : "border-mist-200"}`}
+              className={`text-left flex items-center gap-3.5 px-5 py-4 rounded-2xl border bg-white shadow-sm transition-all duration-150 hover:shadow-md hover:-translate-y-px ${on ? "border-blue-500 ring-2 ring-blue-100 bg-blue-50/40" : "border-slate-200"}`}
             >
               <span
-                className={`w-9 h-9 rounded-md flex items-center justify-center ${amber ? "bg-signal-amber/15 text-signal-amber" : "bg-mist-100 text-ink-600/70"}`}
+                className={`w-11 h-11 rounded-xl flex items-center justify-center ${amber ? "bg-signal-amber/15 text-signal-amber" : on ? "bg-blue-100 text-blue-600" : "bg-slate-100 text-slate-600"}`}
               >
-                <Icon size={16} />
+                <Icon size={20} />
               </span>
               <span className="leading-tight flex-1 min-w-0">
-                <span className="block text-sm font-medium text-ink-900">
+                <span className="block text-base font-bold text-slate-900">
                   {it.title}
                 </span>
-                <span className="block text-xs text-ink-600/55">{it.sub}</span>
+                <span className="mt-0.5 block text-sm text-slate-500">
+                  {it.sub}
+                </span>
               </span>
               {it.badge > 0 && (
                 <span className="shrink-0 min-w-[22px] h-[22px] px-1.5 rounded-full bg-signal-amber text-white text-xs font-semibold flex items-center justify-center">
@@ -103448,25 +103471,27 @@ function DeliverySalesReport({ rows, onClose }) {
     );
   }
 
-  const th = "font-medium px-4 py-2.5 text-right";
+  const th = "font-semibold px-4 py-2.5 text-right";
   return (
-    <div className={CT_CARD + " overflow-hidden"}>
+    <div className={DL_CARD + " overflow-hidden"}>
       <div className="flex items-center justify-between px-5 py-4">
-        <h2 className="text-sm font-semibold text-ink-900">Sale performance</h2>
+        <h2 className="text-[15px] font-semibold text-ink-900">
+          Sale performance
+        </h2>
         <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={exportCsv}
             disabled={!data.length}
             title="Export Excel"
-            className="text-ink-600/55 hover:text-ink-900 disabled:opacity-40"
+            className="text-slate-600 hover:text-ink-900 disabled:opacity-40"
           >
             <Download size={14} />
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="text-ink-600/55 hover:text-ink-900"
+            className="text-slate-600 hover:text-ink-900"
             title="Close"
           >
             <X size={15} />
@@ -103474,10 +103499,10 @@ function DeliverySalesReport({ rows, onClose }) {
         </div>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="w-full text-[15px]">
           <thead>
-            <tr className="bg-mist-50 text-[11px] uppercase tracking-wide text-ink-600/55">
-              <th className="text-left font-medium px-5 py-2.5">Date</th>
+            <tr className="bg-mist-50 text-xs uppercase tracking-wide text-slate-600">
+              <th className="text-left font-semibold px-5 py-2.5">Date</th>
               <th className={th}>Delivered</th>
               <th className={th}>Wallet fee</th>
               <th className={th}>COD fee</th>
@@ -103495,7 +103520,7 @@ function DeliverySalesReport({ rows, onClose }) {
                 <td className="px-4 py-2.5 text-right">{x.n}</td>
                 <td className="px-4 py-2.5 text-right">{money(x.wallet)}</td>
                 <td className="px-4 py-2.5 text-right">{money(x.cod)}</td>
-                <td className="px-4 py-2.5 text-right font-medium text-ink-900">
+                <td className="px-4 py-2.5 text-right font-semibold text-ink-900">
                   {money(x.wallet + x.cod)}
                 </td>
                 <td className="px-4 py-2.5 pr-5 text-right">{money(x.cash)}</td>
@@ -103519,7 +103544,7 @@ function DeliverySalesReport({ rows, onClose }) {
               <tr>
                 <td
                   colSpan={6}
-                  className="text-center text-sm text-ink-600/55 py-8"
+                  className="text-center text-[15px] text-slate-600 py-8"
                 >
                   No delivered orders in this range
                 </td>
@@ -103533,16 +103558,9 @@ function DeliverySalesReport({ rows, onClose }) {
 }
 
 const DELIVERY_SEARCH_FIELDS = [
-  {
-    key: "all",
-    label: "All fields",
-    ph: "Search delivery / customer / phone / Tracking Number",
-  },
   { key: "delivery", label: "Delivery ID", ph: "Search Delivery ID" },
-  { key: "customer", label: "Customer", ph: "Search customer name or ID" },
+  { key: "customer_id", label: "Customer ID", ph: "Search Customer ID" },
   { key: "phone", label: "Phone Number", ph: "Search phone number" },
-  { key: "tk", label: "Tracking Number", ph: "Search Tracking Number" },
-  { key: "address", label: "Address", ph: "Search address" },
 ];
 
 function deliveryMatches(r, field, raw) {
@@ -103564,6 +103582,14 @@ function deliveryMatches(r, field, raw) {
       return has(r.delivery_no);
     case "customer":
       return has(r.customer_name) || has(r.customer_code);
+    case "customer_id":
+      return (
+        String(r.customer_code ?? "")
+          .replace(/^0+/, "")
+          .toLowerCase() === q.replace(/^0+/, "")
+      );
+    case "name":
+      return has(r.customer_name) || has(r.receiver_name);
     case "phone":
       return phoneHit();
     case "tk":
@@ -103582,7 +103608,7 @@ function deliveryMatches(r, field, raw) {
   }
 }
 
-function DeliverySearchBar({ field, setField, value, setValue }) {
+function DeliverySearchBar({ field, setField, value, setValue, onSubmit }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   useEffect(() => {
@@ -103599,12 +103625,12 @@ function DeliverySearchBar({ field, setField, value, setValue }) {
   return (
     <div
       ref={ref}
-      className="relative flex items-stretch rounded-md border border-mist-200 bg-white focus-within:border-signal-blue focus-within:ring-1 focus-within:ring-signal-blue/30 w-full sm:w-[26rem]"
+      className="relative flex h-10 items-stretch rounded-xl border border-slate-200 bg-white w-full sm:w-[26rem]"
     >
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-1.5 pl-3 pr-2 text-sm font-medium text-ink-900 border-r border-mist-200 whitespace-nowrap hover:bg-mist-50 rounded-l-md"
+        className="flex items-center gap-1.5 pl-3 pr-2 text-[15px] font-semibold text-slate-900 border-r border-slate-200 whitespace-nowrap hover:bg-slate-50 rounded-l-xl"
       >
         {cur.label}
         <Icons.ChevronDown
@@ -103615,8 +103641,15 @@ function DeliverySearchBar({ field, setField, value, setValue }) {
       <input
         value={value}
         onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            onSubmit?.();
+          }
+        }}
         placeholder={cur.ph}
-        className="flex-1 min-w-0 px-3 py-2 text-sm bg-transparent outline-none placeholder:text-ink-600/40"
+        style={{ outline: "none", boxShadow: "none", border: 0 }}
+        className="flex-1 min-w-0 px-3 py-2 text-[15px] font-medium text-slate-900 bg-transparent placeholder:font-normal placeholder:text-slate-400"
       />
       {value ? (
         <button
@@ -103628,10 +103661,16 @@ function DeliverySearchBar({ field, setField, value, setValue }) {
           <X size={14} />
         </button>
       ) : (
-        <span className="px-2.5 flex items-center text-ink-600/40">
-          <Icons.Search size={14} />
-        </span>
+        <span className="hidden" />
       )}
+      <button
+        type="button"
+        aria-label="Search"
+        onClick={() => onSubmit?.()}
+        className="flex w-10 shrink-0 items-center justify-center border-l border-slate-200 text-slate-400 hover:text-signal-blue"
+      >
+        <Icons.Search size={15} />
+      </button>
       {open && (
         <div className="absolute left-0 top-full mt-1 z-30 w-52 rounded-md border border-mist-200 bg-white shadow-lg py-1">
           {DELIVERY_SEARCH_FIELDS.map((f) => (
@@ -103652,6 +103691,23 @@ function DeliverySearchBar({ field, setField, value, setValue }) {
       )}
     </div>
   );
+}
+
+// Server-paged Delivery list. Pages already seen are kept so going back is instant.
+const DL_CACHE = new Map();
+function normalizeDeliveryRow(d) {
+  return {
+    ...d,
+    customer_name: d.customer_name || d.customer || "—",
+    customer_code: d.customer_code || "—",
+    customer_phone: d.customer_phone || d.phone || "",
+    address_text: d.address_text || d.address || "",
+    kh_branch_code: d.kh_branch_code || d.branch_code || "",
+    delivery_fee: Number(d.delivery_fee ?? 0),
+    payment_type: d.payment_type || "wallet",
+    cash_to_collect: Number(d.cash_to_collect ?? 0),
+    items: d.delivery_items || [],
+  };
 }
 
 function DeliveryPage() {
@@ -103678,12 +103734,20 @@ function DeliveryPage() {
   const [dispatch, setDispatch] = useState(null);
   const [editRow, setEditRow] = useState(null);
   const [confirm, setConfirm] = useState(null); // {row, kind}
-  const [range, setRange] = useState("30d");
+  const [range, setRange] = useState({ preset: "last30", from: "", to: "" });
   const [courierF, setCourierF] = useState("");
   const [payF, setPayF] = useState("");
   const [report, setReport] = useState(null); // "couriers" | "sales"
-  const [searchBy, setSearchBy] = useState("all");
+  const [searchBy, setSearchBy] = useState("delivery");
   const [newestFirst, setNewestFirst] = useState(true);
+  const [listRange, setListRange] = useState(EMPTY_DATE_RANGE); // list "Created At"
+  const [query, setQuery] = useState(""); // debounced search text
+  const [pageSize, setPageSize] = useState(15);
+  const [pageSt, setPageSt] = useState({ sig: "", n: 0 });
+  const [ver, setVer] = useState(0);
+  const [listData, setListData] = useState(null);
+  const [listLoading, setListLoading] = useState(true);
+  const [listErr, setListErr] = useState("");
 
   const canCreate = hasPermission(user, "delivery.create");
   const canEdit = hasPermission(user, "delivery.edit");
@@ -103733,11 +103797,14 @@ function DeliveryPage() {
   // Dashboard filters (date / courier / payment). activeTks above still
   // uses ALL rows so the TK lock never depends on the filter.
   const scoped = useMemo(() => {
-    const start = deliveryRangeStart(range);
+    const rg = resolveDateRange(range);
     return rows.filter((r) => {
-      if (start) {
+      if (rg.from || rg.to) {
         const t = new Date(r.requested_at);
-        if (Number.isNaN(t.getTime()) || t < start) return false;
+        if (Number.isNaN(t.getTime())) return false;
+        const k = localDayKey(t);
+        if (rg.from && k < rg.from) return false;
+        if (rg.to && k > rg.to) return false;
       }
       if (courierF && (r.driver || "Unassigned") !== courierF) return false;
       if (payF && (r.payment_type || "wallet") !== payF) return false;
@@ -103750,18 +103817,10 @@ function DeliveryPage() {
     [rows],
   );
   const stats = useMemo(
-    () => computeDeliveryStats(scoped, range),
+    () => computeDeliveryStats(scoped, resolveDateRange(range)),
     [scoped, range],
   );
-  const filtered = range !== "30d" || !!courierF || !!payF;
-
-  const counts = useMemo(() => {
-    const c = { All: scoped.length };
-    DELIVERY_STATUSES.forEach(
-      (s) => (c[s] = scoped.filter((r) => r.status === s).length),
-    );
-    return c;
-  }, [scoped]);
+  const filtered = range?.preset !== "last30" || !!courierF || !!payF;
 
   const waiting = useMemo(
     () =>
@@ -103774,15 +103833,153 @@ function DeliveryPage() {
     [packages, activeTks, airReadyAll],
   );
 
-  const shown = useMemo(() => {
-    const list = scoped.filter(
-      (r) =>
-        (tab === "All" || r.status === tab) &&
-        deliveryMatches(r, searchBy, search),
+  // ---- server-paged list (15 / page) with cache + skeleton ----
+  const submitSearch = () => setQuery(search.trim());
+  useEffect(() => {
+    if (!search.trim() && query) setQuery(""); // emptied the box -> show everything again
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
+  const rg = resolveDateRange(range);
+  const lg = resolveDateRange(listRange);
+  const sig = [
+    tab,
+    searchBy,
+    query,
+    lg.from,
+    lg.to,
+    rg.from,
+    rg.to,
+    courierF,
+    payF,
+    newestFirst,
+    pageSize,
+    ver,
+  ].join("|");
+  const page = pageSt.sig === sig ? pageSt.n : 0;
+  const setPage = (n) => setPageSt({ sig, n });
+  const keyFor = (pg) => `${sig}|${pg}`;
+  const key = keyFor(page);
+  const keyRef = useRef(key);
+  keyRef.current = key;
+  const firstRows = useRef(true);
+  useEffect(() => {
+    if (firstRows.current) {
+      firstRows.current = false;
+      return;
+    }
+    DL_CACHE.clear();
+    setVer((v) => v + 1);
+  }, [rows]);
+
+  const argsFor = (pg) => ({
+    p_tab: tab,
+    p_field: searchBy,
+    p_q: query || null,
+    p_from: lg.from || null,
+    p_to: lg.to || null,
+    p_rfrom: rg.from || null,
+    p_rto: rg.to || null,
+    p_courier: courierF || null,
+    p_pay: payF || null,
+    p_newest: newestFirst,
+    p_limit: pageSize,
+    p_offset: pg * pageSize,
+  });
+  async function fetchPage(k, pg, quiet) {
+    const { data, error: e } = await supabase.rpc(
+      "delivery_list_page",
+      argsFor(pg),
+    );
+    if (e) {
+      if (!quiet && keyRef.current === k) {
+        setListErr(e.message || "Unable to load deliveries.");
+        setListLoading(false);
+      }
+      return null;
+    }
+    DL_CACHE.set(k, data);
+    return data;
+  }
+  useEffect(() => {
+    if (!supabase) return undefined;
+    let alive = true;
+    setListErr("");
+    const hit = DL_CACHE.get(key);
+    if (hit) {
+      setListData(hit);
+      setListLoading(false);
+    } else {
+      setListLoading(true);
+      fetchPage(key, page, false).then((d) => {
+        if (alive && d && keyRef.current === key) {
+          setListData(d);
+          setListLoading(false);
+        }
+      });
+    }
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  // quietly pre-load the next page
+  useEffect(() => {
+    if (!listData || !supabase) return;
+    if (page + 1 >= Math.ceil((Number(listData.total) || 0) / pageSize)) return;
+    const nk = keyFor(page + 1);
+    if (!DL_CACHE.has(nk)) fetchPage(nk, page + 1, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listData]);
+
+  // Local (no Supabase) fallback: same filters, in memory.
+  const localList = useMemo(() => {
+    if (supabase) return null;
+    const inRange = (r, a) => {
+      if (!a.from && !a.to) return true;
+      const k = localDayKey(new Date(r.requested_at));
+      return (!a.from || k >= a.from) && (!a.to || k <= a.to);
+    };
+    const base = scoped.filter(
+      (r) => inRange(r, lg) && deliveryMatches(r, searchBy, query),
+    );
+    const cnt = { All: base.length };
+    DELIVERY_STATUSES.forEach(
+      (st) => (cnt[st] = base.filter((r) => r.status === st).length),
     );
     const t = (r) => new Date(r.requested_at).getTime() || 0;
-    return list.sort((x, y) => (newestFirst ? t(y) - t(x) : t(x) - t(y)));
-  }, [scoped, tab, search, searchBy, newestFirst]);
+    const list = base
+      .filter((r) => tab === "All" || r.status === tab)
+      .sort((x, y) => (newestFirst ? t(y) - t(x) : t(x) - t(y)));
+    return {
+      total: list.length,
+      counts: cnt,
+      rows: list.slice(page * pageSize, page * pageSize + pageSize),
+    };
+  }, [
+    scoped,
+    lg.from,
+    lg.to,
+    searchBy,
+    query,
+    tab,
+    newestFirst,
+    page,
+    pageSize,
+  ]);
+
+  const view = supabase ? listData : localList;
+  const countsRef = useRef({});
+  if (view?.counts) countsRef.current = view.counts;
+  const counts = countsRef.current;
+  const shown = useMemo(
+    () =>
+      supabase
+        ? (view?.rows || []).map(normalizeDeliveryRow)
+        : view?.rows || [],
+    [view],
+  );
+  const listTotal = Number(view?.total) || 0;
+  const listBusy = supabase ? listLoading && !DL_CACHE.has(key) : false;
 
   async function submitRequest(d, items) {
     if (!canCreate)
@@ -103865,32 +104062,29 @@ function DeliveryPage() {
       key: "delivery_no",
       label: "Delivery No",
       render: (r) => (
-        <button
-          type="button"
-          onClick={() => navigate(`/delivery/${encodeURIComponent(r.id)}`)}
-          className="font-medium text-signal-blue hover:underline"
-        >
+        <span className="text-base font-bold text-slate-900">
           {r.delivery_no}
-        </button>
+        </span>
       ),
     },
     {
       key: "customer",
       label: "Customer",
       render: (r) => (
-        <div className="leading-tight">
-          <div className="font-medium">{r.customer_name}</div>
-          <div className="text-[11px] text-ink-600/55">
-            {fmtCustomerId(r.customer_code)}
-          </div>
-        </div>
+        <CnCustomerCell
+          value={`${r.customer_code} · ${r.customer_name}`}
+          phone={r.customer_phone || r.receiver_phone}
+        />
       ),
     },
     {
       key: "address",
       label: "Address",
       render: (r) => (
-        <div className="max-w-[240px] truncate" title={r.address_text}>
+        <div
+          className="max-w-[240px] truncate text-[15px] font-medium text-slate-800"
+          title={r.address_text}
+        >
           {r.address_text || "—"}
         </div>
       ),
@@ -103898,17 +104092,29 @@ function DeliveryPage() {
     {
       key: "tks",
       label: "Tracking Numbers",
-      render: (r) => (r.items || []).length,
+      render: (r) => (
+        <span className="text-base font-semibold text-slate-900">
+          {(r.items || []).length}
+        </span>
+      ),
     },
     {
       key: "payment",
       label: "Payment",
-      render: (r) => (r.payment_type === "cod" ? "COD" : "Wallet"),
+      render: (r) => (
+        <span className="text-[15px] font-semibold text-slate-800">
+          {r.payment_type === "cod" ? "COD" : "Wallet"}
+        </span>
+      ),
     },
     {
       key: "cash",
       label: "Cash to collect",
-      render: (r) => money(r.cash_to_collect),
+      render: (r) => (
+        <span className="text-base font-bold tabular-nums text-slate-900">
+          {money(r.cash_to_collect)}
+        </span>
+      ),
     },
     {
       key: "status",
@@ -103918,61 +104124,13 @@ function DeliveryPage() {
     {
       key: "requested_at",
       label: "Requested",
-      render: (r) => formatIso(r.requested_at),
+      render: (r) => (
+        <span className="text-[15px] font-medium text-slate-800">
+          {formatIso(r.requested_at)}
+        </span>
+      ),
     },
   ];
-
-  const actions =
-    canDispatch || canComplete || canCancel
-      ? (r) => (
-          <div className="flex gap-1.5 justify-end">
-            {r.status === "Pending" && (
-              <>
-                {canDispatch && (
-                  <button
-                    type="button"
-                    className={CT_BTN_PRIMARY + " !px-2.5 !py-1 !text-xs"}
-                    onClick={() => setDispatch(r)}
-                  >
-                    Dispatch
-                  </button>
-                )}
-                {canCancel && (
-                  <button
-                    type="button"
-                    className={CT_BTN_DANGER + " !px-2.5 !py-1 !text-xs"}
-                    onClick={() => setConfirm({ row: r, kind: "cancel" })}
-                  >
-                    Cancel
-                  </button>
-                )}
-              </>
-            )}
-            {r.status === "In Delivery" && (
-              <>
-                {canComplete && (
-                  <button
-                    type="button"
-                    className={CT_BTN_OK + " !px-2.5 !py-1 !text-xs"}
-                    onClick={() => setConfirm({ row: r, kind: "done" })}
-                  >
-                    Delivered
-                  </button>
-                )}
-                {canCancel && (
-                  <button
-                    type="button"
-                    className={CT_BTN_DANGER + " !px-2.5 !py-1 !text-xs"}
-                    onClick={() => setConfirm({ row: r, kind: "cancel" })}
-                  >
-                    Cancel
-                  </button>
-                )}
-              </>
-            )}
-          </div>
-        )
-      : undefined;
 
   const modals = (
     <>
@@ -104061,21 +104219,28 @@ function DeliveryPage() {
   }
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <h1 className="font-display font-bold text-xl text-ink-900">
-          Delivery Dashboard
-        </h1>
+    <div className="w-full min-w-0 space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="cb-page-title text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
+            Delivery Dashboard
+          </h1>
+          <p className="mt-1 text-[15px] text-slate-600">
+            Request, dispatch and track home deliveries.
+          </p>
+        </div>
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={doRefresh}
             disabled={refSpin}
             title="Refresh"
-            className="p-2 rounded-md text-ink-600/60 hover:bg-mist-100 hover:text-ink-900"
+            aria-label="Refresh"
+            className="cbx-chip justify-center"
+            style={{ width: 44, padding: 0 }}
           >
             <Icons.RefreshCw
-              size={15}
+              size={16}
               className={refSpin || loading ? "animate-spin" : ""}
             />
           </button>
@@ -104083,59 +104248,50 @@ function DeliveryPage() {
             <button
               type="button"
               onClick={() => setDrawer(true)}
-              className={CT_BTN_PRIMARY}
+              className="inline-flex h-11 items-center gap-2 rounded-xl bg-blue-600 px-5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700"
             >
-              <Plus size={14} /> Request Delivery
+              <Plus size={16} /> Request Delivery
             </button>
           )}
         </div>
       </div>
 
-      <div className={CT_CARD + " px-4 py-3 flex items-center gap-2 flex-wrap"}>
-        <Icons.CalendarDays size={15} className="text-signal-blue" />
-        <select
-          value={range}
-          onChange={(e) => setRange(e.target.value)}
-          className={INPUT_CLS + " !w-auto !py-1.5"}
-        >
-          {DELIVERY_RANGES.map((r) => (
-            <option key={r.key} value={r.key}>
-              Requested: {r.label}
-            </option>
-          ))}
-        </select>
-        <select
+      <div className="cb-surface cb-card flex flex-wrap items-center gap-3 px-4 py-3 lg:px-5">
+        <DateRangeFilter label="Requested" value={range} onChange={setRange} />
+        <CbSelect
+          compact
+          className="min-w-[180px]"
           value={courierF}
-          onChange={(e) => setCourierF(e.target.value)}
-          className={INPUT_CLS + " !w-auto !py-1.5"}
-        >
-          <option value="">All couriers</option>
-          {courierOptions.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
-        <select
+          onChange={(v) => setCourierF(v || "")}
+          allowClear
+          clearLabel="All couriers"
+          placeholder="All couriers"
+          options={courierOptions.map((c) => ({ value: c, label: c }))}
+        />
+        <CbSelect
+          compact
+          className="min-w-[170px]"
           value={payF}
-          onChange={(e) => setPayF(e.target.value)}
-          className={INPUT_CLS + " !w-auto !py-1.5"}
-        >
-          <option value="">All payments</option>
-          <option value="wallet">Wallet</option>
-          <option value="cod">COD</option>
-        </select>
+          onChange={(v) => setPayF(v || "")}
+          allowClear
+          clearLabel="All payments"
+          placeholder="All payments"
+          options={[
+            { value: "wallet", label: "Wallet" },
+            { value: "cod", label: "COD" },
+          ]}
+        />
         {filtered && (
           <button
             type="button"
             onClick={() => {
-              setRange("30d");
+              setRange({ preset: "last30", from: "", to: "" });
               setCourierF("");
               setPayF("");
             }}
-            className="inline-flex items-center gap-1 text-sm font-medium text-signal-red bg-signal-red/10 hover:bg-signal-red/15 rounded-md px-3 py-1.5"
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-red-50 px-4 text-sm font-semibold text-red-600 hover:bg-red-100"
           >
-            <X size={13} /> Clear
+            <X size={14} /> Clear
           </button>
         )}
       </div>
@@ -104181,58 +104337,85 @@ function DeliveryPage() {
       )}
 
       {(report === "all" || report === "pending") && (
-        <div id="delivery-list" className={CT_CARD}>
-          <div className="flex items-center justify-between flex-wrap gap-3 px-4 pt-3 border-b border-mist-200">
-            <div className="flex gap-1 overflow-x-auto">
+        <div id="delivery-list" className="cb-surface cb-card">
+          <div className="flex items-center justify-between flex-wrap gap-3 px-4 py-3 lg:px-5 border-b border-mist-200">
+            <div className="inline-flex flex-wrap rounded-xl bg-slate-100 p-1">
               {["All", ...DELIVERY_STATUSES].map((t) => (
                 <button
                   key={t}
                   type="button"
                   onClick={() => setTab(t)}
-                  className={`px-3 py-2 text-sm whitespace-nowrap cbx-tabline border-b-2 -mb-px ${tab === t ? "border-signal-blue text-signal-blue font-medium" : "border-transparent text-ink-600/60 hover:border-signal-blue hover:text-signal-blue"}`}
+                  className={`rounded-lg px-4 py-1.5 text-sm font-semibold whitespace-nowrap transition ${tab === t ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"}`}
                 >
-                  {t} <span className="text-xs opacity-60">{counts[t]}</span>
+                  {t}{" "}
+                  <span className="ml-1 text-xs tabular-nums opacity-60">
+                    {counts[t]}
+                  </span>
                 </button>
               ))}
             </div>
-            <div className="pb-2 flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-2 flex-wrap">
               <DeliverySearchBar
                 field={searchBy}
                 setField={setSearchBy}
                 value={search}
                 setValue={setSearch}
+                onSubmit={submitSearch}
               />
+              <DateRangeFilter
+                label="Created At"
+                value={listRange}
+                onChange={setListRange}
+              />
+              {(search || query || lg.from || lg.to) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch("");
+                    setQuery("");
+                    setListRange(EMPTY_DATE_RANGE);
+                  }}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-red-50 px-4 text-sm font-semibold text-red-600 hover:bg-red-100"
+                >
+                  <X size={14} /> Clear
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setNewestFirst((v) => !v)}
-                className="inline-flex items-center gap-1.5 text-sm text-ink-600/70 hover:text-ink-900 px-2 py-2 whitespace-nowrap"
+                className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"
               >
                 <Icons.ArrowUpDown size={14} />
                 {newestFirst ? "Newest first" : "Oldest first"}
               </button>
             </div>
           </div>
-          {search.trim() && (
-            <div className="px-4 py-2 text-xs text-ink-600/60 border-b border-mist-200">
-              {shown.length} result{shown.length === 1 ? "" : "s"} for “
-              {search.trim()}”
+          {listErr && (
+            <div className="px-4 py-3 text-sm text-red-600 bg-red-50 border-b border-red-100">
+              {listErr}
             </div>
           )}
           <DataTable
             columns={columns}
             rows={shown}
-            loading={loading || refSpin}
-            rowActions={actions}
+            loading={loading || refSpin || listBusy}
+            skeletonRows={6}
             rowKey={(r) => r.id}
             onRowClick={(r) =>
               navigate(`/delivery/${encodeURIComponent(r.id)}`)
             }
+            emptyTitle="No deliveries found"
+            emptyHint="Try another date, tab or search."
           />
-          {!loading && shown.length === 0 && (
-            <div className="text-center text-sm text-ink-600/55 py-10">
-              No deliveries found
-            </div>
-          )}
+          <PaginationBar
+            page={page}
+            pageCount={Math.max(1, Math.ceil(listTotal / pageSize))}
+            total={listTotal}
+            shown={shown.length}
+            onPage={setPage}
+            pageSize={pageSize}
+            onPageSize={(sz) => setPageSize(sz)}
+          />
         </div>
       )}
 
