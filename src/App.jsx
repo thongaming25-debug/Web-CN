@@ -82957,7 +82957,7 @@ function DeletedShipmentDetail({ id, onClose, onChanged }) {
   const fields = [
     ["Tracking Number", data?.tk],
     ["Customer", p.customer],
-    ["Status", p.status],
+    ["Status", p.status ? <StatusBadge label={p.status} /> : ""],
     ["Shipping Method", p.shipping_method],
     ["Product", p.product_name],
     ["Weight (kg)", p.weight_kg ?? p.weight],
@@ -83058,7 +83058,7 @@ function DeletedShipmentDetail({ id, onClose, onChanged }) {
               <div key={k}>
                 <div className="text-xs text-slate-500">{k}</div>
                 <div className="text-sm font-semibold text-slate-900 break-words">
-                  {String(v)}
+                  {typeof v === "object" ? v : String(v)}
                 </div>
               </div>
             ))}
@@ -83079,9 +83079,11 @@ function DeletedShipmentDetail({ id, onClose, onChanged }) {
                   className="flex items-start justify-between gap-3 px-3 py-2 text-sm"
                 >
                   <div>
-                    <div className="font-medium text-slate-900">{h.status}</div>
+                    <StatusBadge label={h.status} />
                     {h.remark && (
-                      <div className="text-xs text-slate-500">{h.remark}</div>
+                      <div className="mt-1 text-xs text-slate-500">
+                        {h.remark}
+                      </div>
                     )}
                   </div>
                   <div className="whitespace-nowrap text-right text-xs text-slate-500">
@@ -83092,6 +83094,275 @@ function DeletedShipmentDetail({ id, onClose, onChanged }) {
               ))}
             </div>
           </div>
+        </div>
+      )}
+    </AppModal>
+  );
+}
+
+function OldDeletedShipments() {
+  const [q, setQ] = useState("");
+  const [draft, setDraft] = useState("");
+  const [page, setPage] = useState(0);
+  const [size, setSize] = useState(15);
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState("");
+  const [tk, setTk] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    setErr("");
+    supabase
+      .rpc("old_deleted_shipments_page", {
+        p_search: q,
+        p_limit: size,
+        p_offset: page * size,
+      })
+      .then(({ data: d, error }) => {
+        if (!alive) return;
+        if (error) setErr(error.message || "Could not load.");
+        else setData(d);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [q, page, size]);
+  const rows = data?.rows || [];
+  const total = Number(data?.total) || 0;
+  const cols = [
+    {
+      key: "tk",
+      label: "Tracking Number",
+      render: (r) => <span className="font-semibold text-ink-900">{r.tk}</span>,
+    },
+    {
+      key: "customer",
+      label: "Customer",
+      render: (r) => <span className="text-ink-900">{r.customer || "—"}</span>,
+    },
+    {
+      key: "method",
+      label: "Shipping Method",
+      render: (r) => (
+        <span className="text-ink-900">{r.shipping_method || "—"}</span>
+      ),
+    },
+    {
+      key: "status",
+      label: "Last Status",
+      render: (r) => <StatusBadge label={r.last_status || "—"} />,
+    },
+    {
+      key: "hist",
+      label: "History",
+      render: (r) => (
+        <span className="tabular-nums text-ink-900">
+          {r.history_count} rows
+        </span>
+      ),
+    },
+    {
+      key: "at",
+      label: "Deleted",
+      render: (r) =>
+        r.deleted_at ? (
+          <div className="whitespace-nowrap">
+            <div className="text-ink-900">{fmtIsoDayTime(r.deleted_at)}</div>
+            <div className="text-xs text-ink-600/70">
+              by {r.deleted_by_name || "Unknown"}
+            </div>
+          </div>
+        ) : (
+          <span className="text-xs text-slate-400">
+            Unknown (last activity {fmtIsoDayTime(r.last_at)})
+          </span>
+        ),
+    },
+  ];
+  return (
+    <div className="space-y-4">
+      {err && (
+        <div className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
+          {err}
+        </div>
+      )}
+      <div className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800">
+        Deleted before archiving started. Only the status history is kept, so
+        these cannot be restored.
+      </div>
+      <div className="cb-surface cb-card">
+        <div className="flex items-center gap-3 flex-wrap px-4 lg:px-5 py-3 border-b border-mist-200">
+          <div className="flex h-10 min-w-[260px] items-center rounded-xl border border-slate-200 bg-white focus-within:border-blue-500 sm:w-[340px]">
+            <input
+              value={draft}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                if (!e.target.value.trim() && q) {
+                  setQ("");
+                  setPage(0);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  setQ(draft.trim());
+                  setPage(0);
+                }
+              }}
+              placeholder="Search Tracking Number or customer"
+              style={{ outline: "none", boxShadow: "none", border: 0 }}
+              className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm placeholder:text-slate-400"
+            />
+            <button
+              type="button"
+              aria-label="Search"
+              onClick={() => {
+                setQ(draft.trim());
+                setPage(0);
+              }}
+              className="flex h-full w-10 items-center justify-center border-l border-slate-200 text-slate-400 hover:text-signal-blue"
+            >
+              <Search size={15} />
+            </button>
+          </div>
+        </div>
+        <DataTable
+          columns={cols}
+          rows={rows}
+          loading={!data && !err}
+          skeletonRows={5}
+          onRowClick={(r) => setTk(r.tk)}
+          emptyTitle="No old deleted shipments"
+          emptyHint=""
+        />
+        <PaginationBar
+          page={page}
+          pageCount={Math.max(1, Math.ceil(total / size))}
+          total={total}
+          shown={rows.length}
+          onPage={setPage}
+          pageSize={size}
+          onPageSize={(sz) => {
+            setSize(sz);
+            setPage(0);
+          }}
+        />
+      </div>
+      {tk && <OldDeletedHistoryModal tk={tk} onClose={() => setTk(null)} />}
+    </div>
+  );
+}
+
+function OldDeletedHistoryModal({ tk, onClose }) {
+  const [d, setD] = useState(null);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    let alive = true;
+    supabase
+      .rpc("old_deleted_shipment_history", { p_tk: tk })
+      .then(({ data, error }) => {
+        if (!alive) return;
+        if (error) setErr(error.message || "Could not load.");
+        else setD(data);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [tk]);
+  const au = d?.audit;
+  return (
+    <AppModal
+      title={`Deleted: ${tk}`}
+      subtitle={
+        au
+          ? `Deleted by ${au.by || "Unknown"} · ${fmtIsoDayTime(au.deleted_at)}`
+          : "Deleted before audit logging"
+      }
+      className="cbx-modal-fin cbx-modal-fin-lg"
+      onClose={onClose}
+      error={err}
+      footer={
+        <button type="button" className="cbx-btn" onClick={onClose}>
+          Close
+        </button>
+      }
+    >
+      {!d ? (
+        <div className="py-8 text-center text-sm text-slate-500">
+          {err ? "" : "Loading…"}
+        </div>
+      ) : (
+        <div className="space-y-5">
+          {au?.data && (
+            <div className="grid grid-cols-2 gap-x-6 gap-y-3">
+              {[
+                ["Customer", au.data.customer_id],
+                ["Shipping Method", au.data.shipping_method],
+                ["Status when deleted", au.data.status],
+              ]
+                .filter(([, v]) => v)
+                .map(([k, v]) => (
+                  <div key={k}>
+                    <div className="text-xs text-slate-500">{k}</div>
+                    <div className="text-sm font-semibold text-slate-900">
+                      {k === "Status when deleted" ? (
+                        <StatusBadge label={v} />
+                      ) : (
+                        String(v)
+                      )}
+                    </div>
+                  </div>
+                ))}
+            </div>
+          )}
+          <div>
+            <div className="mb-2 text-sm font-semibold text-slate-900">
+              Status History ({d.status_history.length})
+            </div>
+            <div className="max-h-64 overflow-auto rounded-xl border border-slate-200 divide-y divide-slate-100">
+              {d.status_history.map((h) => (
+                <div
+                  key={h.id}
+                  className="flex items-start justify-between gap-3 px-3 py-2 text-sm"
+                >
+                  <div>
+                    <StatusBadge label={h.status} />
+                    {h.remark && (
+                      <div className="mt-1 text-xs text-slate-500">
+                        {h.remark}
+                      </div>
+                    )}
+                  </div>
+                  <div className="whitespace-nowrap text-right text-xs text-slate-500">
+                    <div>{fmtIsoDayTime(h.created_at)}</div>
+                    {h.created_by && <div>{h.created_by}</div>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+          {d.sorting_records.length > 0 && (
+            <div>
+              <div className="mb-2 text-sm font-semibold text-slate-900">
+                Sorting ({d.sorting_records.length})
+              </div>
+              <div className="rounded-xl border border-slate-200 divide-y divide-slate-100">
+                {d.sorting_records.map((s) => (
+                  <div
+                    key={s.id}
+                    className="flex justify-between gap-3 px-3 py-2 text-sm"
+                  >
+                    <span className="text-slate-900">
+                      {s.branch_name || "—"} · {s.status || "—"}
+                    </span>
+                    <span className="text-xs text-slate-500">
+                      {s.sorted_by || ""}{" "}
+                      {s.sorted_at ? fmtIsoDayTime(s.sorted_at) : ""}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </AppModal>
@@ -83109,8 +83380,10 @@ function DeletedShipmentsPage() {
   const [spin, setSpin] = useState(false);
   const [reload, setReload] = useState(0);
   const [detailId, setDetailId] = useState(null);
+  const [tab, setTab] = useState("archive");
 
   useEffect(() => {
+    if (tab !== "archive") return undefined;
     let alive = true;
     setErr("");
     supabase
@@ -83129,7 +83402,7 @@ function DeletedShipmentsPage() {
     return () => {
       alive = false;
     };
-  }, [q, state, page, size, reload]);
+  }, [q, state, page, size, reload, tab]);
 
   const rows = data?.rows || [];
   const total = Number(data?.total) || 0;
@@ -83170,7 +83443,7 @@ function DeletedShipmentsPage() {
     {
       key: "status",
       label: "Last Status",
-      render: (r) => <span className="text-ink-900">{r.status || "—"}</span>,
+      render: (r) => <StatusBadge label={r.status || "—"} />,
     },
     {
       key: "at",
@@ -83227,108 +83500,128 @@ function DeletedShipmentsPage() {
           <Icons.RefreshCw size={16} className={spin ? "animate-spin" : ""} />
         </button>
       </div>
-      {err && (
+      <div className="mb-4 inline-flex flex-wrap rounded-xl bg-slate-100 p-1">
+        {[
+          ["archive", "Deleted Shipments"],
+          ["old", "Old Deleted (history only)"],
+        ].map(([k, label]) => (
+          <button
+            key={k}
+            type="button"
+            onClick={() => setTab(k)}
+            className={`rounded-lg px-4 py-1.5 text-sm font-semibold transition ${tab === k ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {tab === "old" && <OldDeletedShipments />}
+      {tab === "archive" && err && (
         <div className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
           {err}
         </div>
       )}
-      <div className="mb-4">
-        <StatStrip
-          items={[
-            {
-              icon: "Trash2",
-              label: "Deleted",
-              value: String(Number(data?.deleted_count) || 0),
-              tone: "red",
-            },
-            {
-              icon: "ArchiveRestore",
-              label: "Restored",
-              value: String(Number(data?.restored_count) || 0),
-              tone: "teal",
-            },
-          ]}
-        />
-      </div>
-      <div className="cb-surface cb-card">
-        <div className="flex items-center gap-3 flex-wrap px-4 lg:px-5 py-3 border-b border-mist-200">
-          <div className="flex h-10 min-w-[260px] items-center rounded-xl border border-slate-200 bg-white focus-within:border-blue-500 sm:w-[340px]">
-            <input
-              value={draft}
-              onChange={(e) => {
-                setDraft(e.target.value);
-                if (!e.target.value.trim() && q) {
-                  setQ("");
-                  setPage(0);
-                }
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  setQ(draft.trim());
-                  setPage(0);
-                }
-              }}
-              placeholder="Search Tracking Number, customer or product"
-              style={{ outline: "none", boxShadow: "none", border: 0 }}
-              className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm placeholder:text-slate-400"
+      {tab === "archive" && (
+        <>
+          <div className="mb-4">
+            <StatStrip
+              items={[
+                {
+                  icon: "Trash2",
+                  label: "Deleted",
+                  value: String(Number(data?.deleted_count) || 0),
+                  tone: "red",
+                },
+                {
+                  icon: "ArchiveRestore",
+                  label: "Restored",
+                  value: String(Number(data?.restored_count) || 0),
+                  tone: "teal",
+                },
+              ]}
             />
-            <button
-              type="button"
-              aria-label="Search"
-              onClick={() => {
-                setQ(draft.trim());
+          </div>
+          <div className="cb-surface cb-card">
+            <div className="flex items-center gap-3 flex-wrap px-4 lg:px-5 py-3 border-b border-mist-200">
+              <div className="flex h-10 min-w-[260px] items-center rounded-xl border border-slate-200 bg-white focus-within:border-blue-500 sm:w-[340px]">
+                <input
+                  value={draft}
+                  onChange={(e) => {
+                    setDraft(e.target.value);
+                    if (!e.target.value.trim() && q) {
+                      setQ("");
+                      setPage(0);
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      setQ(draft.trim());
+                      setPage(0);
+                    }
+                  }}
+                  placeholder="Search Tracking Number, customer or product"
+                  style={{ outline: "none", boxShadow: "none", border: 0 }}
+                  className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm placeholder:text-slate-400"
+                />
+                <button
+                  type="button"
+                  aria-label="Search"
+                  onClick={() => {
+                    setQ(draft.trim());
+                    setPage(0);
+                  }}
+                  className="flex h-full w-10 items-center justify-center border-l border-slate-200 text-slate-400 hover:text-signal-blue"
+                >
+                  <Search size={15} />
+                </button>
+              </div>
+              <CbSelect
+                compact
+                className="min-w-[170px]"
+                value={state}
+                onChange={(v) => {
+                  setState(v || "all");
+                  setPage(0);
+                }}
+                placeholder="State"
+                options={[
+                  { value: "deleted", label: "Deleted" },
+                  { value: "restored", label: "Restored" },
+                  { value: "all", label: "All" },
+                ]}
+              />
+            </div>
+            <DataTable
+              columns={cols}
+              rows={rows}
+              loading={!data && !err}
+              skeletonRows={5}
+              onRowClick={(r) => setDetailId(r.id)}
+              emptyTitle="No deleted shipments"
+              emptyHint="Tracking Numbers you delete will appear here."
+            />
+            <PaginationBar
+              page={page}
+              pageCount={Math.max(1, Math.ceil(total / size))}
+              total={total}
+              shown={rows.length}
+              onPage={setPage}
+              pageSize={size}
+              onPageSize={(sz) => {
+                setSize(sz);
                 setPage(0);
               }}
-              className="flex h-full w-10 items-center justify-center border-l border-slate-200 text-slate-400 hover:text-signal-blue"
-            >
-              <Search size={15} />
-            </button>
+            />
           </div>
-          <CbSelect
-            compact
-            className="min-w-[170px]"
-            value={state}
-            onChange={(v) => {
-              setState(v || "all");
-              setPage(0);
-            }}
-            placeholder="State"
-            options={[
-              { value: "deleted", label: "Deleted" },
-              { value: "restored", label: "Restored" },
-              { value: "all", label: "All" },
-            ]}
-          />
-        </div>
-        <DataTable
-          columns={cols}
-          rows={rows}
-          loading={!data && !err}
-          skeletonRows={5}
-          onRowClick={(r) => setDetailId(r.id)}
-          emptyTitle="No deleted shipments"
-          emptyHint="Tracking Numbers you delete will appear here."
-        />
-        <PaginationBar
-          page={page}
-          pageCount={Math.max(1, Math.ceil(total / size))}
-          total={total}
-          shown={rows.length}
-          onPage={setPage}
-          pageSize={size}
-          onPageSize={(sz) => {
-            setSize(sz);
-            setPage(0);
-          }}
-        />
-      </div>
-      {detailId && (
-        <DeletedShipmentDetail
-          id={detailId}
-          onClose={() => setDetailId(null)}
-          onChanged={() => setReload((v) => v + 1)}
-        />
+          {detailId && (
+            <DeletedShipmentDetail
+              id={detailId}
+              onClose={() => setDetailId(null)}
+              onChanged={() => setReload((v) => v + 1)}
+            />
+          )}
+        </>
       )}
     </div>
   );
