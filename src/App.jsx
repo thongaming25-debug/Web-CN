@@ -3433,6 +3433,14 @@ const PERMISSION_GROUPS = [
       ["tk.process", "Advance Tracking Number Status"],
       ["tk.remeasure", "Re-measure Tracking Number (Cambodia)"],
       ["tk.freight_override", "Override Freight Fee"],
+      [
+        "deleted_shipment.view",
+        "Deleted Shipments: view deleted Tracking Numbers (menu & list)",
+      ],
+      [
+        "deleted_shipment.restore",
+        "Deleted Shipments: restore a deleted Tracking Number",
+      ],
     ],
   },
   {
@@ -3713,7 +3721,7 @@ const PATH_VIEW = {
   "/withdrawals": "withdrawal.view",
   "/payments": "payment.view",
   "/cash-handover": "cash.handover",
-  "/deleted-shipments": "tk.delete",
+  "/deleted-shipments": "deleted_shipment.view",
   "/payment-gateway": "payment_gateway.view",
   "/devices": "devices.view",
   "/service-charge": "service_charge.view",
@@ -82913,6 +82921,8 @@ function CashHandoverDetail({ id, onClose, onChanged }) {
 // history + sorting records in `packages_deleted`; Restore puts them back.
 // ============================================================
 function DeletedShipmentDetail({ id, onClose, onChanged }) {
+  const { user } = useAuth();
+  const mayRestore = hasPermission(user, "deleted_shipment.restore");
   const [data, setData] = useState(null);
   const [err, setErr] = useState("");
   const [confirming, setConfirming] = useState(false);
@@ -82973,7 +82983,7 @@ function DeletedShipmentDetail({ id, onClose, onChanged }) {
     ["Created By", p.created_by],
     ["Created At", p.created_at ? fmtIsoDayTime(p.created_at) : ""],
   ].filter(([, v]) => v !== undefined && v !== null && v !== "");
-  const canRestore = data && !data.restored_at;
+  const canRestore = mayRestore && data && !data.restored_at;
 
   return (
     <AppModal
