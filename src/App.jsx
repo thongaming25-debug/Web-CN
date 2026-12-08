@@ -3214,6 +3214,11 @@ const NAV_SECTIONS = [
         icon: "PackageSearch",
         path: "/shipment-lookup",
       },
+      {
+        label: "Deleted Shipments",
+        icon: "Trash2",
+        path: "/deleted-shipments",
+      },
     ],
   },
   {
@@ -3708,6 +3713,7 @@ const PATH_VIEW = {
   "/withdrawals": "withdrawal.view",
   "/payments": "payment.view",
   "/cash-handover": "cash.handover",
+  "/deleted-shipments": "tk.delete",
   "/payment-gateway": "payment_gateway.view",
   "/devices": "devices.view",
   "/service-charge": "service_charge.view",
@@ -10770,7 +10776,12 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
           `${tkTrim} was created and added to Packages / Tracking Number.`,
         ),
       );
-      setDone({ saved, photoWarning, order: newOrder });
+      setDone({
+        saved,
+        photoWarning,
+        order: newOrder,
+        isParseLink: !!cnOrderNo,
+      });
     } catch (err) {
       // TK not saved → don't leave an empty Order behind.
       if (!saved) await rollbackNewOrder(newOrder);
@@ -10861,11 +10872,14 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
             onClick={() => {
               onClose();
               // Parse Link -> its Parse Link Order detail; Shipment -> Tracking Number detail.
-              const cnNo =
-                done.order?.order_no ||
-                (done.saved?.cn_order_id
-                  ? CN_ORDER_NO_BY_ID[done.saved.cn_order_id]
-                  : "");
+              // A Shipment also gets its own Order ID, so only go to the Parse Link
+              // page when this TK really belongs to a Parse Link order.
+              const cnNo = done.isParseLink
+                ? done.order?.order_no ||
+                  (done.saved?.cn_order_id
+                    ? CN_ORDER_NO_BY_ID[done.saved.cn_order_id]
+                    : "")
+                : "";
               navigate(
                 cnNo
                   ? `/cn-orders/${encodeURIComponent(cnNo)}`
@@ -82893,6 +82907,433 @@ function CashHandoverDetail({ id, onClose, onChanged }) {
   );
 }
 
+// ============================================================
+// pages/DeletedShipments.jsx — every Tracking Number that was deleted.
+// DB trigger `trg_archive_deleted_package` keeps the full row + its status
+// history + sorting records in `packages_deleted`; Restore puts them back.
+// ============================================================
+function DeletedShipmentDetail({ id, onClose, onChanged }) {
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    supabase
+      .rpc("deleted_shipment_detail", { p_id: id })
+      .then(({ data: d, error }) => {
+        if (!alive) return;
+        if (error) setErr(error.message || "Could not load this record.");
+        else setData(d);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [id]);
+
+  async function restore() {
+    if (busy) return;
+    setBusy(true);
+    setErr("");
+    const { data: res, error } = await supabase.rpc(
+      "restore_deleted_shipment",
+      { p_id: id },
+    );
+    setBusy(false);
+    if (error) {
+      setErr(error.message || "Could not restore this Tracking Number.");
+      return;
+    }
+    emitCBToast(
+      "ok",
+      "Shipment restored",
+      `${res?.tk || data?.tk} is back with ${res?.history_restored ?? 0} history rows.`,
+    );
+    onChanged();
+    onClose();
+  }
+
+  const p = data?.package_data || {};
+  const fields = [
+    ["Tracking Number", data?.tk],
+    ["Customer", p.customer],
+    ["Status", p.status],
+    ["Shipping Method", p.shipping_method],
+    ["Product", p.product_name],
+    ["Weight (kg)", p.weight_kg ?? p.weight],
+    ["CBM", p.cbm],
+    [
+      "Freight Fee",
+      p.freight_fee != null && p.freight_fee !== ""
+        ? money(Number(p.freight_fee))
+        : "",
+    ],
+    ["Origin Warehouse", p.warehouse || p.origin_wh_code],
+    ["Destination Branch", p.dest_branch_code],
+    ["Created By", p.created_by],
+    ["Created At", p.created_at ? fmtIsoDayTime(p.created_at) : ""],
+  ].filter(([, v]) => v !== undefined && v !== null && v !== "");
+  const canRestore = data && !data.restored_at;
+
+  return (
+    <AppModal
+      title={data ? `Deleted: ${data.tk}` : "Deleted Shipment"}
+      subtitle={
+        data
+          ? `Deleted by ${data.deleted_by_name || "Unknown"} · ${fmtIsoDayTime(data.deleted_at)}`
+          : ""
+      }
+      className="cbx-modal-fin cbx-modal-fin-lg"
+      onClose={onClose}
+      error={err}
+      footer={
+        confirming ? (
+          <>
+            <button
+              type="button"
+              className="cbx-btn"
+              onClick={() => setConfirming(false)}
+              disabled={busy}
+            >
+              Back
+            </button>
+            <button
+              type="button"
+              className="cbx-btn cbx-btn-primary"
+              onClick={restore}
+              disabled={busy}
+            >
+              {busy ? "Restoring…" : "Yes, Restore"}
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="cbx-btn" onClick={onClose}>
+              Close
+            </button>
+            {canRestore && (
+              <button
+                type="button"
+                className="cbx-btn cbx-btn-primary"
+                disabled={data.tk_exists_now}
+                onClick={() => setConfirming(true)}
+              >
+                Restore Shipment
+              </button>
+            )}
+          </>
+        )
+      }
+    >
+      {!data ? (
+        <div className="py-8 text-center text-sm text-slate-500">
+          {err ? "" : "Loading…"}
+        </div>
+      ) : confirming ? (
+        <div className="space-y-2 text-sm text-slate-700">
+          <p>
+            Restore <b>{data.tk}</b> with its full details,{" "}
+            {data.status_history?.length || 0} status history rows and{" "}
+            {data.sorting_records?.length || 0} sorting records?
+          </p>
+          <p className="text-slate-500">
+            It will appear again in Packages / Tracking Number with its previous
+            status.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-5">
+          {data.restored_at && (
+            <div className="rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+              Restored on {fmtIsoDayTime(data.restored_at)}.
+            </div>
+          )}
+          {!data.restored_at && data.tk_exists_now && (
+            <div className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-700">
+              This Tracking Number exists again, so it cannot be restored.
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-x-6 gap-y-3">
+            {fields.map(([k, v]) => (
+              <div key={k}>
+                <div className="text-xs text-slate-500">{k}</div>
+                <div className="text-sm font-semibold text-slate-900 break-words">
+                  {String(v)}
+                </div>
+              </div>
+            ))}
+          </div>
+          <div>
+            <div className="mb-2 text-sm font-semibold text-slate-900">
+              Status History ({data.status_history?.length || 0})
+            </div>
+            <div className="max-h-56 overflow-auto rounded-xl border border-slate-200 divide-y divide-slate-100">
+              {(data.status_history || []).length === 0 && (
+                <div className="px-3 py-3 text-sm text-slate-500">
+                  No history.
+                </div>
+              )}
+              {(data.status_history || []).map((h) => (
+                <div
+                  key={h.id}
+                  className="flex items-start justify-between gap-3 px-3 py-2 text-sm"
+                >
+                  <div>
+                    <div className="font-medium text-slate-900">{h.status}</div>
+                    {h.remark && (
+                      <div className="text-xs text-slate-500">{h.remark}</div>
+                    )}
+                  </div>
+                  <div className="whitespace-nowrap text-right text-xs text-slate-500">
+                    <div>{fmtIsoDayTime(h.created_at)}</div>
+                    {h.created_by && <div>{h.created_by}</div>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </AppModal>
+  );
+}
+
+function DeletedShipmentsPage() {
+  const [q, setQ] = useState("");
+  const [draft, setDraft] = useState("");
+  const [state, setState] = useState("deleted");
+  const [page, setPage] = useState(0);
+  const [size, setSize] = useState(15);
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState("");
+  const [spin, setSpin] = useState(false);
+  const [reload, setReload] = useState(0);
+  const [detailId, setDetailId] = useState(null);
+
+  useEffect(() => {
+    let alive = true;
+    setErr("");
+    supabase
+      .rpc("deleted_shipments_page", {
+        p_search: q,
+        p_state: state,
+        p_limit: size,
+        p_offset: page * size,
+      })
+      .then(({ data: d, error }) => {
+        if (!alive) return;
+        setSpin(false);
+        if (error) setErr(error.message || "Could not load deleted shipments.");
+        else setData(d);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [q, state, page, size, reload]);
+
+  const rows = data?.rows || [];
+  const total = Number(data?.total) || 0;
+  const cols = [
+    {
+      key: "tk",
+      label: "Tracking Number",
+      render: (r) => (
+        <div>
+          <div className="font-semibold text-ink-900">{r.tk}</div>
+          <div className="text-xs text-ink-600/70">{r.product_name || "—"}</div>
+        </div>
+      ),
+    },
+    {
+      key: "type",
+      label: "Type",
+      render: (r) => (
+        <span
+          className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${r.is_parse_link ? "bg-violet-50 text-violet-700" : "bg-emerald-50 text-emerald-700"}`}
+        >
+          {r.is_parse_link ? "Parse Link" : "Shipment"}
+        </span>
+      ),
+    },
+    {
+      key: "customer",
+      label: "Customer",
+      render: (r) => <span className="text-ink-900">{r.customer || "—"}</span>,
+    },
+    {
+      key: "method",
+      label: "Shipping Method",
+      render: (r) => (
+        <span className="text-ink-900">{r.shipping_method || "—"}</span>
+      ),
+    },
+    {
+      key: "status",
+      label: "Last Status",
+      render: (r) => <span className="text-ink-900">{r.status || "—"}</span>,
+    },
+    {
+      key: "at",
+      label: "Deleted",
+      render: (r) => (
+        <div className="whitespace-nowrap">
+          <div className="text-ink-900">{fmtIsoDayTime(r.deleted_at)}</div>
+          <div className="text-xs text-ink-600/70">
+            by {r.deleted_by_name || "Unknown"}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "state",
+      label: "State",
+      render: (r) =>
+        r.restored_at ? (
+          <span className="inline-flex rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
+            Restored
+          </span>
+        ) : (
+          <span className="inline-flex rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-600">
+            Deleted
+          </span>
+        ),
+    },
+  ];
+
+  return (
+    <div className="w-full min-w-0">
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="cb-page-title text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
+            Deleted Shipments
+          </h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Every deleted Tracking Number is kept here. Open one to see its
+            details or restore it.
+          </p>
+        </div>
+        <button
+          type="button"
+          title="Refresh"
+          aria-label="Refresh"
+          onClick={() => {
+            setSpin(true);
+            setReload((v) => v + 1);
+          }}
+          disabled={spin}
+          className="cbx-chip justify-center"
+          style={{ width: 44, padding: 0 }}
+        >
+          <Icons.RefreshCw size={16} className={spin ? "animate-spin" : ""} />
+        </button>
+      </div>
+      {err && (
+        <div className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
+          {err}
+        </div>
+      )}
+      <div className="mb-4">
+        <StatStrip
+          items={[
+            {
+              icon: "Trash2",
+              label: "Deleted",
+              value: String(Number(data?.deleted_count) || 0),
+              tone: "red",
+            },
+            {
+              icon: "ArchiveRestore",
+              label: "Restored",
+              value: String(Number(data?.restored_count) || 0),
+              tone: "teal",
+            },
+          ]}
+        />
+      </div>
+      <div className="cb-surface cb-card">
+        <div className="flex items-center gap-3 flex-wrap px-4 lg:px-5 py-3 border-b border-mist-200">
+          <div className="flex h-10 min-w-[260px] items-center rounded-xl border border-slate-200 bg-white focus-within:border-blue-500 sm:w-[340px]">
+            <input
+              value={draft}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                if (!e.target.value.trim() && q) {
+                  setQ("");
+                  setPage(0);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  setQ(draft.trim());
+                  setPage(0);
+                }
+              }}
+              placeholder="Search Tracking Number, customer or product"
+              style={{ outline: "none", boxShadow: "none", border: 0 }}
+              className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm placeholder:text-slate-400"
+            />
+            <button
+              type="button"
+              aria-label="Search"
+              onClick={() => {
+                setQ(draft.trim());
+                setPage(0);
+              }}
+              className="flex h-full w-10 items-center justify-center border-l border-slate-200 text-slate-400 hover:text-signal-blue"
+            >
+              <Search size={15} />
+            </button>
+          </div>
+          <CbSelect
+            compact
+            className="min-w-[170px]"
+            value={state}
+            onChange={(v) => {
+              setState(v || "all");
+              setPage(0);
+            }}
+            placeholder="State"
+            options={[
+              { value: "deleted", label: "Deleted" },
+              { value: "restored", label: "Restored" },
+              { value: "all", label: "All" },
+            ]}
+          />
+        </div>
+        <DataTable
+          columns={cols}
+          rows={rows}
+          loading={!data && !err}
+          skeletonRows={5}
+          onRowClick={(r) => setDetailId(r.id)}
+          emptyTitle="No deleted shipments"
+          emptyHint="Tracking Numbers you delete will appear here."
+        />
+        <PaginationBar
+          page={page}
+          pageCount={Math.max(1, Math.ceil(total / size))}
+          total={total}
+          shown={rows.length}
+          onPage={setPage}
+          pageSize={size}
+          onPageSize={(sz) => {
+            setSize(sz);
+            setPage(0);
+          }}
+        />
+      </div>
+      {detailId && (
+        <DeletedShipmentDetail
+          id={detailId}
+          onClose={() => setDetailId(null)}
+          onChanged={() => setReload((v) => v + 1)}
+        />
+      )}
+    </div>
+  );
+}
+
 function CashHandoverPage() {
   const { user } = useAuth();
   const canHand = hasPermission(user, "cash.handover");
@@ -113029,6 +113470,10 @@ function AdminApp() {
               />
               <Route path="/payments" element={<PaymentsPage />} />
               <Route path="/cash-handover" element={<CashHandoverPage />} />
+              <Route
+                path="/deleted-shipments"
+                element={<DeletedShipmentsPage />}
+              />
               <Route path="/payment-gateway" element={<PaymentGatewayPage />} />
               <Route path="/devices" element={<DevicesPage />} />
               <Route path="/audit-logs" element={<AuditLogsPage />} />
@@ -113096,6 +113541,7 @@ function AdminApp() {
                     "/withdrawals", // custom page above
                     "/payment-gateway", // custom page above
                     "/cash-handover", // custom page above
+                    "/deleted-shipments", // custom page above
                     "/loyalty", // custom page above
                     "/shop/dashboard", // custom pages above
                     "/shop/reports",
