@@ -103815,7 +103815,7 @@ function FeeRatesModal({ open, onClose }) {
         onSubmit={save}
         busy={busy}
         error={err}
-        className="cbx-modal-fin"
+        className="cbx-modal-fin cbx-modal-fin-lg"
         footer={
           <>
             <button
