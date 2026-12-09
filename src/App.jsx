@@ -3486,6 +3486,11 @@ const PERMISSION_GROUPS = [
       ],
       ...crudPerms("delivery", "Delivery"),
       ["delivery.dispatch", "Delivery: Dispatch (assign driver → In Delivery)"],
+      ["courier.manage", "Delivery: Manage couriers (add / edit / deactivate)"],
+      [
+        "delivery.fee_rates",
+        "Delivery: Manage delivery fee rates (by province / district)",
+      ],
       ["delivery.complete", "Delivery: mark Delivered"],
       ["delivery.cancel", "Delivery: Cancel a delivery"],
     ],
@@ -96923,6 +96928,42 @@ function WalletTxSelectBar({ count, onDelete, onClear }) {
   );
 }
 
+// Floating bulk bar for the Delivery list (same look as the Payment page).
+function DeliverySelectBar({ count, onDispatch, onClear }) {
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === "Escape" && !document.querySelector('[role="dialog"]'))
+        onClear?.();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClear]);
+  return (
+    <div
+      role="region"
+      aria-live="polite"
+      className="cb-fade-in fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-2xl bg-slate-900 px-4 py-3 text-sm text-white shadow-2xl"
+    >
+      <span className="font-semibold">{count} selected</span>
+      <button
+        type="button"
+        onClick={onClear}
+        className="h-9 rounded-lg px-3 text-xs font-semibold text-slate-300 hover:bg-white/10 hover:text-white"
+        title="Clear selection (Esc)"
+      >
+        Clear
+      </button>
+      <button
+        type="button"
+        onClick={onDispatch}
+        className="flex h-9 items-center gap-1.5 rounded-lg bg-blue-600 px-4 text-xs font-bold text-white hover:bg-blue-700"
+      >
+        <Icons.Send size={14} /> Assign Courier &amp; Dispatch
+      </button>
+    </div>
+  );
+}
+
 function PayStatusBadge({ flow }) {
   const [label, tone] =
     flow === "refund"
@@ -101541,6 +101582,8 @@ function RequestDeliveryDrawer({ open, onClose, activeTks, onSubmit }) {
   const [addrId, setAddrId] = useState("");
   const [picked, setPicked] = useState({});
   const [fee, setFee] = useState("");
+  const [feeTouched, setFeeTouched] = useState(false);
+  const [rateFee, setRateFee] = useState(null);
   const [payType, setPayType] = useState("wallet");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
@@ -101555,6 +101598,8 @@ function RequestDeliveryDrawer({ open, onClose, activeTks, onSubmit }) {
     setAddrId("");
     setPicked({});
     setFee("");
+    setFeeTouched(false);
+    setRateFee(null);
     setPayType("wallet");
     setNote("");
     setErr("");
@@ -101584,6 +101629,29 @@ function RequestDeliveryDrawer({ open, onClose, activeTks, onSubmit }) {
   const deliveryFee = Number(fee) || 0;
   const cashToCollect = unpaid + (payType === "cod" ? deliveryFee : 0);
   const addr = (found?.addresses || []).find((a) => a.id === addrId);
+  // Auto delivery fee from the Delivery Fee Rates table (province / district).
+  useEffect(() => {
+    if (!supabase || !addr) {
+      setRateFee(null);
+      return;
+    }
+    let alive = true;
+    supabase
+      .rpc("delivery_fee_for", {
+        p_province: addr.province || "",
+        p_district: addr.district || "",
+      })
+      .then(({ data, error: e }) => {
+        if (!alive || e) return;
+        const v = data === null || data === undefined ? null : Number(data);
+        setRateFee(v);
+        if (v !== null && !feeTouched) setFee(String(v));
+      });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addr?.id]);
 
   async function search() {
     if (!query.trim()) return;
@@ -101891,10 +101959,31 @@ function RequestDeliveryDrawer({ open, onClose, activeTks, onSubmit }) {
                     min="0"
                     step="0.01"
                     value={fee}
-                    onChange={(e) => setFee(e.target.value)}
+                    onChange={(e) => {
+                      setFeeTouched(true);
+                      setFee(e.target.value);
+                    }}
                     className={DR_INPUT}
                     placeholder="0.00"
                   />
+                  {rateFee !== null && (
+                    <div className="mt-1.5 text-sm font-medium text-slate-600">
+                      Rate for this area:{" "}
+                      <b className="text-slate-900">{money(rateFee)}</b>
+                      {Number(fee) !== rateFee && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFeeTouched(false);
+                            setFee(String(rateFee));
+                          }}
+                          className="ml-2 font-semibold text-blue-600 hover:underline"
+                        >
+                          Use rate
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
                 <div>
                   <label className={DR_LABEL}>Payment Type</label>
@@ -102039,22 +102128,49 @@ function DeliveryEditModal({ row, rows, onClose, onSave }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [row?.id]);
 
+  const pickedAddr = (addrs || []).find((a) => a.id === addrId);
+  const [editRate, setEditRate] = useState(null);
+  useEffect(() => {
+    if (!supabase || !pickedAddr) {
+      setEditRate(null);
+      return;
+    }
+    let alive = true;
+    supabase
+      .rpc("delivery_fee_for", {
+        p_province: pickedAddr.province || "",
+        p_district: pickedAddr.district || "",
+      })
+      .then(({ data, error: e }) => {
+        if (alive && !e)
+          setEditRate(
+            data === null || data === undefined ? null : Number(data),
+          );
+      });
+    return () => {
+      alive = false;
+    };
+  }, [pickedAddr?.id]);
+
   if (!row) return null;
 
   const feeNum = Number(fee) || 0;
-  const picked = (addrs || []).find((a) => a.id === addrId);
+  const picked = pickedAddr;
   // Suggested fee: the latest non-zero fee used for the same branch.
   const branch = picked?.kh_branch_code || row.kh_branch_code || "";
-  const suggested = branch
-    ? Number(
-        (rows || []).find(
-          (r) =>
-            r.id !== row.id &&
-            r.kh_branch_code === branch &&
-            Number(r.delivery_fee) > 0,
-        )?.delivery_fee,
-      ) || 0
-    : 0;
+  const suggested =
+    editRate !== null && editRate > 0
+      ? editRate
+      : branch
+        ? Number(
+            (rows || []).find(
+              (r) =>
+                r.id !== row.id &&
+                r.kh_branch_code === branch &&
+                Number(r.delivery_fee) > 0,
+            )?.delivery_fee,
+          ) || 0
+        : 0;
   const unpaid = (row.items || []).reduce(
     (sum, i) => sum + (Number(i.fee_due) || 0),
     0,
@@ -102249,7 +102365,8 @@ function DeliveryEditModal({ row, rows, onClose, onSave }) {
             </div>
             {suggested > 0 && suggested !== feeNum ? (
               <div className="mt-1.5 text-sm text-slate-500">
-                Suggested {money(suggested)} for this area{" "}
+                {editRate === suggested ? "Rate" : "Suggested"}{" "}
+                {money(suggested)} for this area{" "}
                 <button
                   type="button"
                   onClick={() => setFee(String(suggested))}
@@ -102335,6 +102452,7 @@ function DeliveryDetailView({
   onDispatch,
   onDelivered,
   onCancel,
+  onFail,
 }) {
   const { findPackage } = usePackageTracking();
   const staffEmailOf = useStaffEmailOf();
@@ -102452,13 +102570,24 @@ function DeliveryDetailView({
                   </button>
                 )
               : canComplete && (
-                  <button
-                    type="button"
-                    className={CT_BTN_OK}
-                    onClick={() => onDelivered?.(row)}
-                  >
-                    Delivered
-                  </button>
+                  <>
+                    {onFail && (
+                      <button
+                        type="button"
+                        className={CT_BTN_GHOST}
+                        onClick={() => onFail(row)}
+                      >
+                        Failed
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className={CT_BTN_OK}
+                      onClick={() => onDelivered?.(row)}
+                    >
+                      Delivered
+                    </button>
+                  </>
                 )}
           </div>
         )}
@@ -102469,6 +102598,14 @@ function DeliveryDetailView({
           <div className="flex items-center gap-2 rounded-lg bg-orange-50 px-4 py-2.5 text-[15px] text-orange-700">
             <Icons.CircleDollarSign size={16} />
             The delivery fee is not set yet. Set it before dispatch.
+          </div>
+        )}
+        {row.status === "Pending" && row.attempts > 0 && (
+          <div className="flex items-center gap-2 rounded-lg bg-amber-50 px-4 py-2.5 text-[15px] font-medium text-amber-800">
+            <Icons.RotateCcw size={16} />
+            Failed attempt #{row.attempts}
+            {row.last_fail_reason ? ` · ${row.last_fail_reason}` : ""}
+            {row.scheduled_at ? ` · retry ${fmtIsoDay(row.scheduled_at)}` : ""}
           </div>
         )}
         {cancelled && (
@@ -102574,6 +102711,9 @@ function DeliveryDetailView({
             </button>
           </div>
         </div>
+
+        <DeliveryProofCard row={row} card={card} />
+        <DeliveryAttemptsCard row={row} card={card} />
 
         {/* Status stepper */}
         {!cancelled && (
@@ -102809,12 +102949,1019 @@ function DeliveryDetailView({
   );
 }
 
-function DeliveryDispatchModal({ row, onClose, onConfirm }) {
-  const [driver, setDriver] = useState("");
+// ---- Failed delivery attempts --------------------------------------------
+const DELIVERY_FAIL_REASONS = [
+  "Customer not answering",
+  "Customer not at home",
+  "Wrong or incomplete address",
+  "Customer asked to reschedule",
+  "Customer refused to accept",
+  "Cannot pay / no cash",
+  "Other",
+];
+
+function DeliveryFailModal({ row, onClose, onConfirm }) {
+  const [reason, setReason] = useState("");
+  const [note, setNote] = useState("");
+  const [again, setAgain] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   useEffect(() => {
-    setDriver("");
+    setReason("");
+    setNote("");
+    setAgain("");
+    setErr("");
+    setBusy(false);
+  }, [row]);
+  if (!row) return null;
+  async function submit(e) {
+    e.preventDefault();
+    if (busy) return;
+    if (!reason) return setErr("Please select a reason");
+    if (reason === "Other" && !note.trim()) return setErr("Please add a note");
+    setBusy(true);
+    setErr("");
+    try {
+      await onConfirm(row, {
+        reason,
+        note: note.trim(),
+        reschedule: again || null,
+      });
+      onClose();
+    } catch (ex) {
+      setErr(ex.message || "Unable to complete this action");
+      setBusy(false);
+    }
+  }
+  return (
+    <AppModal
+      title="Failed Delivery Attempt"
+      onClose={onClose}
+      onSubmit={submit}
+      busy={busy}
+      error={err}
+      className="cbx-modal-fin"
+      footer={
+        <>
+          <button
+            type="button"
+            className="cbx-btn"
+            onClick={onClose}
+            disabled={busy}
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={busy}
+            className="cbx-btn cbx-btn-danger"
+          >
+            {busy && <Icons.Loader2 size={15} className="animate-spin" />}
+            {busy ? "Processing..." : "Mark as Failed"}
+          </button>
+        </>
+      }
+    >
+      <p className="cbx-modal-text">
+        {row.delivery_no} could not be delivered
+        {row.driver ? ` by ${row.driver}` : ""}. It goes back to Pending so it
+        can be dispatched again.
+      </p>
+      <div>
+        <label className={FIN_LABEL + " mb-2 block"}>
+          Reason <span className="text-red-500">*</span>
+        </label>
+        <CbSelect
+          value={reason}
+          onChange={(v) => setReason(v || "")}
+          placeholder="Select a reason"
+          options={DELIVERY_FAIL_REASONS.map((r) => ({ value: r, label: r }))}
+        />
+      </div>
+      <div>
+        <label className={FIN_LABEL}>
+          Note {reason === "Other" && <span className="text-red-500">*</span>}
+        </label>
+        <textarea
+          rows={2}
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          placeholder="Optional"
+          className={FIN_AREA + " mt-2"}
+          style={WTU_NO_RING}
+        />
+      </div>
+      <div>
+        <label className={FIN_LABEL}>Try again on (optional)</label>
+        <input
+          type="date"
+          value={again}
+          min={localDayKey(new Date())}
+          onChange={(e) => setAgain(e.target.value)}
+          className={FIN_FIELD + " mt-2"}
+          style={WTU_NO_RING}
+        />
+      </div>
+    </AppModal>
+  );
+}
+
+function DeliveryAttemptsCard({ row, card }) {
+  const [list, setList] = useState([]);
+  useEffect(() => {
+    let alive = true;
+    if (!supabase || !(row.attempts > 0)) {
+      setList([]);
+      return undefined;
+    }
+    supabase
+      .from("delivery_attempts")
+      .select("*")
+      .eq("delivery_id", row.id)
+      .order("attempt_no", { ascending: false })
+      .then(({ data }) => alive && setList(data || []));
+    return () => {
+      alive = false;
+    };
+  }, [row.id, row.attempts]);
+  if (!(row.attempts > 0)) return null;
+  return (
+    <div className={`${card} p-5`}>
+      <div className="inline-flex items-center gap-1.5 text-sm font-semibold uppercase tracking-wide text-slate-600">
+        <Icons.RotateCcw size={14} /> Failed Attempts · {row.attempts}
+      </div>
+      <div className="mt-3 divide-y divide-slate-100">
+        {list.map((a) => (
+          <div
+            key={a.id}
+            className="flex flex-wrap items-start justify-between gap-2 py-2.5"
+          >
+            <div>
+              <div className="text-base font-bold text-slate-900">
+                #{a.attempt_no} · {a.reason}
+              </div>
+              <div className="text-sm text-slate-600">
+                {[
+                  a.courier,
+                  a.note,
+                  a.reschedule_for ? `Retry ${a.reschedule_for}` : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </div>
+            </div>
+            <div className="text-right text-sm text-slate-600">
+              <div>{formatIso(a.created_at)}</div>
+              {a.created_by && <div>{a.created_by}</div>}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ---- Proof of Delivery ---------------------------------------------------
+function DeliveredModal({ row, onClose, onConfirm }) {
+  const [receiver, setReceiver] = useState("");
+  const [cash, setCash] = useState("");
+  const [note, setNote] = useState("");
+  const [file, setFile] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    if (!row) return;
+    setReceiver(row.receiver_name || row.customer_name || "");
+    setCash(String(Number(row.cash_to_collect) || 0));
+    setNote("");
+    setFile(null);
+    setErr("");
+    setBusy(false);
+  }, [row]);
+  if (!row) return null;
+  const isCod = row.payment_type === "cod" && Number(row.cash_to_collect) > 0;
+  const expected = Number(row.cash_to_collect) || 0;
+  const collected = Number(cash);
+  const differs = isCod && Math.abs(collected - expected) > 0.004;
+
+  async function submit(e) {
+    e.preventDefault();
+    if (busy) return;
+    if (isCod && (!Number.isFinite(collected) || collected < 0))
+      return setErr("Enter the cash collected");
+    if (differs && !note.trim())
+      return setErr("Please explain why the cash collected is different");
+    if (file && file.size > 8 * 1024 * 1024)
+      return setErr("Photo is too large (max 8 MB)");
+    setBusy(true);
+    setErr("");
+    try {
+      await onConfirm(row, {
+        received_by: receiver.trim() || null,
+        cash_collected: isCod ? Math.round(collected * 100) / 100 : null,
+        pod_note: note.trim() || null,
+        file,
+      });
+      onClose();
+    } catch (ex) {
+      setErr(ex.message || "Unable to complete this action");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <AppModal
+      title="Mark as Delivered"
+      onClose={onClose}
+      onSubmit={submit}
+      busy={busy}
+      error={err}
+      className="cbx-modal-fin"
+      footer={
+        <>
+          <button
+            type="button"
+            className="cbx-btn"
+            onClick={onClose}
+            disabled={busy}
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={busy}
+            className="cbx-btn cbx-btn-primary"
+          >
+            {busy && <Icons.Loader2 size={15} className="animate-spin" />}
+            {busy ? "Processing..." : "Delivered"}
+          </button>
+        </>
+      }
+    >
+      <p className="cbx-modal-text">
+        Confirm that {row.delivery_no} has been delivered? All its Tracking
+        Numbers will be set to Completed.
+      </p>
+      <div>
+        <label className={FIN_LABEL}>Received By</label>
+        <input
+          value={receiver}
+          onChange={(e) => setReceiver(e.target.value)}
+          className={FIN_FIELD + " mt-2"}
+          style={WTU_NO_RING}
+        />
+      </div>
+      {isCod && (
+        <div>
+          <label className={FIN_LABEL}>
+            Cash Collected ($) <span className="text-red-500">*</span>
+          </label>
+          <input
+            type="number"
+            min="0"
+            step="0.01"
+            value={cash}
+            onChange={(e) => setCash(e.target.value)}
+            className={FIN_FIELD + " mt-2"}
+            style={WTU_NO_RING}
+          />
+          <p
+            className={`mt-1.5 text-sm ${differs ? "font-semibold text-amber-700" : "text-slate-600"}`}
+          >
+            Expected {money(expected)}
+            {differs ? ` · difference ${money(collected - expected)}` : ""}
+          </p>
+        </div>
+      )}
+      <div>
+        <label className={FIN_LABEL}>
+          Note {differs && <span className="text-red-500">*</span>}
+        </label>
+        <textarea
+          rows={2}
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          placeholder={differs ? "Reason for the difference" : "Optional"}
+          className={FIN_AREA + " mt-2"}
+          style={WTU_NO_RING}
+        />
+      </div>
+      <div>
+        <label className={FIN_LABEL}>Photo (optional)</label>
+        <input
+          type="file"
+          accept="image/*"
+          onChange={(e) => setFile(e.target.files?.[0] || null)}
+          className="mt-2 block w-full text-[15px] text-slate-700 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-slate-800 hover:file:bg-slate-200"
+        />
+      </div>
+    </AppModal>
+  );
+}
+
+function DeliveryProofCard({ row, card }) {
+  const [url, setUrl] = useState("");
+  useEffect(() => {
+    let alive = true;
+    setUrl("");
+    if (!supabase || !row.pod_photo_path) return undefined;
+    supabase.storage
+      .from("delivery-proof")
+      .createSignedUrl(row.pod_photo_path, 3600)
+      .then(({ data }) => alive && setUrl(data?.signedUrl || ""));
+    return () => {
+      alive = false;
+    };
+  }, [row.pod_photo_path]);
+  if (row.status !== "Delivered") return null;
+  const hasCash = row.cash_collected != null;
+  const diff = hasCash
+    ? Number(row.cash_collected) - Number(row.cash_to_collect || 0)
+    : 0;
+  return (
+    <div className={`${card} p-5`}>
+      <div className="inline-flex items-center gap-1.5 text-sm font-semibold uppercase tracking-wide text-slate-600">
+        <Icons.BadgeCheck size={14} /> Proof of Delivery
+      </div>
+      <div className="mt-3 grid gap-4 md:grid-cols-[1fr_auto]">
+        <div className="grid grid-cols-2 gap-x-6 gap-y-3">
+          <div>
+            <div className="text-sm text-slate-600">Delivered At</div>
+            <div className="text-base font-bold text-slate-900">
+              {row.delivered_at ? formatIso(row.delivered_at) : "—"}
+            </div>
+          </div>
+          <div>
+            <div className="text-sm text-slate-600">Received By</div>
+            <div className="text-base font-bold text-slate-900">
+              {row.received_by || "—"}
+            </div>
+          </div>
+          {hasCash && (
+            <div>
+              <div className="text-sm text-slate-600">Cash Collected</div>
+              <div className="text-base font-bold text-slate-900">
+                {money(row.cash_collected)}
+                {Math.abs(diff) > 0.004 && (
+                  <span className="ml-2 text-sm font-semibold text-amber-700">
+                    ({diff > 0 ? "+" : ""}
+                    {money(diff)})
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+          {row.pod_note && (
+            <div className="col-span-2">
+              <div className="text-sm text-slate-600">Note</div>
+              <div className="text-[15px] font-medium text-slate-900">
+                {row.pod_note}
+              </div>
+            </div>
+          )}
+        </div>
+        {url && (
+          <a href={url} target="_blank" rel="noreferrer" title="Open photo">
+            <img
+              src={url}
+              alt="Proof of delivery"
+              className="h-32 w-32 rounded-xl border border-slate-200 object-cover"
+            />
+          </a>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---- Driver manifest: one courier's deliveries for one day -> Excel ----
+function DeliveryManifestModal({ open, couriers, onClose }) {
+  const [courier, setCourier] = useState("");
+  const [day, setDay] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    if (open) {
+      setCourier("");
+      setDay(localDayKey(new Date()));
+      setErr("");
+      setBusy(false);
+    }
+  }, [open]);
+  if (!open) return null;
+
+  async function submit(e) {
+    e.preventDefault();
+    if (busy) return;
+    if (!courier) return setErr("Please select a courier");
+    if (!day) return setErr("Please pick a date");
+    setBusy(true);
+    setErr("");
+    try {
+      const start = new Date(`${day}T00:00:00+07:00`);
+      const end = new Date(start.getTime() + 86400000);
+      const { data, error } = await supabase
+        .from("deliveries")
+        .select("*, delivery_items(tk)")
+        .eq("driver", courier)
+        .gte("dispatched_at", start.toISOString())
+        .lt("dispatched_at", end.toISOString())
+        .order("dispatched_at", { ascending: true });
+      if (error) throw new Error(error.message);
+      if (!data?.length)
+        throw new Error("No deliveries dispatched to this courier on that day");
+      const lines = data.map((d, i) => [
+        i + 1,
+        d.delivery_no,
+        d.customer_name || d.customer || "",
+        d.customer_code || "",
+        d.receiver_name || "",
+        d.receiver_phone || d.customer_phone || d.phone || "",
+        d.address_text || d.address || "",
+        (d.delivery_items || []).map((x) => x.tk).join(", "),
+        (d.delivery_items || []).length,
+        d.payment_type === "cod" ? "COD" : "Wallet",
+        Number(d.cash_to_collect || 0),
+        d.status,
+        "",
+      ]);
+      const totalCash = lines.reduce((t, r) => t + r[10], 0);
+      lines.push([
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "TOTAL",
+        "",
+        lines.reduce((t, r) => t + r[8], 0),
+        "",
+        Number(totalCash.toFixed(2)),
+        "",
+        "",
+      ]);
+      exportTableToExcel(
+        `driver-manifest-${courier.replace(/\s+/g, "-")}-${day}.xlsx`,
+        [
+          "#",
+          "Delivery No",
+          "Customer",
+          "Customer ID",
+          "Receiver",
+          "Phone",
+          "Address",
+          "Tracking Numbers",
+          "Parcels",
+          "Payment",
+          "Cash to Collect",
+          "Status",
+          "Signature / Note",
+        ],
+        lines,
+        "Manifest",
+      );
+      onClose();
+    } catch (ex) {
+      setErr(ex.message || "Unable to export");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <AppModal
+      title="Driver Manifest"
+      onClose={onClose}
+      onSubmit={submit}
+      busy={busy}
+      error={err}
+      className="cbx-modal-fin"
+      footer={
+        <>
+          <button
+            type="button"
+            className="cbx-btn"
+            onClick={onClose}
+            disabled={busy}
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={busy}
+            className="cbx-btn cbx-btn-primary"
+          >
+            {busy && <Icons.Loader2 size={15} className="animate-spin" />}
+            {busy ? "Preparing..." : "Download Excel"}
+          </button>
+        </>
+      }
+    >
+      <p className="cbx-modal-text">
+        All deliveries dispatched to one courier on a day, with address, phone
+        and cash to collect.
+      </p>
+      <div>
+        <label className={FIN_LABEL + " mb-2 block"}>
+          Courier <span className="text-red-500">*</span>
+        </label>
+        <CbSelect
+          value={courier}
+          onChange={(v) => setCourier(v || "")}
+          placeholder="Select a courier"
+          options={couriers.map((c) => ({
+            value: c.name,
+            label: c.phone ? `${c.name} · ${c.phone}` : c.name,
+          }))}
+        />
+      </div>
+      <div>
+        <label className={FIN_LABEL}>
+          Dispatch Date <span className="text-red-500">*</span>
+        </label>
+        <input
+          type="date"
+          value={day}
+          onChange={(e) => setDay(e.target.value)}
+          className={FIN_FIELD + " mt-2"}
+          style={WTU_NO_RING}
+        />
+      </div>
+    </AppModal>
+  );
+}
+
+// ---- Couriers (riders) master list -------------------------------------
+function useCouriers() {
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const reload = React.useCallback(async () => {
+    if (!supabase) {
+      setRows([]);
+      setLoading(false);
+      return;
+    }
+    const { data } = await supabase.from("couriers").select("*").order("name");
+    setRows(data || []);
+    setLoading(false);
+  }, []);
+  useEffect(() => {
+    reload();
+  }, [reload]);
+  return { rows, loading, reload };
+}
+
+function CourierManageModal({ open, rows, onClose, onChanged, operator }) {
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    if (open) {
+      setName("");
+      setPhone("");
+      setErr("");
+    }
+  }, [open]);
+  if (!open) return null;
+
+  async function add(e) {
+    e?.preventDefault?.();
+    const n = name.trim();
+    if (!n) return setErr("Please enter the courier name");
+    if (rows.some((r) => r.name.toLowerCase() === n.toLowerCase()))
+      return setErr("This courier already exists");
+    setBusy(true);
+    setErr("");
+    const { error } = await supabase
+      .from("couriers")
+      .insert({ name: n, phone: phone.trim() || null, created_by: operator });
+    setBusy(false);
+    if (error) return setErr(error.message);
+    setName("");
+    setPhone("");
+    onChanged();
+  }
+  async function toggle(r) {
+    const { error } = await supabase
+      .from("couriers")
+      .update({ active: !r.active })
+      .eq("id", r.id);
+    if (error) return setErr(error.message);
+    onChanged();
+  }
+
+  return (
+    <AppModal
+      title="Manage Couriers"
+      onClose={onClose}
+      onSubmit={add}
+      busy={busy}
+      error={err}
+      className="cbx-modal-fin"
+      footer={
+        <>
+          <button type="button" className="cbx-btn" onClick={onClose}>
+            Close
+          </button>
+          <button
+            type="submit"
+            disabled={busy}
+            className="cbx-btn cbx-btn-primary"
+          >
+            {busy && <Icons.Loader2 size={15} className="animate-spin" />}
+            Add Courier
+          </button>
+        </>
+      }
+    >
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label className={FIN_LABEL}>
+            Courier Name <span className="text-red-500">*</span>
+          </label>
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className={FIN_FIELD + " mt-2"}
+            style={WTU_NO_RING}
+          />
+        </div>
+        <div>
+          <label className={FIN_LABEL}>Phone Number</label>
+          <input
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            className={FIN_FIELD + " mt-2"}
+            style={WTU_NO_RING}
+          />
+        </div>
+      </div>
+      <div>
+        <div className={FIN_LABEL + " mb-2"}>Couriers ({rows.length})</div>
+        <div className="max-h-64 overflow-auto rounded-xl border border-slate-200 divide-y divide-slate-100">
+          {rows.length === 0 && (
+            <div className="px-4 py-4 text-sm text-slate-600">
+              No couriers yet.
+            </div>
+          )}
+          {rows.map((r) => (
+            <div
+              key={r.id}
+              className="flex items-center justify-between gap-3 px-4 py-3"
+            >
+              <div className="min-w-0">
+                <div
+                  className={`text-base font-bold ${r.active ? "text-slate-900" : "text-slate-400 line-through"}`}
+                >
+                  {r.name}
+                </div>
+                {r.phone && (
+                  <HoverCopy value={r.phone} label="Copy phone number">
+                    <span className="text-sm text-slate-600">{r.phone}</span>
+                  </HoverCopy>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => toggle(r)}
+                className={`rounded-lg px-3 py-1.5 text-sm font-semibold ${r.active ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+              >
+                {r.active ? "Active" : "Inactive"}
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+    </AppModal>
+  );
+}
+
+// Delivery Fee Rates: default fee + per province / district overrides.
+function FeeRatesModal({ open, onClose }) {
+  const [list, setList] = useState([]);
+  const [provinces, setProvinces] = useState([]);
+  const [prov, setProv] = useState("");
+  const [dist, setDist] = useState("");
+  const [fee, setFee] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  async function load() {
+    const { data } = await supabase
+      .from("delivery_fee_rates")
+      .select("*")
+      .order("province", { nullsFirst: true })
+      .order("district", { nullsFirst: true });
+    setList(data || []);
+  }
+  useEffect(() => {
+    if (!open) return;
+    setProv("");
+    setDist("");
+    setFee("");
+    setErr("");
+    load();
+    supabase
+      .from("customer_addresses")
+      .select("province,district")
+      .limit(1000)
+      .then(({ data }) => {
+        const m = new Map();
+        (data || []).forEach((a) => {
+          const k = String(a.province || "").trim();
+          if (k && !m.has(k.toLowerCase())) m.set(k.toLowerCase(), k);
+        });
+        setProvinces([...m.values()].sort());
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  if (!open) return null;
+
+  async function add(e) {
+    e?.preventDefault?.();
+    const f = Number(fee);
+    if (fee === "" || !(f >= 0)) return setErr("Please enter a valid fee");
+    if (dist.trim() && !prov.trim())
+      return setErr("Enter a province when a district is set");
+    setBusy(true);
+    setErr("");
+    const { error } = await supabase
+      .from("delivery_fee_rates")
+      .insert({
+        province: prov.trim() || null,
+        district: dist.trim() || null,
+        fee: f,
+      });
+    setBusy(false);
+    if (error)
+      return setErr(
+        /duplicate|unique/i.test(error.message)
+          ? "A rate for this area already exists"
+          : error.message,
+      );
+    setProv("");
+    setDist("");
+    setFee("");
+    load();
+  }
+  async function patchRate(r, p) {
+    const { error } = await supabase
+      .from("delivery_fee_rates")
+      .update({ ...p, updated_at: new Date().toISOString() })
+      .eq("id", r.id);
+    if (error) return setErr(error.message);
+    load();
+  }
+  async function remove(r) {
+    const { error } = await supabase
+      .from("delivery_fee_rates")
+      .delete()
+      .eq("id", r.id);
+    if (error) return setErr(error.message);
+    load();
+  }
+  const areaOf = (r) =>
+    r.province
+      ? r.district
+        ? `${r.province} · ${r.district}`
+        : r.province
+      : "All other areas (default)";
+
+  return (
+    <AppModal
+      title="Delivery Fee Rates"
+      onClose={onClose}
+      onSubmit={add}
+      busy={busy}
+      error={err}
+      className="cbx-modal-fin"
+      footer={
+        <>
+          <button type="button" className="cbx-btn" onClick={onClose}>
+            Close
+          </button>
+          <button
+            type="submit"
+            disabled={busy}
+            className="cbx-btn cbx-btn-primary"
+          >
+            {busy && <Icons.Loader2 size={15} className="animate-spin" />}
+            Add Rate
+          </button>
+        </>
+      }
+    >
+      <p className="cbx-modal-text">
+        The fee is filled in automatically when requesting a delivery. The most
+        specific match wins: District, then Province, then Default. Leave
+        Province empty to set the default fee.
+      </p>
+      <div className="grid grid-cols-3 gap-3">
+        <div>
+          <label className={FIN_LABEL}>Province</label>
+          <input
+            list="fee-provinces"
+            value={prov}
+            onChange={(e) => setProv(e.target.value)}
+            className={FIN_FIELD + " mt-2"}
+            style={WTU_NO_RING}
+            placeholder="Default"
+          />
+          <datalist id="fee-provinces">
+            {provinces.map((p) => (
+              <option key={p} value={p} />
+            ))}
+          </datalist>
+        </div>
+        <div>
+          <label className={FIN_LABEL}>District</label>
+          <input
+            value={dist}
+            onChange={(e) => setDist(e.target.value)}
+            className={FIN_FIELD + " mt-2"}
+            style={WTU_NO_RING}
+            placeholder="Optional"
+          />
+        </div>
+        <div>
+          <label className={FIN_LABEL}>
+            Fee ($) <span className="text-red-500">*</span>
+          </label>
+          <input
+            type="number"
+            min="0"
+            step="0.01"
+            value={fee}
+            onChange={(e) => setFee(e.target.value)}
+            className={FIN_FIELD + " mt-2"}
+            style={WTU_NO_RING}
+          />
+        </div>
+      </div>
+      <div>
+        <div className={FIN_LABEL + " mb-2"}>Rates ({list.length})</div>
+        <div className="max-h-64 overflow-auto rounded-xl border border-slate-200 divide-y divide-slate-100">
+          {list.length === 0 && (
+            <div className="px-4 py-4 text-sm text-slate-600">
+              No rates yet.
+            </div>
+          )}
+          {list.map((r) => (
+            <div
+              key={r.id}
+              className="flex items-center justify-between gap-3 px-4 py-3"
+            >
+              <div
+                className={`min-w-0 text-base font-bold ${r.active ? "text-slate-900" : "text-slate-400 line-through"}`}
+              >
+                {areaOf(r)}
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  defaultValue={r.fee}
+                  key={r.id + ":" + r.fee}
+                  onBlur={(e) => {
+                    const v = Number(e.target.value);
+                    if (e.target.value !== "" && v >= 0 && v !== Number(r.fee))
+                      patchRate(r, { fee: v });
+                  }}
+                  className="h-9 w-24 rounded-lg border border-slate-200 px-2 text-right text-base font-bold tabular-nums"
+                  style={WTU_NO_RING}
+                />
+                <button
+                  type="button"
+                  onClick={() => patchRate(r, { active: !r.active })}
+                  className={`rounded-lg px-3 py-1.5 text-sm font-semibold ${r.active ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+                >
+                  {r.active ? "Active" : "Inactive"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => remove(r)}
+                  title="Delete rate"
+                  className="rounded-lg p-2 text-slate-500 hover:bg-red-50 hover:text-red-600"
+                >
+                  <Icons.Trash2 size={16} />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </AppModal>
+  );
+}
+
+// Courier picker shared by the single and bulk Dispatch modals.
+function CourierPick({ couriers, value, onChange }) {
+  const active = couriers.filter((c) => c.active);
+  if (!active.length)
+    return (
+      <input
+        value={value?.name || ""}
+        onChange={(e) => onChange({ id: null, name: e.target.value })}
+        placeholder="Courier name"
+        className="cbx-input"
+        autoFocus
+      />
+    );
+  return (
+    <CbSelect
+      value={value?.id || ""}
+      onChange={(v) => {
+        const c = active.find((x) => x.id === v);
+        onChange(c ? { id: c.id, name: c.name } : null);
+      }}
+      placeholder="Select a courier"
+      options={active.map((c) => ({
+        value: c.id,
+        label: c.phone ? `${c.name} · ${c.phone}` : c.name,
+      }))}
+    />
+  );
+}
+
+function BulkDispatchModal({ rows, couriers, onClose, onConfirm }) {
+  const [courier, setCourier] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  if (!rows?.length) return null;
+  const ready = rows.filter(
+    (r) => r.status === "Pending" && Number(r.delivery_fee) > 0,
+  );
+  const skipped = rows.length - ready.length;
+  async function submit(e) {
+    e.preventDefault();
+    if (busy) return;
+    if (!courier?.name?.trim()) return setErr("Please select a courier");
+    setBusy(true);
+    setErr("");
+    try {
+      await onConfirm(ready, courier);
+      onClose();
+    } catch (ex) {
+      setErr(ex.message || "Unable to complete this action");
+      setBusy(false);
+    }
+  }
+  return (
+    <AppModal
+      title="Dispatch Deliveries"
+      onClose={onClose}
+      onSubmit={submit}
+      busy={busy}
+      error={err}
+      className="cbx-modal-fin"
+      footer={
+        <>
+          <button
+            type="button"
+            className="cbx-btn"
+            onClick={onClose}
+            disabled={busy}
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={busy || !ready.length}
+            className="cbx-btn cbx-btn-primary"
+          >
+            {busy && <Icons.Loader2 size={15} className="animate-spin" />}
+            {busy ? "Processing..." : `Dispatch ${ready.length}`}
+          </button>
+        </>
+      }
+    >
+      <p className="cbx-modal-text">
+        Dispatch {ready.length} {ready.length === 1 ? "delivery" : "deliveries"}{" "}
+        to one courier. They will move to In Delivery.
+        {skipped > 0 &&
+          ` ${skipped} selected will be skipped (delivery fee not set).`}
+      </p>
+      <div>
+        <label className={FIN_LABEL + " mb-2 block"}>
+          Courier <span className="text-red-500">*</span>
+        </label>
+        <CourierPick
+          couriers={couriers}
+          value={courier}
+          onChange={setCourier}
+        />
+      </div>
+    </AppModal>
+  );
+}
+
+function DeliveryDispatchModal({ row, couriers = [], onClose, onConfirm }) {
+  const [courier, setCourier] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    setCourier(null);
     setErr("");
     setBusy(false);
   }, [row]);
@@ -102826,7 +103973,7 @@ function DeliveryDispatchModal({ row, onClose, onConfirm }) {
     setBusy(true);
     setErr("");
     try {
-      await onConfirm(row, driver.trim());
+      await onConfirm(row, courier);
       onClose();
     } catch (ex) {
       setErr(ex.message || "Unable to complete this action");
@@ -102869,11 +104016,10 @@ function DeliveryDispatchModal({ row, onClose, onConfirm }) {
         Dispatch {row.delivery_no}? It will move to In Delivery.
       </p>
       <FormField label="Driver / Courier">
-        <input
-          value={driver}
-          onChange={(e) => setDriver(e.target.value)}
-          className="cbx-input"
-          autoFocus
+        <CourierPick
+          couriers={couriers}
+          value={courier}
+          onChange={setCourier}
         />
       </FormField>
     </AppModal>
@@ -103737,6 +104883,8 @@ function DeliveryPage() {
   const [range, setRange] = useState({ preset: "last30", from: "", to: "" });
   const [courierF, setCourierF] = useState("");
   const [payF, setPayF] = useState("");
+  const [flag, setFlag] = useState("");
+  const [attn, setAttn] = useState(null);
   const [report, setReport] = useState(null); // "couriers" | "sales"
   const [searchBy, setSearchBy] = useState("delivery");
   const [newestFirst, setNewestFirst] = useState(true);
@@ -103748,10 +104896,20 @@ function DeliveryPage() {
   const [listData, setListData] = useState(null);
   const [listLoading, setListLoading] = useState(true);
   const [listErr, setListErr] = useState("");
+  const { rows: couriers, reload: reloadCouriers } = useCouriers();
+  const [courierModal, setCourierModal] = useState(false);
+  const [feeModal, setFeeModal] = useState(false);
+  const [selMap, setSelMap] = useState({}); // id -> row (Pending rows picked for bulk dispatch)
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [manifestOpen, setManifestOpen] = useState(false);
+  const [failRow, setFailRow] = useState(null);
+  const [exporting, setExporting] = useState(false);
 
   const canCreate = hasPermission(user, "delivery.create");
   const canEdit = hasPermission(user, "delivery.edit");
   const canDispatch = hasPermission(user, "delivery.dispatch");
+  const canManageCouriers = hasPermission(user, "courier.manage");
+  const canManageRates = hasPermission(user, "delivery.fee_rates");
   const canComplete = hasPermission(user, "delivery.complete");
   const canCancel = hasPermission(user, "delivery.cancel");
   const operator = user?.name || user?.email || "System";
@@ -103851,6 +105009,7 @@ function DeliveryPage() {
     rg.to,
     courierF,
     payF,
+    flag,
     newestFirst,
     pageSize,
     ver,
@@ -103881,10 +105040,22 @@ function DeliveryPage() {
     p_rto: rg.to || null,
     p_courier: courierF || null,
     p_pay: payF || null,
+    p_flag: flag || null,
     p_newest: newestFirst,
     p_limit: pageSize,
     p_offset: pg * pageSize,
   });
+  useEffect(() => {
+    if (!supabase) return;
+    let alive = true;
+    supabase.rpc("delivery_attention_counts").then(({ data, error: e }) => {
+      if (alive && !e && data) setAttn(data);
+    });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ver]);
   async function fetchPage(k, pg, quiet) {
     const { data, error: e } = await supabase.rpc(
       "delivery_list_page",
@@ -103922,6 +105093,82 @@ function DeliveryPage() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
+  async function exportList() {
+    if (exporting || !supabase) return;
+    setExporting(true);
+    try {
+      let all = [];
+      for (let off = 0; off < 10000; off += 500) {
+        const { data, error: e } = await supabase.rpc("delivery_list_page", {
+          ...argsFor(0),
+          p_limit: 500,
+          p_offset: off,
+        });
+        if (e) throw new Error(e.message);
+        const part = data?.rows || [];
+        all = all.concat(part);
+        if (part.length < 500) break;
+      }
+      if (!all.length) {
+        emitCBToast(
+          "error",
+          "Nothing to export",
+          "No deliveries match the current filters.",
+        );
+        return;
+      }
+      const head = [
+        "Delivery No",
+        "Requested",
+        "Status",
+        "Customer ID",
+        "Customer",
+        "Phone",
+        "Receiver",
+        "Address",
+        "Tracking Numbers",
+        "Payment",
+        "Delivery Fee",
+        "Cash to Collect",
+        "Courier",
+        "Dispatched",
+        "Delivered",
+        "Cash Collected",
+        "Received By",
+        "Note",
+      ];
+      const lines = all.map((d) => [
+        d.delivery_no,
+        fmtIsoDayTime(d.requested_at),
+        d.status,
+        d.customer_code || "",
+        d.customer_name || d.customer || "",
+        d.customer_phone || d.phone || "",
+        d.receiver_name || "",
+        d.address_text || d.address || "",
+        (d.delivery_items || []).map((x) => x.tk).join(", "),
+        d.payment_type === "cod" ? "COD" : "Wallet",
+        Number(d.delivery_fee || 0),
+        Number(d.cash_to_collect || 0),
+        d.driver || "",
+        d.dispatched_at ? fmtIsoDayTime(d.dispatched_at) : "",
+        d.delivered_at ? fmtIsoDayTime(d.delivered_at) : "",
+        d.cash_collected != null ? Number(d.cash_collected) : "",
+        d.received_by || "",
+        d.pod_note || d.cancel_reason || d.note || "",
+      ]);
+      exportTableToExcel(
+        `deliveries-${fmtIsoDay(new Date())}.xlsx`,
+        head,
+        lines,
+        "Deliveries",
+      );
+    } catch (ex) {
+      emitCBToast("error", "Export failed", ex.message || "Please try again.");
+    } finally {
+      setExporting(false);
+    }
+  }
   // quietly pre-load the next page
   useEffect(() => {
     if (!listData || !supabase) return;
@@ -104002,25 +105249,93 @@ function DeliveryPage() {
     emitCBToast("ok", "Delivery updated", row.delivery_no);
   }
 
-  async function doDispatch(row, driver) {
+  async function doDispatch(row, courier) {
     if (!canDispatch)
       throw new Error("You do not have permission to dispatch deliveries");
     await patch(row.id, {
       status: "In Delivery",
-      driver,
+      driver: (courier?.name || "").trim(),
+      courier_id: courier?.id || null,
       dispatched_at: new Date().toISOString(),
     });
     emitCBToast("ok", "In Delivery", row.delivery_no);
   }
 
-  async function doDelivered(row) {
+  async function doFail(row, v) {
+    if (!(canComplete || canDispatch))
+      throw new Error("You do not have permission to update this delivery");
+    if (!supabase) throw new Error("Not available offline");
+    const { error: e } = await supabase.rpc("delivery_fail_attempt", {
+      p_id: row.id,
+      p_reason: v.reason,
+      p_note: v.note || null,
+      p_reschedule: v.reschedule,
+    });
+    if (e) throw new Error(e.message);
+    await reload();
+    emitCBToast(
+      "ok",
+      "Failed attempt recorded",
+      `${row.delivery_no} is back to Pending`,
+    );
+  }
+
+  async function doBulkDispatch(list, courier) {
+    if (!canDispatch)
+      throw new Error("You do not have permission to dispatch deliveries");
+    const values = {
+      status: "In Delivery",
+      driver: courier.name.trim(),
+      courier_id: courier.id || null,
+      dispatched_at: new Date().toISOString(),
+    };
+    if (supabase) {
+      const { error: e } = await supabase
+        .from("deliveries")
+        .update(values)
+        .in(
+          "id",
+          list.map((r) => r.id),
+        )
+        .eq("status", "Pending");
+      if (e) throw new Error(e.message);
+      await reload();
+    } else {
+      for (const r of list) await patch(r.id, values);
+    }
+    setSelMap({});
+    emitCBToast(
+      "ok",
+      "In Delivery",
+      `${list.length} deliveries · ${courier.name}`,
+    );
+  }
+
+  async function doDelivered(row, pod = {}) {
     if (!canComplete)
       throw new Error(
         "You do not have permission to mark deliveries as delivered",
       );
+    let photoPath = null;
+    if (pod.file && supabase) {
+      const ext = (pod.file.name.split(".").pop() || "jpg")
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, "");
+      photoPath = `${row.id}/${Date.now()}.${ext || "jpg"}`;
+      const { error: ue } = await supabase.storage
+        .from("delivery-proof")
+        .upload(photoPath, pod.file, {
+          contentType: pod.file.type || "image/jpeg",
+        });
+      if (ue) throw new Error(`Photo upload failed: ${ue.message}`);
+    }
     await patch(row.id, {
       status: "Delivered",
       delivered_at: new Date().toISOString(),
+      received_by: pod.received_by ?? null,
+      cash_collected: pod.cash_collected ?? null,
+      pod_note: pod.pod_note ?? null,
+      pod_photo_path: photoPath,
     });
     for (const i of row.items || []) {
       if (isAirDeliveryItem(i.tk)) {
@@ -104057,7 +105372,71 @@ function DeliveryPage() {
     await patch(row.id, { status: "Cancelled", cancel_reason: reason });
   }
 
+  const pendingShown = shown.filter((r) => r.status === "Pending");
+  const allPicked =
+    pendingShown.length > 0 && pendingShown.every((r) => selMap[r.id]);
   const columns = [
+    ...(canDispatch
+      ? [
+          {
+            key: "sel",
+            className: "w-14",
+            label: (
+              <label
+                className="-mx-2 -my-2 flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg hover:bg-slate-100"
+                title={
+                  allPicked
+                    ? "Unselect all on this page"
+                    : "Select all pending on this page"
+                }
+              >
+                <input
+                  type="checkbox"
+                  aria-label="Select all pending on this page"
+                  checked={allPicked}
+                  disabled={!pendingShown.length}
+                  ref={(el) => {
+                    if (el)
+                      el.indeterminate =
+                        !allPicked && pendingShown.some((r) => selMap[r.id]);
+                  }}
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={(e) =>
+                    setSelMap((m) => {
+                      const n = { ...m };
+                      pendingShown.forEach((r) =>
+                        e.target.checked ? (n[r.id] = r) : delete n[r.id],
+                      );
+                      return n;
+                    })
+                  }
+                  className="h-[18px] w-[18px] cursor-pointer accent-blue-600"
+                />
+              </label>
+            ),
+            render: (r) =>
+              r.status === "Pending" ? (
+                <label className="-mx-2 -my-2 flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg hover:bg-slate-100">
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${r.delivery_no}`}
+                    checked={!!selMap[r.id]}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={(e) =>
+                      setSelMap((m) => {
+                        const n = { ...m };
+                        if (e.target.checked) n[r.id] = r;
+                        else delete n[r.id];
+                        return n;
+                      })
+                    }
+                    className="h-[18px] w-[18px] cursor-pointer accent-blue-600"
+                  />
+                </label>
+              ) : null,
+          },
+        ]
+      : []),
     {
       key: "delivery_no",
       label: "Delivery No",
@@ -104119,7 +105498,16 @@ function DeliveryPage() {
     {
       key: "status",
       label: "Status",
-      render: (r) => <DeliveryStatusBadge status={r.status} />,
+      render: (r) => (
+        <div>
+          <DeliveryStatusBadge status={r.status} />
+          {r.attempts > 0 && r.status !== "Cancelled" && (
+            <div className="mt-1 text-xs font-semibold text-amber-700">
+              Attempt #{r.attempts + (r.status === "In Delivery" ? 1 : 0)}
+            </div>
+          )}
+        </div>
+      ),
     },
     {
       key: "requested_at",
@@ -104143,11 +105531,41 @@ function DeliveryPage() {
       />
       <DeliveryDispatchModal
         row={dispatch}
+        couriers={couriers}
         onClose={() => setDispatch(null)}
         onConfirm={doDispatch}
       />
+      <DeliveryFailModal
+        row={failRow}
+        onClose={() => setFailRow(null)}
+        onConfirm={doFail}
+      />
+      <BulkDispatchModal
+        rows={bulkOpen ? Object.values(selMap) : null}
+        couriers={couriers}
+        onClose={() => setBulkOpen(false)}
+        onConfirm={doBulkDispatch}
+      />
+      <DeliveryManifestModal
+        open={manifestOpen}
+        couriers={couriers.filter((c) => c.active)}
+        onClose={() => setManifestOpen(false)}
+      />
+      <FeeRatesModal open={feeModal} onClose={() => setFeeModal(false)} />
+      <CourierManageModal
+        open={courierModal}
+        rows={couriers}
+        operator={operator}
+        onClose={() => setCourierModal(false)}
+        onChanged={reloadCouriers}
+      />
+      <DeliveredModal
+        row={confirm?.kind === "done" ? confirm.row : null}
+        onClose={() => setConfirm(null)}
+        onConfirm={doDelivered}
+      />
       <ConfirmModal
-        open={!!confirm}
+        open={confirm?.kind === "cancel"}
         title={
           confirm?.kind === "done" ? "Mark as Delivered" : "Cancel Delivery"
         }
@@ -104194,6 +105612,7 @@ function DeliveryPage() {
             onDispatch={(r) => setDispatch(r)}
             onDelivered={(r) => setConfirm({ row: r, kind: "done" })}
             onCancel={(r) => setConfirm({ row: r, kind: "cancel" })}
+            onFail={(r) => setFailRow(r)}
           />
         ) : (
           <div className="space-y-3 py-16 text-center text-sm text-ink-600/60">
@@ -104244,6 +105663,31 @@ function DeliveryPage() {
               className={refSpin || loading ? "animate-spin" : ""}
             />
           </button>
+          <button
+            type="button"
+            onClick={() => setManifestOpen(true)}
+            className="inline-flex h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-800 shadow-sm hover:bg-slate-50"
+          >
+            <Icons.ClipboardList size={16} /> Manifest
+          </button>
+          {canManageRates && (
+            <button
+              type="button"
+              onClick={() => setFeeModal(true)}
+              className="inline-flex h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-800 shadow-sm hover:bg-slate-50"
+            >
+              <Icons.Tag size={16} /> Fee Rates
+            </button>
+          )}
+          {canManageCouriers && (
+            <button
+              type="button"
+              onClick={() => setCourierModal(true)}
+              className="inline-flex h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-800 shadow-sm hover:bg-slate-50"
+            >
+              <Icons.Bike size={16} /> Couriers
+            </button>
+          )}
           {canCreate && (
             <button
               type="button"
@@ -104338,6 +105782,56 @@ function DeliveryPage() {
 
       {(report === "all" || report === "pending") && (
         <div id="delivery-list" className="cb-surface cb-card">
+          {attn && Object.values(attn).some((n) => Number(n) > 0) && (
+            <div className="flex flex-wrap items-center gap-2 px-4 pt-3 lg:px-5">
+              <span className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-700">
+                <TriangleAlert size={15} className="text-signal-amber" /> Needs
+                attention
+              </span>
+              {[
+                [
+                  "no_fee",
+                  "No delivery fee",
+                  "bg-amber-50 text-amber-800 ring-amber-200",
+                ],
+                [
+                  "waiting",
+                  "Waiting > 4h",
+                  "bg-orange-50 text-orange-800 ring-orange-200",
+                ],
+                [
+                  "stuck",
+                  "In Delivery > 6h",
+                  "bg-red-50 text-red-700 ring-red-200",
+                ],
+                [
+                  "retry_due",
+                  "Retry due",
+                  "bg-sky-50 text-sky-800 ring-sky-200",
+                ],
+                [
+                  "repeat_fail",
+                  "Failed 2+ times",
+                  "bg-rose-50 text-rose-700 ring-rose-200",
+                ],
+              ]
+                .filter(([k]) => Number(attn[k]) > 0 || flag === k)
+                .map(([k, label, cls]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setFlag(flag === k ? "" : k)}
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-semibold ring-1 transition ${cls} ${flag === k ? "ring-2 shadow-sm" : "opacity-90 hover:opacity-100"}`}
+                  >
+                    {label}
+                    <span className="rounded-full bg-white/70 px-1.5 text-xs font-bold tabular-nums">
+                      {attn[k]}
+                    </span>
+                    {flag === k && <X size={13} />}
+                  </button>
+                ))}
+            </div>
+          )}
           <div className="flex items-center justify-between flex-wrap gap-3 px-4 py-3 lg:px-5 border-b border-mist-200">
             <div className="inline-flex flex-wrap rounded-xl bg-slate-100 p-1">
               {["All", ...DELIVERY_STATUSES].map((t) => (
@@ -104367,6 +105861,19 @@ function DeliveryPage() {
                 value={listRange}
                 onChange={setListRange}
               />
+              <button
+                type="button"
+                onClick={exportList}
+                disabled={exporting}
+                className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                {exporting ? (
+                  <Icons.Loader2 size={15} className="animate-spin" />
+                ) : (
+                  <Icons.Download size={15} />
+                )}{" "}
+                Export
+              </button>
               {(search || query || lg.from || lg.to) && (
                 <button
                   type="button"
@@ -104390,6 +105897,13 @@ function DeliveryPage() {
               </button>
             </div>
           </div>
+          {Object.keys(selMap).length > 0 && (
+            <DeliverySelectBar
+              count={Object.keys(selMap).length}
+              onClear={() => setSelMap({})}
+              onDispatch={() => setBulkOpen(true)}
+            />
+          )}
           {listErr && (
             <div className="px-4 py-3 text-sm text-red-600 bg-red-50 border-b border-red-100">
               {listErr}
@@ -104401,6 +105915,9 @@ function DeliveryPage() {
             loading={loading || refSpin || listBusy}
             skeletonRows={6}
             rowKey={(r) => r.id}
+            rowClassName={(r) =>
+              selMap[r.id] ? "bg-blue-50/80 shadow-[inset_3px_0_0_#2563eb]" : ""
+            }
             onRowClick={(r) =>
               navigate(`/delivery/${encodeURIComponent(r.id)}`)
             }
