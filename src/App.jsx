@@ -101376,9 +101376,12 @@ async function completeAirOrderByDelivery(orderId, by, note) {
   );
 }
 
+// Last fetched deliveries: reopening the page / a detail shows data instantly
+// while a fresh copy loads in the background.
+let DLV_ROWS_CACHE = null;
 function useDeliveries() {
-  const [rows, setRows] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [rows, setRows] = useState(() => DLV_ROWS_CACHE || []);
+  const [loading, setLoading] = useState(() => !DLV_ROWS_CACHE);
   const [error, setError] = useState("");
 
   const reload = React.useCallback(async () => {
@@ -101401,22 +101404,22 @@ function useDeliveries() {
       );
       setRows([]);
     } else {
-      setRows(
-        (data || []).map((d) => ({
-          ...d,
-          // Normalize both the legacy schema fields and the delivery UI fields.
-          // This keeps older delivery rows readable after the compatibility migration.
-          customer_name: d.customer_name || d.customer || "—",
-          customer_code: d.customer_code || "—",
-          customer_phone: d.customer_phone || d.phone || "",
-          address_text: d.address_text || d.address || "",
-          kh_branch_code: d.kh_branch_code || d.branch_code || "",
-          delivery_fee: Number(d.delivery_fee ?? 0),
-          payment_type: d.payment_type || "wallet",
-          cash_to_collect: Number(d.cash_to_collect ?? 0),
-          items: d.delivery_items || [],
-        })),
-      );
+      const mapped = (data || []).map((d) => ({
+        ...d,
+        // Normalize both the legacy schema fields and the delivery UI fields.
+        // This keeps older delivery rows readable after the compatibility migration.
+        customer_name: d.customer_name || d.customer || "—",
+        customer_code: d.customer_code || "—",
+        customer_phone: d.customer_phone || d.phone || "",
+        address_text: d.address_text || d.address || "",
+        kh_branch_code: d.kh_branch_code || d.branch_code || "",
+        delivery_fee: Number(d.delivery_fee ?? 0),
+        payment_type: d.payment_type || "wallet",
+        cash_to_collect: Number(d.cash_to_collect ?? 0),
+        items: d.delivery_items || [],
+      }));
+      DLV_ROWS_CACHE = mapped;
+      setRows(mapped);
     }
     setLoading(false);
   }, []);
@@ -102774,6 +102777,7 @@ function DeliveryDetailView({
                 <thead>
                   <tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-600">
                     <th className="py-2 pr-3">Tracking / Order</th>
+                    <th className="py-2 pr-3">Status</th>
                     <th className="py-2 pr-3">Size</th>
                     <th className="py-2 pr-3">Waiting</th>
                     <th className="py-2 text-right">Shipping</th>
@@ -102837,6 +102841,15 @@ function DeliveryDetailView({
                           </div>
                         </td>
                         <td className="py-3 pr-3">
+                          {pkg ? (
+                            <StatusBadge
+                              label={pkgDisplayStatus(pkg) || pkg.status || "—"}
+                            />
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
+                        <td className="py-3 pr-3">
                           <div className="font-semibold text-slate-900">
                             {sizeName || "—"}
                           </div>
@@ -102871,8 +102884,8 @@ function DeliveryDetailView({
                             {money(due > 0 ? due : fee)}
                           </div>
                           {due > 0 ? (
-                            <span className="inline-block rounded bg-amber-50 px-1.5 py-0.5 text-xs font-semibold text-amber-700">
-                              Due
+                            <span className="inline-block rounded bg-red-50 px-1.5 py-0.5 text-xs font-semibold text-red-600">
+                              Unpaid
                             </span>
                           ) : (
                             <span className="inline-block rounded bg-emerald-50 px-1.5 py-0.5 text-xs font-semibold text-emerald-700">
@@ -105111,9 +105124,158 @@ function normalizeDeliveryRow(d) {
   };
 }
 
+// Per Tracking Number: number, package status and shipping fee (Paid / Unpaid).
+function DeliveryTkList({ items, findPackage }) {
+  if (!items.length) return <span className="text-slate-400">—</span>;
+  return (
+    <div className="flex min-w-[250px] flex-col gap-2.5 py-1">
+      {items.map((i) => {
+        const pkg = findPackage ? findPackage(i.tk) : null;
+        const sf = pkg ? shippingFeeOf(pkg) : null;
+        const due = sf && sf.state !== "none" ? sf.due : Number(i.fee_due) || 0;
+        const total =
+          sf && sf.state !== "none"
+            ? sf.total
+            : Number(pkg?.freight_fee ?? i.fee) || 0;
+        const status = pkg ? pkgDisplayStatus(pkg) || pkg.status : "";
+        return (
+          <div key={i.id || i.tk} className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-[15px] font-bold text-slate-900">
+                {deliveryItemLabel(i.tk)}
+              </span>
+              {status && <StatusBadge label={status} />}
+            </div>
+            <div className="flex items-center gap-2 text-sm">
+              <span className="font-semibold text-slate-700">
+                Shipping {money(due > 0 ? due : total)}
+              </span>
+              {due > 0 ? (
+                <span className="rounded-md bg-red-50 px-2 py-0.5 text-xs font-bold text-red-600 ring-1 ring-red-200">
+                  Unpaid
+                </span>
+              ) : (
+                <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700 ring-1 ring-emerald-200">
+                  Paid
+                </span>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// Skeletons for the Delivery dashboard overview and the delivery detail page.
+function DeliveryOverviewSkeleton() {
+  const card = "rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
+  return (
+    <SkeletonRegion className="space-y-5">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className={card + " space-y-4"}>
+            <div className="flex items-center gap-3">
+              <Skeleton className="h-9 w-9 rounded-lg" delay={i * 70} />
+              <Skeleton className="h-4 w-28" delay={i * 70 + 40} />
+            </div>
+            <Skeleton className="h-8 w-24" delay={i * 70 + 80} />
+          </div>
+        ))}
+      </div>
+      <div className={card + " space-y-4"}>
+        <div className="flex items-center justify-between">
+          <Skeleton className="h-5 w-36" />
+          <Skeleton className="h-4 w-52" delay={60} />
+        </div>
+        <Skeleton className="h-3 w-full rounded-full" delay={100} />
+        <div className="grid grid-cols-4 gap-4">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="space-y-2">
+              <Skeleton className="h-4 w-20" delay={i * 60} />
+              <Skeleton className="h-5 w-16" delay={i * 60 + 40} />
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        {[0, 1].map((i) => (
+          <div key={i} className={card + " space-y-4"}>
+            <Skeleton className="h-5 w-40" delay={i * 80} />
+            <Skeleton className="h-3 w-full rounded-full" delay={i * 80 + 40} />
+            <Skeleton className="h-28 w-full" delay={i * 80 + 80} />
+          </div>
+        ))}
+      </div>
+    </SkeletonRegion>
+  );
+}
+
+function DeliveryDetailSkeleton() {
+  const card = "rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
+  return (
+    <SkeletonRegion className="space-y-4 text-left">
+      <div className="flex items-start justify-between gap-3">
+        <div className="space-y-2">
+          <Skeleton className="h-4 w-16" />
+          <Skeleton className="h-8 w-64" delay={50} />
+          <Skeleton className="h-4 w-48" delay={100} />
+        </div>
+        <div className="flex gap-2">
+          <Skeleton className="h-10 w-20 rounded-lg" />
+          <Skeleton className="h-10 w-24 rounded-lg" delay={60} />
+          <Skeleton className="h-10 w-24 rounded-lg" delay={120} />
+        </div>
+      </div>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className={card + " space-y-3"}>
+            <Skeleton className="h-3 w-24" delay={i * 70} />
+            <Skeleton className="h-7 w-32" delay={i * 70 + 40} />
+            <Skeleton className="h-4 w-40" delay={i * 70 + 80} />
+          </div>
+        ))}
+      </div>
+      <div className={card + " space-y-3"}>
+        <Skeleton className="h-3 w-20" />
+        <Skeleton className="h-5 w-24" delay={50} />
+        <Skeleton className="h-4 w-3/4" delay={100} />
+        <div className="flex gap-2 pt-1">
+          <Skeleton className="h-9 w-44 rounded-lg" delay={150} />
+          <Skeleton className="h-9 w-16 rounded-lg" delay={190} />
+          <Skeleton className="h-9 w-20 rounded-lg" delay={230} />
+        </div>
+      </div>
+      <div className={card}>
+        <Skeleton className="h-5 w-full" />
+      </div>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_260px]">
+        <div className={card + " space-y-4"}>
+          <Skeleton className="h-5 w-28" />
+          {[0, 1].map((i) => (
+            <div key={i} className="flex justify-between gap-6">
+              <div className="space-y-2">
+                <Skeleton className="h-4 w-40" delay={i * 80} />
+                <Skeleton className="h-3.5 w-28" delay={i * 80 + 40} />
+              </div>
+              <Skeleton className="h-4 w-20" delay={i * 80 + 80} />
+            </div>
+          ))}
+        </div>
+        <div className={card + " space-y-3"}>
+          <Skeleton className="h-5 w-20" />
+          <Skeleton className="h-4 w-full" delay={60} />
+          <Skeleton className="h-4 w-2/3" delay={120} />
+        </div>
+      </div>
+    </SkeletonRegion>
+  );
+}
+
 function DeliveryPage() {
   const { user } = useAuth();
-  const { packages, upsertPackage, logStatus } = usePackageTracking();
+  const { packages, upsertPackage, logStatus, findPackage } =
+    usePackageTracking();
   const { rows, loading, error, reload, create, patch } = useDeliveries();
   const [refSpin, setRefSpin] = useState(false);
   const doRefresh = async () => {
@@ -105727,9 +105889,7 @@ function DeliveryPage() {
       key: "tks",
       label: "Tracking Numbers",
       render: (r) => (
-        <span className="text-base font-semibold text-slate-900">
-          {(r.items || []).length}
-        </span>
+        <DeliveryTkList items={r.items || []} findPackage={findPackage} />
       ),
     },
     {
@@ -105870,9 +106030,15 @@ function DeliveryPage() {
             onFail={(r) => setFailRow(r)}
           />
         ) : (
-          <div className="space-y-3 py-16 text-center text-sm text-ink-600/60">
+          <div
+            className={
+              loading
+                ? ""
+                : "space-y-3 py-16 text-center text-sm text-ink-600/60"
+            }
+          >
             {loading ? (
-              "Loading..."
+              <DeliveryDetailSkeleton />
             ) : (
               <>
                 <div>Delivery not found</div>
@@ -106006,7 +106172,8 @@ function DeliveryPage() {
       />
 
       {/* Overview (default): summary + fee + per-day chart only */}
-      {report === null && (
+      {report === null && loading && <DeliveryOverviewSkeleton />}
+      {report === null && !loading && (
         <>
           <DeliverySummaryCard s={stats} waiting={waiting} />
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
