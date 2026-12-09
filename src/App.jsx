@@ -2021,6 +2021,13 @@ html.cb-admin-dark{
 .cbx-menu-item.is-danger:hover{ background:rgba(220,38,38,.08); }
 .cbx-menu-meta{ margin-left:auto; font-size:12px; color:var(--cbx-muted); }
 .cbx-menu-sep{ height:1px; background:var(--cbx-border); margin:4px 0; }
+@keyframes jz-ring-spin{ to{ transform:rotate(360deg); } }
+.jz-pav{ transition:transform .35s cubic-bezier(.22,1,.36,1); }
+.jz-pav:hover,.cbx-user-pill:hover .jz-pav{ transform:scale(1.06); }
+.jz-pav .jz-ring-spin{ animation:jz-ring-spin 2.6s linear infinite; animation-play-state:paused; }
+.jz-pav:hover .jz-ring-spin,.cbx-user-pill:hover .jz-ring-spin{ animation-play-state:running; }
+@media (prefers-reduced-motion: reduce){ .jz-pav,.jz-pav .jz-ring-spin{ animation:none !important; transition:none; } }
+
 
 
 /* ---- Dark remaps missing from ADMIN_DARK_CSS: tint families already used by
@@ -3851,6 +3858,9 @@ function normalizeRole(r) {
     scope: ROLE_SCOPES.includes(r.scope) ? r.scope : "DEPARTMENT",
     status: r.status === "Inactive" ? "Inactive" : "Active",
     description: r.description || "",
+    color: /^#[0-9a-fA-F]{6}$/.test(r.color || "")
+      ? r.color.toLowerCase()
+      : null,
     system: !!r.system,
     legacy: !!r.legacy,
     permissions: Array.isArray(r.permissions)
@@ -4138,6 +4148,7 @@ async function persistRoles() {
       scope: r.scope,
       status: r.status,
       description: r.description || null,
+      color: r.color || null,
       is_system: r.system,
       is_legacy: r.legacy,
       permissions: r.permissions,
@@ -22156,6 +22167,202 @@ function UserAvatar({ url, initials, iconFallback = false }) {
   return <>{initials}</>;
 }
 
+// Visual tier of a signed-in user: master (Super Admin) / lead (level 1-2) / view (read-only) / staff.
+function roleTierOf(user) {
+  if (!user) return "staff";
+  if (user.role === SUPER_ADMIN) return "master";
+  const r = findRole(user.role);
+  if (r && Number(r.level) > 0 && Number(r.level) <= 2) return "lead";
+  const perms = r?.permissions || [];
+  if (r && perms.length > 0 && perms.every((k) => /\.(view|list)$/.test(k)))
+    return "view";
+  return "staff";
+}
+const ROLE_TIER_STYLE = {
+  master: {
+    stops: ["#ffe08a", "#f59e0b", "#ffbf3c"],
+    bg: "linear-gradient(135deg,#b97a1c,#7a4a10)",
+    glow: "0 0 0 5px rgba(253,224,160,.6), 0 8px 22px rgba(245,158,11,.45)",
+    crown: ["#f5a623", "#d9820f"],
+    headBg: "linear-gradient(180deg,#fffaee,#fff)",
+    badgeBg: "linear-gradient(135deg,#fff3d1,#ffe29a)",
+    badgeBorder: "#f3cc6a",
+    badgeText: "#8a5206",
+  },
+  lead: {
+    stops: ["#c4b5fd", "#7c3aed", "#a78bfa"],
+    bg: "linear-gradient(135deg,#8b5cf6,#5b21b6)",
+    glow: "0 0 0 4px rgba(196,181,253,.45), 0 6px 18px rgba(124,58,237,.3)",
+    crown: ["#a78bfa", "#7c3aed"],
+    headBg: "linear-gradient(180deg,#faf7ff,#fff)",
+    badgeBg: "#f3efff",
+    badgeBorder: "#ddd2fe",
+    badgeText: "#5b21b6",
+  },
+  staff: {
+    stops: ["#93c5fd", "#2563eb", "#60a5fa"],
+    bg: "linear-gradient(135deg,#3b82f6,#1d4ed8)",
+    glow: "0 0 0 4px rgba(147,197,253,.4), 0 6px 16px rgba(37,99,235,.25)",
+    crown: ["#60a5fa", "#2563eb"],
+    headBg: "linear-gradient(180deg,#f6f9ff,#fff)",
+    badgeBg: "#eaf1ff",
+    badgeBorder: "#cfe0ff",
+    badgeText: "#1d4ed8",
+  },
+  view: {
+    stops: ["#cbd5e1", "#64748b", "#94a3b8"],
+    bg: "linear-gradient(135deg,#94a3b8,#64748b)",
+    glow: "0 0 0 4px rgba(203,213,225,.5), 0 6px 14px rgba(100,116,139,.2)",
+    crown: ["#94a3b8", "#64748b"],
+    headBg: "linear-gradient(180deg,#f8fafc,#fff)",
+    badgeBg: "#f1f5f9",
+    badgeBorder: "#e2e8f0",
+    badgeText: "#475569",
+  },
+};
+
+// Custom colour (#rrggbb) chosen for a role → the same style object as a tier.
+function roleStyleFromHex(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const rgb = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  const mix = (to, k) =>
+    "#" +
+    rgb
+      .map((c) =>
+        Math.round(c + (to - c) * k)
+          .toString(16)
+          .padStart(2, "0"),
+      )
+      .join("");
+  const dark = mix(0, 0.35);
+  return {
+    stops: [mix(255, 0.5), hex, mix(255, 0.25)],
+    bg: `linear-gradient(135deg,${hex},${dark})`,
+    glow: `0 0 0 5px rgba(${rgb.join(",")},.2), 0 8px 20px rgba(${rgb.join(",")},.35)`,
+    crown: [mix(255, 0.1), hex],
+    headBg: `linear-gradient(180deg,${mix(255, 0.94)},#fff)`,
+    badgeBg: mix(255, 0.9),
+    badgeBorder: mix(255, 0.65),
+    badgeText: mix(0, 0.4),
+  };
+}
+function roleColorOf(user) {
+  return (user && findRole(user.role)?.color) || null;
+}
+const ROLE_COLOR_PRESETS = [
+  "#b8862b",
+  "#7c3aed",
+  "#2563eb",
+  "#0891b2",
+  "#059669",
+  "#65a30d",
+  "#ea580c",
+  "#dc2626",
+  "#db2777",
+  "#475569",
+];
+
+// Premium avatar: ring colour + crown / shield depend on the role tier.
+// Hover → a light sweep runs around the ring.
+function PremiumAvatar({ url, name, tier = "staff", color = null, size = 36 }) {
+  const master = tier === "master";
+  const st = color
+    ? roleStyleFromHex(color)
+    : ROLE_TIER_STYLE[tier] || ROLE_TIER_STYLE.staff;
+  const parts = String(name || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  const ini = (
+    (parts[0]?.[0] || "") +
+    (parts.length > 1 ? parts[parts.length - 1][0] : parts[0]?.[1] || "")
+  ).toUpperCase();
+  const [c1, c2, c3] = st.stops;
+  const conic = `conic-gradient(from 0deg,${c2} 0%,${c1} 18%,${c3} 34%,${c2} 50%,${c1} 68%,${c3} 84%,${c2} 100%)`;
+  const pad = Math.max(2.5, Math.round(size / 13));
+  return (
+    <span
+      className="jz-pav relative inline-flex shrink-0"
+      style={{ width: size, height: size }}
+    >
+      <span
+        className="jz-pav-ring absolute inset-0 overflow-hidden rounded-full"
+        style={{ boxShadow: st.glow }}
+      >
+        <span
+          aria-hidden="true"
+          className="jz-ring-spin absolute"
+          style={{ inset: "-45%", background: conic }}
+        />
+        <span
+          className="absolute flex items-center justify-center overflow-hidden rounded-full font-bold text-white"
+          style={{
+            inset: pad,
+            background: st.bg,
+            fontSize: Math.round(size * 0.36),
+            border: "1.5px solid rgba(255,255,255,.9)",
+          }}
+        >
+          <UserAvatar url={url} initials={ini} />
+        </span>
+      </span>
+      {master && (
+        <Icons.Crown
+          aria-hidden="true"
+          size={Math.max(12, Math.round(size * 0.4))}
+          fill={st.crown[0]}
+          color={st.crown[1]}
+          strokeWidth={1.7}
+          className="absolute drop-shadow-sm"
+          style={{
+            top: -Math.round(size * 0.22),
+            right: -Math.round(size * 0.14),
+            transform: "rotate(14deg)",
+          }}
+        />
+      )}
+      {tier === "lead" && !color && (
+        <span
+          aria-hidden="true"
+          className="absolute grid place-items-center rounded-full bg-white"
+          style={{
+            width: Math.max(14, Math.round(size * 0.38)),
+            height: Math.max(14, Math.round(size * 0.38)),
+            right: -2,
+            bottom: -2,
+            boxShadow: "0 1px 4px rgba(76,29,149,.35)",
+          }}
+        >
+          <Icons.ShieldCheck
+            size={Math.max(10, Math.round(size * 0.26))}
+            color="#6d28d9"
+            strokeWidth={2.2}
+          />
+        </span>
+      )}
+      {tier === "lead" && color && (
+        <span
+          aria-hidden="true"
+          className="absolute grid place-items-center rounded-full bg-white"
+          style={{
+            width: Math.max(14, Math.round(size * 0.38)),
+            height: Math.max(14, Math.round(size * 0.38)),
+            right: -2,
+            bottom: -2,
+            boxShadow: "0 1px 4px rgba(15,23,42,.3)",
+          }}
+        >
+          <Icons.ShieldCheck
+            size={Math.max(10, Math.round(size * 0.26))}
+            color={color}
+            strokeWidth={2.2}
+          />
+        </span>
+      )}
+    </span>
+  );
+}
+
 // Language dropdown in the top bar (English / ខ្មែរ / 中文)
 function AdminLangDropdown() {
   const { lang, setLang, t } = useAdminPrefs();
@@ -22487,6 +22694,11 @@ function Topbar({ title, onMenuClick }) {
 
   const displayName = user?.name || user?.email?.split("@")[0] || "User";
   const initials = displayName.slice(0, 2).toUpperCase();
+  const roleTier = roleTierOf(user);
+  const roleColor = roleColorOf(user);
+  const tierStyle = roleColor
+    ? roleStyleFromHex(roleColor)
+    : ROLE_TIER_STYLE[roleTier] || ROLE_TIER_STYLE.staff;
   const shortcutLabel =
     typeof navigator !== "undefined" &&
     /Mac|iPhone|iPad/i.test(navigator.platform || "")
@@ -22639,13 +22851,13 @@ function Topbar({ title, onMenuClick }) {
             aria-expanded={menuOpen}
             aria-label={`${displayName}, ${user?.role || "Admin"}`}
           >
-            <div className="cbx-avatar">
-              <UserAvatar
-                url={user?.avatarUrl}
-                initials={initials}
-                iconFallback
-              />
-            </div>
+            <PremiumAvatar
+              url={user?.avatarUrl}
+              name={displayName}
+              tier={roleTier}
+              color={roleColor}
+              size={36}
+            />
             <div className="hidden sm:block text-left leading-tight min-w-0">
               <div className="cbx-user-name capitalize truncate max-w-[150px]">
                 {displayName}
@@ -22660,39 +22872,88 @@ function Topbar({ title, onMenuClick }) {
           {menuOpen && (
             <div
               role="menu"
-              className="cbx-menu absolute right-0 mt-2 w-64 py-1.5 z-50 cb-fade-in"
+              className="cbx-menu absolute right-0 mt-2 w-[340px] max-w-[92vw] pb-1.5 z-50 cb-fade-in overflow-hidden"
+              style={{
+                boxShadow:
+                  "0 24px 60px -12px rgba(15,23,42,.28), 0 0 0 1px rgba(15,23,42,.04)",
+              }}
             >
-              <div className="cbx-menu-head">
-                <div
-                  className="text-[11px] font-semibold uppercase tracking-[0.12em] mb-1.5"
-                  style={{ color: "#94a3b8" }}
-                >
-                  {t("Authorized session")}
+              <div
+                className="cbx-menu-head"
+                style={{
+                  padding: "20px 20px 16px",
+                  background: tierStyle.headBg,
+                }}
+              >
+                <div className="flex items-center gap-4">
+                  <PremiumAvatar
+                    url={user?.avatarUrl}
+                    name={displayName}
+                    tier={roleTier}
+                    color={roleColor}
+                    size={60}
+                  />
+                  <div className="min-w-0">
+                    <div
+                      className="cbx-menu-name truncate"
+                      style={{ fontSize: 17, fontWeight: 700 }}
+                    >
+                      {displayName}
+                    </div>
+                    <div
+                      className="cbx-menu-mail truncate"
+                      style={{ fontSize: 13 }}
+                    >
+                      {user?.email}
+                    </div>
+                  </div>
                 </div>
-                <div className="cbx-menu-name truncate">{displayName}</div>
-                {myNo != null && (
-                  <button
-                    type="button"
-                    onClick={async (e) => {
-                      e.stopPropagation();
-                      const ok = await cnCopyText(String(myNo));
-                      if (ok) emitCBToast("ok", "Copied", `System ID: ${myNo}`);
-                    }}
-                    title="Copy System ID"
-                    className="mt-1.5 mb-1 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold hover:brightness-95 transition"
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  <span
+                    className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-extrabold uppercase tracking-wider"
                     style={{
-                      background: "#eaf1ff",
-                      border: "1px solid #cfe0ff",
-                      color: "#1d4ed8",
+                      background: tierStyle.badgeBg,
+                      border: `1px solid ${tierStyle.badgeBorder}`,
+                      color: tierStyle.badgeText,
                     }}
                   >
-                    System ID: {myNo}
-                    <Icons.Copy size={12} className="opacity-60" />
-                  </button>
-                )}
-                <div className="cbx-menu-mail truncate">{user?.email}</div>
-                <div className="cbx-menu-mail truncate">
-                  {t(user?.role || "Admin")}
+                    {roleTier === "master" && (
+                      <Icons.Crown
+                        size={13}
+                        fill={tierStyle.crown[0]}
+                        color={tierStyle.crown[1]}
+                        strokeWidth={1.7}
+                      />
+                    )}
+                    {roleTier === "lead" && (
+                      <Icons.ShieldCheck size={13} strokeWidth={2.2} />
+                    )}
+                    {roleTier === "view" && (
+                      <Icons.Eye size={13} strokeWidth={2.2} />
+                    )}
+                    {String(t(user?.role || "Admin")).toUpperCase()}
+                  </span>
+                  {myNo != null && (
+                    <button
+                      type="button"
+                      onClick={async (e) => {
+                        e.stopPropagation();
+                        const ok = await cnCopyText(String(myNo));
+                        if (ok)
+                          emitCBToast("ok", "Copied", `System ID: ${myNo}`);
+                      }}
+                      title="Copy System ID"
+                      className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold hover:brightness-95 transition"
+                      style={{
+                        background: "#eef2ff",
+                        border: "1px solid #dbe4ff",
+                        color: "#4338ca",
+                      }}
+                    >
+                      System ID: {myNo}
+                      <Icons.Copy size={12} className="opacity-60" />
+                    </button>
+                  )}
                 </div>
               </div>
               <button
@@ -61831,6 +62092,112 @@ function CreateRoleModal({ open, roles, onClose, onCreate }) {
   );
 }
 
+// Colour picker for a role: presets + any custom colour + "Auto".
+function RoleColorPicker({ value, tier, onChange, disabled }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  const [pos, setPos] = useState(null);
+  const auto = ROLE_TIER_STYLE[tier] || ROLE_TIER_STYLE.staff;
+  const shown = value || null;
+  const dot = shown ? shown : auto.badgeText;
+  function toggle() {
+    if (disabled) return;
+    if (open) return setOpen(false);
+    const r = ref.current?.getBoundingClientRect();
+    if (!r) return;
+    const W = 248;
+    const left = Math.max(8, Math.min(r.left, window.innerWidth - W - 8));
+    const flip = r.bottom + 200 > window.innerHeight;
+    setPos({
+      left,
+      ...(flip
+        ? { bottom: window.innerHeight - r.top + 6 }
+        : { top: r.bottom + 6 }),
+    });
+    setOpen(true);
+  }
+  return (
+    <>
+      <button
+        ref={ref}
+        type="button"
+        onClick={toggle}
+        disabled={disabled}
+        title={disabled ? "Fixed colour" : "Choose colour"}
+        className="inline-flex items-center gap-2 rounded-lg border border-mist-200 bg-white px-2 py-1 text-xs font-medium text-ink-700 hover:bg-mist-50 disabled:cursor-default disabled:opacity-70"
+      >
+        <span
+          className="h-4 w-4 rounded-full"
+          style={{
+            background: dot,
+            boxShadow: "0 0 0 2px #fff, 0 0 0 3px rgba(15,23,42,.15)",
+          }}
+        />
+        {value ? value.toUpperCase() : "Auto"}
+      </button>
+      {open &&
+        createPortal(
+          <>
+            <div
+              className="fixed inset-0 z-[90]"
+              onClick={() => setOpen(false)}
+            />
+            <div
+              style={{ ...pos, width: 248 }}
+              className="jz-menu-in fixed z-[91] rounded-xl border border-slate-200 bg-white p-3 shadow-xl"
+            >
+              <div className="grid grid-cols-5 gap-2">
+                {ROLE_COLOR_PRESETS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => {
+                      onChange(c);
+                      setOpen(false);
+                    }}
+                    className="grid h-8 w-8 place-items-center rounded-full"
+                    style={{
+                      background: c,
+                      boxShadow:
+                        value === c ? "0 0 0 2px #fff, 0 0 0 4px " + c : "none",
+                    }}
+                    title={c}
+                  >
+                    {value === c && (
+                      <Icons.Check size={14} color="#fff" strokeWidth={3} />
+                    )}
+                  </button>
+                ))}
+              </div>
+              <div className="mt-3 flex items-center gap-2 border-t border-slate-100 pt-3">
+                <label className="flex flex-1 items-center gap-2 text-xs font-semibold text-slate-600">
+                  Custom
+                  <input
+                    type="color"
+                    value={value || "#2563eb"}
+                    onChange={(e) => onChange(e.target.value)}
+                    className="h-8 w-12 cursor-pointer rounded border border-slate-200 bg-white p-0.5"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChange(null);
+                    setOpen(false);
+                  }}
+                  className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                  Auto
+                </button>
+              </div>
+            </div>
+          </>,
+          document.body,
+        )}
+    </>
+  );
+}
+
 function RoleManagementPage() {
   const { user } = useAuth();
   const roles = useRoles();
@@ -62167,6 +62534,7 @@ function RoleManagementPage() {
             <tr className="bg-mist-50 text-left text-xs uppercase tracking-wide text-ink-600/55">
               <th className="px-4 py-2.5 font-semibold">Role</th>
               <th className="px-3 py-2.5 font-semibold">Level</th>
+              <th className="px-3 py-2.5 font-semibold">Colour</th>
               <th className="px-3 py-2.5 font-semibold">Data Scope</th>
               <th className="px-3 py-2.5 font-semibold">Users</th>
               <th className="px-3 py-2.5 font-semibold">Permissions</th>
@@ -62204,6 +62572,14 @@ function RoleManagementPage() {
                   </td>
                   <td className="px-3 py-2.5 text-ink-800">
                     {r.level == null ? "—" : `Level ${r.level}`}
+                  </td>
+                  <td className="px-3 py-2.5">
+                    <RoleColorPicker
+                      value={isSuper ? null : r.color}
+                      tier={isSuper ? "master" : roleTierOf({ role: r.name })}
+                      disabled={isSuper || !canManage}
+                      onChange={(c) => updateMeta(r.name, { color: c })}
+                    />
                   </td>
                   <td className="px-3 py-2.5">
                     {isSuper || !canManage ? (
