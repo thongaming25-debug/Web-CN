@@ -5716,6 +5716,247 @@ function calcFreight({
   };
 }
 
+// ---- Extra parcels (a TK holding parcels of different sizes) --------------
+// Parcel #1 lives in the normal package columns; every other parcel is kept in
+// packages.extra_parcels. freight_fee = Parcel #1 fee + sum of extra fees.
+const blankExtraParcel = () => ({
+  package_type: "small_package",
+  size_class: "",
+  length_cm: "",
+  width_cm: "",
+  height_cm: "",
+  weight_kg: "",
+  qty: 1,
+});
+function calcExtraParcels(list, { cargoType, shippingMethod } = {}) {
+  const rows = (list || []).map((x) => {
+    const c = calcFreight({
+      shippingMethod,
+      cargoType: cargoType || "Normal",
+      packageType: x.package_type,
+      sizeClass: x.size_class,
+      length: x.length_cm,
+      width: x.width_cm,
+      height: x.height_cm,
+      weight: x.weight_kg,
+    });
+    const qty = Math.max(1, Math.floor(Number(x.qty)) || 1);
+    return {
+      ...x,
+      qty,
+      calc: c,
+      fee: c.ok ? Math.round(c.fee * qty * 100) / 100 : 0,
+    };
+  });
+  return {
+    rows,
+    ok: rows.every((r) => r.calc.ok),
+    fee: Math.round(rows.reduce((a, r) => a + r.fee, 0) * 100) / 100,
+    qty: rows.reduce((a, r) => a + r.qty, 0),
+    message: rows.find((r) => !r.calc.ok)?.calc.message || "",
+  };
+}
+// What is stored: only what is needed to show / re-price the parcel.
+function packExtraParcels(calcRes) {
+  return calcRes.rows.length
+    ? calcRes.rows.map((r) => ({
+        package_type: r.package_type,
+        size_class:
+          r.package_type === "dimension_based" ? "OVER" : r.size_class,
+        length_cm:
+          r.package_type === "dimension_based" ? Number(r.length_cm) : null,
+        width_cm:
+          r.package_type === "dimension_based" ? Number(r.width_cm) : null,
+        height_cm:
+          r.package_type === "dimension_based" ? Number(r.height_cm) : null,
+        weight_kg:
+          r.weight_kg !== "" && r.weight_kg != null
+            ? Number(r.weight_kg)
+            : null,
+        qty: r.qty,
+        cbm: r.calc.cbm != null ? Number(r.calc.cbm.toFixed(3)) : null,
+        fee: r.fee,
+      }))
+    : null;
+}
+function extraPartsOf(pkg) {
+  return Array.isArray(pkg?.extra_parcels) ? pkg.extra_parcels : [];
+}
+
+function ExtraParcelsEditor({ value, onChange, cargoType, shippingMethod }) {
+  const res = calcExtraParcels(value, { cargoType, shippingMethod });
+  const set = (i, patch) =>
+    onChange(value.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  const F =
+    "h-10 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-[15px] font-medium text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
+  const L = "mb-1 block text-xs font-semibold text-slate-600";
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between">
+        <div>
+          <div className="text-sm font-bold text-slate-900">
+            More parcels with a different size
+          </div>
+          <div className="text-xs text-slate-500">
+            The first parcel is the size entered above. Add one row for every
+            other size in this Tracking Number.
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => onChange([...(value || []), blankExtraParcel()])}
+          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 text-sm font-semibold text-blue-700 hover:bg-blue-100"
+        >
+          <Icons.Plus size={15} /> Add parcel
+        </button>
+      </div>
+      {res.rows.map((r, i) => {
+        const dim = r.package_type === "dimension_based";
+        return (
+          <div
+            key={i}
+            className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-extrabold text-slate-900">
+                Parcel #{i + 2}
+              </span>
+              <button
+                type="button"
+                onClick={() => onChange(value.filter((_, j) => j !== i))}
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600"
+                title="Remove parcel"
+              >
+                <Icons.Trash2 size={16} />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="col-span-2">
+                <label className={L}>Pricing</label>
+                <div className="inline-flex w-full rounded-lg bg-slate-200/70 p-0.5">
+                  {[
+                    ["small_package", "Size S / M / L"],
+                    ["dimension_based", "CBM (L×W×H)"],
+                  ].map(([v, t]) => (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() =>
+                        set(i, {
+                          package_type: v,
+                          size_class: v === "dimension_based" ? "OVER" : "",
+                        })
+                      }
+                      className={`flex-1 rounded-md px-2 py-1.5 text-sm font-bold ${r.package_type === v ? "bg-white text-blue-700 shadow-sm" : "text-slate-600"}`}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <label className={L}>Quantity</label>
+                <input
+                  type="number"
+                  min="1"
+                  step="1"
+                  className={F}
+                  value={r.qty}
+                  onChange={(e) => set(i, { qty: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className={L}>Weight (KG)</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  className={F}
+                  value={r.weight_kg ?? ""}
+                  onChange={(e) => set(i, { weight_kg: e.target.value })}
+                />
+              </div>
+              {dim ? (
+                [
+                  ["length_cm", "Length (cm)"],
+                  ["width_cm", "Width (cm)"],
+                  ["height_cm", "Height (cm)"],
+                ].map(([k, t]) => (
+                  <div key={k}>
+                    <label className={L}>{t}</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      className={F}
+                      value={r[k] ?? ""}
+                      onChange={(e) => set(i, { [k]: e.target.value })}
+                    />
+                  </div>
+                ))
+              ) : (
+                <div className="col-span-2 sm:col-span-4">
+                  <label className={L}>Size</label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {["S", "M", "L"].map((z) => {
+                      const rate = (
+                        getSystemSettings().shipping ||
+                        DEFAULT_SYSTEM_SETTINGS.shipping
+                      ).sizeRates?.[z];
+                      return (
+                        <button
+                          key={z}
+                          type="button"
+                          onClick={() => set(i, { size_class: z })}
+                          className={`rounded-lg border-2 px-3 py-2 text-left ${r.size_class === z ? "border-blue-600 bg-blue-50" : "border-slate-200 bg-white hover:border-blue-300"}`}
+                        >
+                          <div className="text-sm font-bold text-slate-900">
+                            {SIZE_PICK_NAMES[z]}
+                          </div>
+                          <div className="text-base font-bold text-blue-600">
+                            {money(rate || 0)}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+            {dim && (
+              <BoxSizeCard
+                l={r.length_cm}
+                w={r.width_cm}
+                h={r.height_cm}
+                weight={r.weight_kg}
+                cbm={r.calc?.ok ? r.calc.cbm : undefined}
+              />
+            )}
+            <div className="flex items-center justify-between rounded-lg bg-white px-3 py-2 text-sm">
+              <span className="text-slate-600">
+                {r.calc.ok
+                  ? dim
+                    ? `${r.calc.cbm.toFixed(3)} m³ × ${money(r.calc.rate)} / CBM${r.qty > 1 ? ` × ${r.qty}` : ""}`
+                    : `Size ${r.size_class}${r.qty > 1 ? ` × ${r.qty}` : ""}`
+                  : r.calc.message}
+              </span>
+              <b className="text-blue-700">{r.calc.ok ? money(r.fee) : "—"}</b>
+            </div>
+          </div>
+        );
+      })}
+      {res.rows.length > 0 && (
+        <div className="flex items-center justify-between rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-2.5 text-sm">
+          <span className="font-semibold text-slate-700">
+            Extra parcels total ({res.qty} pcs)
+          </span>
+          <b className="text-blue-700">{money(res.fee)}</b>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function rateLabel(pkg) {
   if (pkg.rate === undefined || pkg.rate === null || pkg.rate === "")
     return "—";
@@ -8427,6 +8668,7 @@ const PACKAGE_TABLE_COLUMNS = [
   "inbound_at",
   "container_no",
   "package_count",
+  "extra_parcels", // jsonb: additional parcels of a different size
   "shipping_method", // Land | Sea | Air (needs packages.shipping_method)
   "created_by",
   "updated_by",
@@ -10212,6 +10454,16 @@ function CargoCalculator({
         />
       </div>
 
+      {dimensionMode && !isAir && (
+        <BoxSizeCard
+          l={form.length}
+          w={form.width}
+          h={form.height}
+          weight={form.weight}
+          cbm={calc?.cbm}
+        />
+      )}
+
       <div className="border border-mist-200 rounded-xl bg-mist-50/60 p-4">
         <div className="flex items-center justify-between mb-3">
           <h4 className="font-display font-bold text-sm text-ink-900">
@@ -10393,6 +10645,7 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
   const [f, setF] = useState(() => blankInboundForm(user));
   const [photos, setPhotos] = useState([]);
   const [override, setOverride] = useState({ on: false, value: "" });
+  const [extras, setExtras] = useState([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState(null);
@@ -10505,6 +10758,7 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
       cnCustomerPrev.current = null;
       setPhotos([]);
       setOverride({ on: false, value: "" });
+      setExtras([]);
       setError("");
       setDone(null);
     }
@@ -10531,12 +10785,17 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
   if (!open) return null;
 
   const calc = calcFreight(f);
+  const isAirNow = normShipMethod(f.shippingMethod) === "Air";
+  const extraRes = calcExtraParcels(isAirNow ? [] : extras, {
+    cargoType: f.cargoType,
+    shippingMethod: f.shippingMethod,
+  });
   const overrideNum = Number(override.value);
   const finalFee = !calc.ok
     ? null
     : override.on && override.value !== "" && overrideNum >= 0
       ? overrideNum
-      : calc.fee;
+      : Math.round((calc.fee + extraRes.fee) * 100) / 100;
   const tkTrim = f.tk.trim();
   const duplicateTk = tkTrim ? findPackage(tkTrim) : null;
   // Parse Link Order (Assisted Purchase) fast path: the scanned TK belongs to a CN
@@ -10556,6 +10815,7 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
     setFormKey((k) => k + 1); // → a NEW Order ID preview, never the last one
     setPhotos([]);
     setOverride({ on: false, value: "" });
+    setExtras([]);
     setError("");
     setDone(null);
   }
@@ -10604,6 +10864,8 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
           ? !f.cargoType && blank(f.length) && blank(f.width) && blank(f.height)
           : !f.sizeClass);
     const skipCargo = cargoBlank;
+    if (!skipCargo && extraRes.rows.length && !extraRes.ok)
+      return setError(`Extra parcel: ${extraRes.message}`);
     const dimsEntered =
       !skipCargo && !isAirMethod && f.packageType === "dimension_based";
     {
@@ -10737,8 +10999,15 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
         weight_kg: f.weight !== "" ? Number(f.weight) : null,
         weight: f.weight !== "" ? Number(f.weight) : null, // packages.weight is numeric
         // ចំនួនPackageក្នុង TK នេះ (ទំនិញជាឈុត) — ផ្ញើតែពេល > 1 ដើម្បីមិនបាក់ DB ដែលមិនទាន់មាន column
-        ...(Number(f.packageCount) > 1
-          ? { package_count: Math.floor(Number(f.packageCount)) }
+        ...(Number(f.packageCount) > 1 || (!skipCargo && extraRes.rows.length)
+          ? {
+              package_count:
+                Math.max(1, Math.floor(Number(f.packageCount)) || 1) +
+                (!skipCargo ? extraRes.qty : 0),
+            }
+          : {}),
+        ...(!skipCargo && extraRes.rows.length
+          ? { extra_parcels: packExtraParcels(extraRes) }
           : {}),
         // Parse Link Order (Parse Link): freight is optional here, same as Shipment —
         // leave Cargo blank to price it later on Arrive in Cambodia.
@@ -10751,7 +11020,8 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
         freight_fee: skipCargo ? null : finalFee,
         freight_overridden: skipCargo
           ? false
-          : override.on && finalFee !== calc.fee,
+          : override.on &&
+            finalFee !== Math.round((calc.fee + extraRes.fee) * 100) / 100,
         warehouse: newOrder.china_wh_code || f.warehouse,
         status: "Inbound Origin",
         inbound_status: f.inboundStatus,
@@ -11183,6 +11453,14 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
                 override={override}
                 setOverride={setOverride}
               />
+              {!isAirNow && (
+                <ExtraParcelsEditor
+                  value={extras}
+                  onChange={setExtras}
+                  cargoType={f.cargoType}
+                  shippingMethod={f.shippingMethod}
+                />
+              )}
             </section>
           </>
         }
@@ -11552,6 +11830,15 @@ function VerifyScanModal({
           p?.package_type ||
           (p?.size_class === "OVER" ? "dimension_based" : "small_package"),
         sizeClass: p?.size_class || "",
+        extras: extraPartsOf(p).map((x) => ({
+          package_type: x.package_type || "small_package",
+          size_class: x.size_class || "",
+          length_cm: x.length_cm ?? "",
+          width_cm: x.width_cm ?? "",
+          height_cm: x.height_cm ?? "",
+          weight_kg: x.weight_kg ?? "",
+          qty: x.qty || 1,
+        })),
         reason: "",
       });
     }
@@ -11583,6 +11870,10 @@ function VerifyScanModal({
         weight: dims.weight,
       })
     : null;
+  const arrExtra = calcExtraParcels(isAir ? [] : dims.extras || [], {
+    cargoType: dims.cargoType,
+    shippingMethod: shipMethod,
+  });
 
   const failMsg = (m) => {
     setError(m);
@@ -11611,6 +11902,8 @@ function VerifyScanModal({
       if (!isAir && dims.packageType === "dimension_based" && calc.cbm == null)
         return failMsg("Length, Width and Height must be positive numbers");
       if (!calc.ok) return failMsg(calc.message);
+      if (arrExtra.rows.length && !arrExtra.ok)
+        return failMsg(`Extra parcel: ${arrExtra.message}`);
     }
     setSaving(true);
     try {
@@ -11619,9 +11912,23 @@ function VerifyScanModal({
         // A fee the Super Admin overrode by hand is never silently
         // replaced by the automatic calculation.
         const keepFee = pkg.freight_overridden;
-        const newFee = keepFee ? pkg.freight_fee : calc.fee;
+        const newFee = keepFee
+          ? pkg.freight_fee
+          : Math.round((calc.fee + arrExtra.fee) * 100) / 100;
+        const oldExtraQty = extraPartsOf(pkg).reduce(
+          (a, x) => a + (Number(x.qty) || 1),
+          0,
+        );
+        const mainQty = Math.max(
+          1,
+          (Number(pkg.package_count) || 1) - oldExtraQty,
+        );
         await upsertPackage({
           tk: pkg.tk,
+          extra_parcels: packExtraParcels(arrExtra),
+          ...(arrExtra.qty || oldExtraQty
+            ? { package_count: mainQty + arrExtra.qty }
+            : {}),
           length_cm: dimsEntered ? Number(dims.length) : null,
           width_cm: dimsEntered ? Number(dims.width) : null,
           height_cm: dimsEntered ? Number(dims.height) : null,
@@ -12030,6 +12337,22 @@ function VerifyScanModal({
                     className={INPUT_CLS}
                   />
                 </div>
+                {!isAir && dims.packageType === "dimension_based" && (
+                  <BoxSizeCard
+                    l={dims.length}
+                    w={dims.width}
+                    h={dims.height}
+                    weight={dims.weight}
+                  />
+                )}
+                {!isAir && (
+                  <ExtraParcelsEditor
+                    value={dims.extras || []}
+                    onChange={(v) => setDims((d) => ({ ...d, extras: v }))}
+                    cargoType={dims.cargoType}
+                    shippingMethod={shipMethod}
+                  />
+                )}
                 <div>
                   <label className={LABEL_CLS}>Reason (optional)</label>
                   <input
@@ -12057,7 +12380,7 @@ function VerifyScanModal({
                       <b>
                         {pkg.freight_overridden
                           ? `${money(pkg.freight_fee)} (Override — Save)`
-                          : money(calc.fee)}
+                          : money(calc.fee + arrExtra.fee)}
                       </b>
                     </>
                   ) : (
@@ -32881,25 +33204,50 @@ function UpdatePackageDrawer({
   index = 1,
   stage,
   canCancelPay = false,
+  part, // { mode: "extra" | "add", idx } — undefined = Parcel #1
   onClose,
 }) {
   const { user } = useAuth();
   const { upsertPackage, logStatus } = usePackageTracking();
   const rq = useShipPayRequest(pkg, stage);
   const isAir = pkgShippingMethod(pkg) === "Air";
-  const [f, setF] = useState(() => ({
-    cargo_type: pkg.cargo_type === "Sensitive" ? "Sensitive" : "Normal",
-    package_type:
-      pkg.package_type ||
-      (pkg.size_class === "OVER" ? "dimension_based" : "small_package"),
-    size_class: pkg.size_class || "",
-    weight: pkg.weight_kg ?? String(pkg.weight || "").replace(/[^\d.]/g, ""),
-    length: pkg.length_cm ?? "",
-    width: pkg.width_cm ?? "",
-    height: pkg.height_cm ?? "",
-    package_count: pkg.package_count ?? 1,
-    reason: "",
-  }));
+  const oldExtras = extraPartsOf(pkg);
+  const oldExtraQty = oldExtras.reduce((a, x) => a + (Number(x.qty) || 1), 0);
+  const oldExtraFee = oldExtras.reduce((a, x) => a + (Number(x.fee) || 0), 0);
+  const mode = part?.mode || "main"; // main | extra | add
+  const exSrc = mode === "extra" ? oldExtras[part.idx] : null;
+  const [f, setF] = useState(() =>
+    mode !== "main"
+      ? {
+          cargo_type: pkg.cargo_type === "Sensitive" ? "Sensitive" : "Normal",
+          package_type: exSrc?.package_type || "small_package",
+          size_class: exSrc?.size_class || "",
+          weight: exSrc?.weight_kg ?? "",
+          length: exSrc?.length_cm ?? "",
+          width: exSrc?.width_cm ?? "",
+          height: exSrc?.height_cm ?? "",
+          package_count: exSrc?.qty || 1,
+          reason: "",
+        }
+      : {
+          cargo_type: pkg.cargo_type === "Sensitive" ? "Sensitive" : "Normal",
+          package_type:
+            pkg.package_type ||
+            (pkg.size_class === "OVER" ? "dimension_based" : "small_package"),
+          size_class: pkg.size_class || "",
+          weight:
+            pkg.weight_kg ?? String(pkg.weight || "").replace(/[^\d.]/g, ""),
+          length: pkg.length_cm ?? "",
+          width: pkg.width_cm ?? "",
+          height: pkg.height_cm ?? "",
+          package_count: Math.max(
+            1,
+            (Number(pkg.package_count) || 1) -
+              extraPartsOf(pkg).reduce((a, x) => a + (Number(x.qty) || 1), 0),
+          ),
+          reason: "",
+        },
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const closeRef = useRef(null);
@@ -32969,7 +33317,75 @@ function UpdatePackageDrawer({
       return setError("Quantity must be at least 1");
     if (!String(f.reason).trim())
       return setError("Please enter the Reason for adjustment");
-    const qty = Math.max(1, Math.floor(Number(f.package_count)) || 1);
+    const thisQty = Math.max(1, Math.floor(Number(f.package_count)) || 1);
+    const mainQtyNow = Math.max(
+      1,
+      (Number(pkg.package_count) || 1) - oldExtraQty,
+    );
+    const mainFeeNow = Math.max(
+      0,
+      (Number(pkg.freight_fee) || 0) - oldExtraFee,
+    );
+    if (mode !== "main") {
+      // Parcel #2+ : only that parcel changes; Parcel #1 is left untouched.
+      if (!calc.ok) return setError(calc.message || "Please enter the size");
+      const entry = packExtraParcels(
+        calcExtraParcels(
+          [
+            {
+              package_type: f.package_type,
+              size_class: f.size_class,
+              length_cm: f.length,
+              width_cm: f.width,
+              height_cm: f.height,
+              weight_kg: f.weight,
+              qty: thisQty,
+            },
+          ],
+          {
+            cargoType: pkg.cargo_type === "Sensitive" ? "Sensitive" : "Normal",
+            shippingMethod: pkgShippingMethod(pkg),
+          },
+        ),
+      )[0];
+      const list = [...oldExtras];
+      if (mode === "extra") list[part.idx] = entry;
+      else list.push(entry);
+      const sumQty = list.reduce((a, x) => a + (Number(x.qty) || 1), 0);
+      const sumFee = list.reduce((a, x) => a + (Number(x.fee) || 0), 0);
+      const exPatch = {
+        tk: pkg.tk,
+        extra_parcels: list,
+        package_count: mainQtyNow + sumQty,
+        updated_by: user?.name || "Super Admin",
+        updated_at: new Date().toISOString(),
+        ...(!pkg.freight_overridden
+          ? { freight_fee: Math.round((mainFeeNow + sumFee) * 100) / 100 }
+          : {}),
+      };
+      setSaving(true);
+      try {
+        await upsertPackage(exPatch);
+        logStatus(
+          pkg.tk,
+          pkg.status || "Edited",
+          user?.name || "Super Admin",
+          `Parcel ${mode === "add" ? list.length + 1 : index} ${mode === "add" ? "added" : "updated"} · Reason: ${String(f.reason).trim()}`,
+        );
+        emitCBToast(
+          "ok",
+          mode === "add" ? "Parcel added" : "Package updated",
+          `Parcel #${mode === "add" ? list.length + 1 : index} (${pkg.tk}) saved successfully.`,
+        );
+        onClose();
+      } catch (err) {
+        setError(err.message || "Could not save");
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+    const qty = thisQty + oldExtraQty;
     const patch = {
       tk: pkg.tk,
       order_no: pkg.order_no || pkg.order || null,
@@ -33002,7 +33418,7 @@ function UpdatePackageDrawer({
     if (calc.ok && !pkg.freight_overridden) {
       patch.pricing_method = calc.method;
       patch.rate = calc.rate;
-      patch.freight_fee = calc.fee;
+      patch.freight_fee = Math.round((calc.fee + oldExtraFee) * 100) / 100;
     }
     setSaving(true);
     try {
@@ -33059,11 +33475,11 @@ function UpdatePackageDrawer({
               id="update-pkg-title"
               className="text-lg font-bold text-slate-900"
             >
-              Update Package {index}
+              {mode === "add" ? "Add Parcel" : `Update Package ${index}`}
             </h2>
             <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs font-semibold">
               <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-slate-700">
-                Parcel Number {index}
+                Parcel Number {mode === "add" ? oldExtras.length + 2 : index}
               </span>
               <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-slate-700">
                 {pkgShippingMethod(pkg)}
@@ -33217,6 +33633,16 @@ function UpdatePackageDrawer({
             </section>
           )}
 
+          {!isAir && isCbm && (
+            <BoxSizeCard
+              l={f.length}
+              w={f.width}
+              h={f.height}
+              weight={f.weight}
+              cbm={cbm}
+            />
+          )}
+
           {!isAir && !isCbm && (
             <section className="rounded-xl border border-slate-200 p-4">
               <div className="mb-3 text-sm font-bold text-slate-900">
@@ -33235,7 +33661,12 @@ function UpdatePackageDrawer({
                 Parcel Number
                 <Req />
               </label>
-              <input className={DINPUT} value={index} disabled readOnly />
+              <input
+                className={DINPUT}
+                value={mode === "add" ? oldExtras.length + 2 : index}
+                disabled
+                readOnly
+              />
             </div>
             <div>
               <label className={DLABEL}>
@@ -33251,7 +33682,7 @@ function UpdatePackageDrawer({
                 onChange={set("package_count")}
               />
             </div>
-            <div>
+            <div className={mode === "main" ? "" : "hidden"}>
               <label className={DLABEL}>Sensitive Package</label>
               <button
                 type="button"
@@ -33334,10 +33765,17 @@ function UpdatePackageDrawer({
                 <span className="text-sm text-slate-600">
                   {pkg.freight_overridden
                     ? `Custom rate — kept at ${money(pkg.freight_fee)} on save`
-                    : "Recalculated automatically on save"}
+                    : mode === "main"
+                      ? "This parcel · recalculated automatically on save"
+                      : "This parcel · added to the total on save"}
                 </span>
                 <b className="text-lg tabular-nums text-blue-700">
-                  {money(calc.fee)}
+                  {money(
+                    mode === "main"
+                      ? calc.fee
+                      : calc.fee *
+                          Math.max(1, Math.floor(Number(f.package_count)) || 1),
+                  )}
                 </b>
               </div>
             ) : (
@@ -33445,7 +33883,20 @@ function EditPackageModal({ open, pkg, onClose }) {
       length: pkg.length_cm ?? "",
       width: pkg.width_cm ?? "",
       height: pkg.height_cm ?? "",
-      package_count: pkg.package_count ?? 1,
+      package_count: Math.max(
+        1,
+        (Number(pkg.package_count) || 1) -
+          extraPartsOf(pkg).reduce((a, x) => a + (Number(x.qty) || 1), 0),
+      ),
+      extras: extraPartsOf(pkg).map((x) => ({
+        package_type: x.package_type || "small_package",
+        size_class: x.size_class || "",
+        length_cm: x.length_cm ?? "",
+        width_cm: x.width_cm ?? "",
+        height_cm: x.height_cm ?? "",
+        weight_kg: x.weight_kg ?? "",
+        qty: x.qty || 1,
+      })),
       reason: "",
     });
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -33476,6 +33927,14 @@ function EditPackageModal({ open, pkg, onClose }) {
       return setError("Please enter the Reason for adjustment");
     const dimsEntered = f.package_type === "dimension_based";
     const cbm = computeCbm(f.length, f.width, f.height);
+    const extraRes = calcExtraParcels(isAirEdit ? [] : f.extras || [], {
+      cargoType: f.cargo_type,
+      shippingMethod: pkgShippingMethod(pkg),
+    });
+    if (extraRes.rows.length && !extraRes.ok)
+      return setError(`Extra parcel: ${extraRes.message}`);
+    const totalQty =
+      Math.max(1, Math.floor(Number(f.package_count)) || 1) + extraRes.qty;
     const patch = {
       tk: pkg.tk,
       order_no: f.order_no || null,
@@ -33491,15 +33950,10 @@ function EditPackageModal({ open, pkg, onClose }) {
       height_cm: dimsEntered ? Number(f.height) : null,
       weight_kg: f.weight !== "" ? Number(f.weight) : null,
       weight: f.weight !== "" ? Number(f.weight) : null, // packages.weight is numeric
-      ...(Math.max(1, Math.floor(Number(f.package_count)) || 1) !==
-      (Number(pkg.package_count) || 1)
-        ? {
-            package_count: Math.max(
-              1,
-              Math.floor(Number(f.package_count)) || 1,
-            ),
-          }
+      ...(totalQty !== (Number(pkg.package_count) || 1)
+        ? { package_count: totalQty }
         : {}),
+      extra_parcels: packExtraParcels(extraRes),
       cbm: cbm != null ? cbm.toFixed(3) : "",
       updated_by: user?.name || "Super Admin",
       updated_at: new Date().toISOString(),
@@ -33527,7 +33981,7 @@ function EditPackageModal({ open, pkg, onClose }) {
     if (calc.ok && !pkg.freight_overridden) {
       patch.pricing_method = calc.method;
       patch.rate = calc.rate;
-      patch.freight_fee = calc.fee;
+      patch.freight_fee = Math.round((calc.fee + extraRes.fee) * 100) / 100;
     }
     setSaving(true);
     try {
@@ -33749,6 +34203,14 @@ function EditPackageModal({ open, pkg, onClose }) {
             </div>
           )}
         </div>
+      )}
+      {!liveIsAir && (
+        <ExtraParcelsEditor
+          value={f.extras || []}
+          onChange={(v) => setF((x) => ({ ...x, extras: v }))}
+          cargoType={f.cargo_type}
+          shippingMethod={pkgShippingMethod(pkg)}
+        />
       )}
       <div>
         <label className={LABEL_CLS}>Product Photos</label>
@@ -34209,7 +34671,7 @@ function labelPageHtml(d, codes, brand = {}) {
     ${brand.showQr !== false ? `<div class="qr">${codes.qr}<div class="cap">Scan for Tracking</div></div>` : ""}
   </div>
   <div class="bt">
-    ${brand.showFreight !== false ? `<div><div class="cap">Freight</div><div class="big v" style="font-size:4mm">${e(d.price)}</div><div class="sub">Total Freight</div></div>` : ""}
+    ${brand.showFreight !== false ? `<div><div class="cap">Freight</div><div class="big v" style="font-size:4mm">${e(d.price)}</div><div class="sub">${e(d.priceSub || "Total Freight")}</div></div>` : ""}
     ${brand.showMethod !== false && d.shipMethod ? `<div><div class="cap">Shipping</div><div class="big v" style="font-size:4mm">${e(d.shipMethod.toUpperCase())}</div><div class="sub">${e({ Land: "By Land", Sea: "By Sea", Air: "By Air" }[d.shipMethod] || "")}</div></div>` : ""}
     <div class="rtc"><div class="cap">Route</div><div class="v" style="white-space:nowrap;font-size:2.9mm">${e(d.origin)} → ${e(d.branchCode)}</div><div class="sub">China → Cambodia</div></div>
     ${brand.showContainer !== false ? `<div><div class="cap">Container</div><div class="v">${e(d.containerNo)}</div><div class="sub">${e(d.containerSub)}</div></div>` : ""}
@@ -34326,8 +34788,40 @@ function PrintLabelModal({ open, onClose, pkg, custId, custName }) {
   if (!open || !pkg) return null;
 
   const wh = whRows.find((x) => x.code === cur.dest_branch_code);
+  // One entry per physical label. A TK holding parcels of different sizes gets
+  // a label per parcel showing THAT parcel's own size and freight.
+  const labelParts = (() => {
+    const extra = extraPartsOf(cur);
+    if (!extra.length) return null;
+    const extraQty = extra.reduce((a, x) => a + (Number(x.qty) || 1), 0);
+    const mainQty = Math.max(1, total - extraQty);
+    const extraFee = extra.reduce((a, x) => a + (Number(x.fee) || 0), 0);
+    const mainFee = Math.max(0, (Number(cur.freight_fee) || 0) - extraFee);
+    const out = [];
+    for (let k = 0; k < mainQty; k++)
+      out.push({
+        ...labelMeasure(cur),
+        weight: cur.weight_kg ?? cur.weight,
+        price: mainFee,
+      });
+    extra.forEach((x) => {
+      const q = Number(x.qty) || 1;
+      for (let k = 0; k < q; k++)
+        out.push({
+          ...labelMeasure({
+            size_class: x.size_class,
+            package_type: x.package_type,
+            cbm: x.cbm,
+          }),
+          weight: x.weight_kg,
+          price: (Number(x.fee) || 0) / q,
+        });
+    });
+    return out;
+  })();
   function dataFor(x, i, c) {
     const cno = x.container_no || x.container || "—";
+    const part = labelParts?.[i];
     return {
       tk: x.tk,
       orderNo: ono || "—",
@@ -34339,20 +34833,28 @@ function PrintLabelModal({ open, onClose, pkg, custId, custName }) {
       branchCode: x.dest_branch_code || "—",
       origin: x.origin_wh_code || x.warehouse || "—",
       pkgCount: `${i + 1} / ${total}`,
-      weight: labelWeight(x.weight_kg ?? x.weight),
-      ...labelMeasure(x),
+      weight: labelWeight(part ? part.weight : (x.weight_kg ?? x.weight)),
+      ...(part
+        ? {
+            measureCap: part.measureCap,
+            measureVal: part.measureVal,
+            measureSub: part.measureSub,
+          }
+        : labelMeasure(x)),
       // Only when the method is really known (Parse Link order / TK); never guessed.
       shipMethod:
         normShipMethod(x.cn_order_id && CN_SHIP_METHOD_BY_ID[x.cn_order_id]) ||
         normShipMethod(x.shipping_method) ||
         normShipMethod(x.method) ||
         "",
-      price:
-        x.freight_fee !== undefined &&
-        x.freight_fee !== null &&
-        x.freight_fee !== ""
+      price: part
+        ? money(part.price)
+        : x.freight_fee !== undefined &&
+            x.freight_fee !== null &&
+            x.freight_fee !== ""
           ? money(x.freight_fee)
           : "—",
+      priceSub: part ? "This Parcel" : "Total Freight",
       shelf: String(x.shelf_number || "").trim(),
       containerNo: cno,
       containerSub: c
@@ -34414,108 +34916,83 @@ function PrintLabelModal({ open, onClose, pkg, custId, custName }) {
   const navBtn =
     "inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40";
 
-  // Same clean shell as the other modals: full-screen blur backdrop (portal),
-  // rounded card, header + X, scrollable label preview, Cancel / Print footer.
-  return createPortal(
-    <div
-      className="fixed inset-0 z-[120] flex min-h-[100dvh] items-center justify-center bg-slate-950/40 p-4 backdrop-blur-md"
-      onClick={onClose}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
-      >
-        <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
-          <h3 className="text-lg font-bold text-slate-900">Print</h3>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-          >
-            <X size={18} />
-          </button>
-        </div>
-
-        {total > 1 && (
-          <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-6 py-2.5">
-            <button
-              type="button"
-              className={navBtn}
-              disabled={curIdx <= 0}
-              onClick={() => setIdx(curIdx - 1)}
-            >
-              <Icons.ChevronLeft size={15} />
-              Prev
+  // Compact shell: label preview, Previous / Next on the left, Cancel / Print on the right.
+  return (
+    <AppModal
+      title="Print"
+      maxW="max-w-xl"
+      className="cbx-modal-wide"
+      onClose={onClose}
+      footer={
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            {total > 1 && (
+              <>
+                <button
+                  type="button"
+                  className="cbx-btn"
+                  disabled={curIdx <= 0}
+                  onClick={() => setIdx(curIdx - 1)}
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  className="cbx-btn"
+                  disabled={curIdx >= total - 1}
+                  onClick={() => setIdx(curIdx + 1)}
+                >
+                  Next
+                </button>
+                <span className="hidden text-xs text-slate-500 sm:inline">
+                  {curIdx + 1} / {total}
+                </span>
+              </>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <button type="button" className="cbx-btn" onClick={onClose}>
+              <Icons.X size={15} />
+              Cancel
             </button>
-            <span className="truncate text-sm text-slate-600">
-              Package <b>{curIdx + 1}</b> / {total} · {cur.tk}
-            </span>
+            {total > 1 && (
+              <button type="button" className="cbx-btn" onClick={printAll}>
+                <Icons.Printer size={15} />
+                Print All ({total})
+              </button>
+            )}
             <button
               type="button"
-              className={navBtn}
-              disabled={curIdx >= total - 1}
-              onClick={() => setIdx(curIdx + 1)}
+              className="cbx-btn cbx-btn-primary"
+              disabled={!codes}
+              onClick={printCurrent}
             >
-              Next
-              <Icons.ChevronRight size={15} />
+              <Icons.Printer size={15} />
+              Print
             </button>
           </div>
+        </div>
+      }
+    >
+      <div className="flex justify-center overflow-auto">
+        {err ? (
+          <p className="py-10 text-sm text-red-600">{err}</p>
+        ) : !codes ? (
+          <p className="py-10 text-sm text-slate-400">Preparing label…</p>
+        ) : (
+          <iframe
+            title="label-preview"
+            srcDoc={previewHtml}
+            className="shrink-0 bg-white"
+            style={{
+              width: `${LABEL_W_MM * 3.78}px`,
+              height: `${LABEL_H_MM * 3.78}px`,
+              border: 0,
+            }}
+          />
         )}
-
-        <div className="flex flex-1 justify-center overflow-auto px-6 py-5">
-          {err ? (
-            <p className="py-10 text-sm text-red-600">{err}</p>
-          ) : !codes ? (
-            <p className="py-10 text-sm text-slate-400">Preparing label…</p>
-          ) : (
-            <iframe
-              title="label-preview"
-              srcDoc={previewHtml}
-              className="shrink-0 bg-white"
-              style={{
-                width: `${LABEL_W_MM * 3.78}px`,
-                height: `${LABEL_H_MM * 3.78}px`,
-                border: 0,
-              }}
-            />
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center justify-end gap-2 px-6 pb-5 pt-1">
-          <button
-            type="button"
-            onClick={onClose}
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            <X size={14} />
-            Cancel
-          </button>
-          {total > 1 && (
-            <button
-              type="button"
-              onClick={printAll}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-4 text-sm font-semibold text-blue-700 hover:bg-blue-100"
-            >
-              <Icons.Printer size={14} />
-              Print All ({total})
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={printCurrent}
-            disabled={!codes}
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-blue-600 px-5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Icons.Printer size={14} />
-            {total > 1 ? `Print ${curIdx + 1}/${total}` : "Print"}
-          </button>
-        </div>
       </div>
-    </div>,
-    document.body,
+    </AppModal>
   );
 }
 
@@ -36065,12 +36542,20 @@ function detailPackageRow(
   const sizeClass = p?.size_class || "";
   const hasSize = !!sizeClass || !!cbmNum;
   const fee = shippingFeeOf(p);
-  const quantity =
+  const extraParts = extraPartsOf(p);
+  const extraFee = extraParts.reduce((a, x) => a + (Number(x.fee) || 0), 0);
+  const extraQty = extraParts.reduce((a, x) => a + (Number(x.qty) || 1), 0);
+  const rawQty =
     qty !== undefined
       ? qty
       : Number(p?.package_count) > 0
         ? p.package_count
         : null;
+  // Parcel #1 = the package columns; the others are listed as their own rows.
+  const quantity =
+    rawQty != null && extraQty
+      ? Math.max(1, Number(rawQty) - extraQty)
+      : rawQty;
   return {
     key: p?.tk || p?.id || `parcel-${index}`,
     index,
@@ -36085,14 +36570,695 @@ function detailPackageRow(
     hasSize,
     qty: quantity,
     dims: hasDims ? `${l} x ${w} x ${h} cm` : null,
+    box: hasDims
+      ? { l, w, h, weight: p?.weight_kg ?? p?.weight, cbm: cbmNum }
+      : null,
     costing:
       sizeClass && sizeClass !== "OVER"
         ? `Size ${sizeClass}`
         : cbmNum
           ? `${cbmNum.toFixed(3)} m³`
           : null,
-    price: hasSize && fee.state !== "none" ? fee.total : null,
+    price:
+      hasSize && fee.state !== "none"
+        ? Math.round((fee.total - extraFee) * 100) / 100
+        : null,
   };
+}
+
+// ------------------------------------------------------------
+// History menu: Tracking History / Shelf Log / Package log
+// ------------------------------------------------------------
+function fmtLogDT(v) {
+  if (!v) return "—";
+  const d = new Date(v);
+  if (isNaN(d)) return String(v);
+  const p2 = (n) => String(n).padStart(2, "0");
+  let h = d.getHours();
+  const ap = h >= 12 ? "PM" : "AM";
+  h = h % 12 || 12;
+  return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(h)}:${p2(d.getMinutes())} ${ap}`;
+}
+
+function useLogRows(open, table, tks) {
+  const [rows, setRows] = useState(null);
+  const [err, setErr] = useState("");
+  const key = (tks || []).join("|");
+  useEffect(() => {
+    if (!open) return undefined;
+    let dead = false;
+    setRows(null);
+    setErr("");
+    (async () => {
+      const list = (tks || []).filter(Boolean);
+      if (!supabase || !list.length) return !dead && setRows([]);
+      const { data, error } = await supabase
+        .from(table)
+        .select("*")
+        .in("tk", list)
+        .order("created_at", { ascending: false })
+        .limit(300);
+      if (dead) return;
+      if (error) setErr(error.message);
+      setRows(data || []);
+    })();
+    return () => {
+      dead = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, table, key]);
+  return { rows, err };
+}
+
+const PKG_LOG_EVENTS = {
+  created: ["Package created", "bg-emerald-50 text-emerald-700"],
+  updated: ["Package updated", "bg-blue-50 text-blue-700"],
+  parcel_added: ["Parcel added", "bg-emerald-50 text-emerald-700"],
+  parcel_updated: ["Parcel updated", "bg-blue-50 text-blue-700"],
+  parcel_deleted: ["Parcel deleted", "bg-red-50 text-red-700"],
+  deleted: ["Package deleted", "bg-red-50 text-red-700"],
+};
+
+function LogEmpty({ text = "You don't have any data available yet." }) {
+  return (
+    <div className="py-14 text-center text-sm font-semibold text-slate-500">
+      {text}
+    </div>
+  );
+}
+
+function PackageLogModal({ open, tks, onClose }) {
+  const { rows, err } = useLogRows(open, "package_logs", tks);
+  const [openId, setOpenId] = useState(null);
+  const [mounted, setMounted] = useState(() => new Set()); // opened once → stays mounted so it can animate closed
+  const multi = (tks || []).length > 1;
+  function toggleRow(id) {
+    if (openId === id) return setOpenId(null);
+    if (!mounted.has(id)) {
+      setMounted((m) => new Set(m).add(id));
+      // mount collapsed first, then expand on the next frame so the height animates
+      requestAnimationFrame(() => requestAnimationFrame(() => setOpenId(id)));
+    } else setOpenId(id);
+  }
+  if (!open) return null;
+  return (
+    <AppModal
+      title="Package log"
+      maxW="max-w-3xl"
+      className="cbx-modal-fin cbx-modal-fin-lg"
+      onClose={onClose}
+      error={err}
+      footer={
+        <button
+          type="button"
+          className="cbx-btn cbx-btn-primary"
+          onClick={onClose}
+        >
+          <Icons.X size={15} /> Close
+        </button>
+      }
+    >
+      {rows == null ? (
+        <div className="space-y-3 py-2">
+          {[0, 1, 2].map((i) => (
+            <div
+              key={i}
+              className="h-14 animate-pulse rounded-xl bg-slate-100"
+            />
+          ))}
+        </div>
+      ) : rows.length === 0 ? (
+        <LogEmpty />
+      ) : (
+        <div className="divide-y divide-slate-200 border-y border-slate-200">
+          {rows.map((r) => {
+            const d = r.details || {};
+            const ev = PKG_LOG_EVENTS[r.event] || [
+              r.summary || r.event,
+              "bg-slate-100 text-slate-700",
+            ];
+            const isOpen = openId === r.id;
+            return (
+              <div key={r.id}>
+                <button
+                  type="button"
+                  onClick={() => toggleRow(r.id)}
+                  className="flex w-full items-center gap-4 py-4 text-left text-sm hover:bg-slate-50/60"
+                >
+                  <span className="min-w-0 flex-1 truncate">
+                    <span className="text-slate-500">Name: </span>
+                    <span className="font-semibold text-slate-900">
+                      {r.actor_name}
+                    </span>
+                  </span>
+                  <span
+                    className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-bold ${ev[1]}`}
+                  >
+                    {ev[0]}
+                  </span>
+                  <span className="hidden shrink-0 sm:block">
+                    <span className="text-slate-500">Modified At: </span>
+                    <span className="font-semibold text-slate-900">
+                      {fmtLogDT(r.created_at)}
+                    </span>
+                  </span>
+                  <Icons.ChevronDown
+                    size={16}
+                    className={`shrink-0 text-slate-500 transition-transform duration-300 ease-out ${isOpen ? "rotate-180" : ""}`}
+                  />
+                </button>
+                {mounted.has(r.id) && (
+                  <div
+                    className="grid transition-[grid-template-rows,opacity] duration-300 ease-out"
+                    style={{
+                      gridTemplateRows: isOpen ? "1fr" : "0fr",
+                      opacity: isOpen ? 1 : 0,
+                    }}
+                  >
+                    <div className="min-h-0 overflow-hidden">
+                      <div className="mb-4 rounded-xl border border-slate-200 text-sm">
+                        {[
+                          multi && [
+                            "Tracking Number",
+                            <span className="font-mono">{r.tk}</span>,
+                          ],
+                          ["Modified At", fmtLogDT(r.created_at)],
+                          ["Action", r.summary || ev[0]],
+                          Array.isArray(d.changes) &&
+                            d.changes.length > 0 && [
+                              "Changes",
+                              <div className="space-y-1.5">
+                                {d.changes.map((c, i) => (
+                                  <div key={i}>
+                                    <span className="font-semibold">
+                                      {c.label}:{" "}
+                                    </span>
+                                    {c.from != null && c.from !== "" && (
+                                      <span className="text-slate-500 line-through decoration-slate-300">
+                                        {c.from}
+                                      </span>
+                                    )}
+                                    {c.from != null &&
+                                      c.from !== "" &&
+                                      c.to != null &&
+                                      " → "}
+                                    {c.to != null && c.to !== "" ? (
+                                      <span className="font-semibold text-slate-900">
+                                        {c.to}
+                                      </span>
+                                    ) : (
+                                      <span className="font-semibold text-red-600">
+                                        deleted
+                                      </span>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>,
+                            ],
+                          Array.isArray(d.parcels) &&
+                            d.parcels.length > 0 && [
+                              r.event === "created"
+                                ? "Parcels"
+                                : r.event === "deleted"
+                                  ? "Parcels (before delete)"
+                                  : "Parcels now",
+                              <div className="space-y-1">
+                                {d.parcels.map((x) => (
+                                  <div key={x.n}>
+                                    <span className="font-semibold">
+                                      Parcel #{x.n}
+                                    </span>{" "}
+                                    · {x.desc}
+                                  </div>
+                                ))}
+                              </div>,
+                            ],
+                          d.total_price != null && [
+                            "Total Price",
+                            <span className="text-base font-bold">
+                              {money(d.total_price)}
+                            </span>,
+                          ],
+                          d.total_qty != null && [
+                            "Total Quantity",
+                            String(d.total_qty),
+                          ],
+                        ]
+                          .filter(Boolean)
+                          .map(([k, v], i) => (
+                            <div
+                              key={i}
+                              className="flex gap-4 border-b border-slate-100 px-4 py-3 last:border-b-0"
+                            >
+                              <div className="w-40 shrink-0 font-semibold text-slate-800">
+                                {k}
+                              </div>
+                              <div className="min-w-0 flex-1 text-slate-700">
+                                {v}
+                              </div>
+                            </div>
+                          ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </AppModal>
+  );
+}
+
+const SHELF_LOG_ACTIONS = {
+  created: ["Created", "bg-emerald-50 text-emerald-700"],
+  changed: ["Changed", "bg-blue-50 text-blue-700"],
+  removed: ["Removed", "bg-red-50 text-red-700"],
+};
+
+function ShelfLogModal({ open, tks, onClose }) {
+  const { rows, err } = useLogRows(open, "shelf_logs", tks);
+  const multi = (tks || []).length > 1;
+  if (!open) return null;
+  return (
+    <AppModal
+      title="Shelf Log"
+      maxW="max-w-3xl"
+      className="cbx-modal-fin cbx-modal-fin-lg"
+      onClose={onClose}
+      error={err}
+      footer={
+        <button
+          type="button"
+          className="cbx-btn cbx-btn-primary"
+          onClick={onClose}
+        >
+          <Icons.X size={15} /> Close
+        </button>
+      }
+    >
+      {rows == null ? (
+        <div className="space-y-3 py-2">
+          {[0, 1, 2].map((i) => (
+            <div
+              key={i}
+              className="h-12 animate-pulse rounded-xl bg-slate-100"
+            />
+          ))}
+        </div>
+      ) : rows.length === 0 ? (
+        <LogEmpty />
+      ) : (
+        <div className="divide-y divide-slate-200 border-y border-slate-200">
+          {rows.map((r) => {
+            const a = SHELF_LOG_ACTIONS[r.action] || [
+              r.action,
+              "bg-slate-100 text-slate-700",
+            ];
+            return (
+              <div
+                key={r.id}
+                className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3.5 text-sm"
+              >
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${a[1]}`}
+                >
+                  {a[0]}
+                </span>
+                <span className="font-semibold text-slate-900">
+                  {r.action === "changed" ? (
+                    <>
+                      <span className="text-slate-500">{r.old_shelf}</span> →{" "}
+                      {r.new_shelf}
+                    </>
+                  ) : r.action === "removed" ? (
+                    <span className="text-slate-500 line-through">
+                      {r.old_shelf}
+                    </span>
+                  ) : (
+                    r.new_shelf
+                  )}
+                </span>
+                {multi && (
+                  <span className="font-mono text-xs text-slate-500">
+                    {r.tk}
+                  </span>
+                )}
+                <span className="ml-auto text-slate-600">
+                  <span className="text-slate-500">Name: </span>
+                  <span className="font-semibold text-slate-900">
+                    {r.actor_name}
+                  </span>
+                  <span className="mx-2 text-slate-300">|</span>
+                  {fmtLogDT(r.created_at)}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </AppModal>
+  );
+}
+
+// "History ▾" dropdown shared by Shipment and Parse Link details.
+function HistoryMenu({ tks, onTracking, className }) {
+  const [menu, setMenu] = useState(false);
+  const [which, setWhich] = useState(null); // "shelf" | "package"
+  const items = [
+    {
+      key: "tracking",
+      label: "Tracking History",
+      icon: Icons.Truck,
+      run: onTracking,
+    },
+    {
+      key: "shelf",
+      label: "Shelf Log",
+      icon: Icons.AlignJustify,
+      run: () => setWhich("shelf"),
+    },
+    {
+      key: "package",
+      label: "Package log",
+      icon: Icons.Package,
+      run: () => setWhich("package"),
+    },
+  ];
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => setMenu((v) => !v)}
+        aria-haspopup="menu"
+        aria-expanded={menu}
+        className={className}
+      >
+        <Icons.History size={15} /> History{" "}
+        <Icons.ChevronDown size={14} className="text-slate-400" />
+      </button>
+      {menu && (
+        <>
+          <div
+            className="fixed inset-0 z-[80]"
+            onClick={() => setMenu(false)}
+          />
+          <div
+            role="menu"
+            className="jz-menu-in absolute right-0 top-full z-[81] mt-1 w-56 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl"
+          >
+            {items.map((it) => (
+              <button
+                key={it.key}
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenu(false);
+                  it.run();
+                }}
+                className="flex w-full items-center gap-3 border-b border-slate-100 px-4 py-3 text-left text-sm font-semibold text-slate-800 last:border-b-0 hover:bg-slate-50"
+              >
+                <it.icon size={16} /> {it.label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      <ShelfLogModal
+        open={which === "shelf"}
+        tks={tks}
+        onClose={() => setWhich(null)}
+      />
+      <PackageLogModal
+        open={which === "package"}
+        tks={tks}
+        onClose={() => setWhich(null)}
+      />
+    </div>
+  );
+}
+
+// Isometric "Box size" card: L / W / H on a 3D box + volume and weight.
+function BoxSizeCard({ l, w, h, weight, cbm }) {
+  const fmt = (v) => {
+    const n = Number(v);
+    return n > 0 ? String(Math.round(n * 100) / 100) : "—";
+  };
+  const vol =
+    Number(cbm) > 0 ? Number(cbm) : computeCbm(Number(l), Number(w), Number(h));
+  const wt = Number(weight);
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white p-4">
+      <div className="mb-1 flex items-center gap-2 text-sm font-bold text-slate-900">
+        <Icons.Ruler size={16} className="text-blue-600" /> Box size
+      </div>
+      <svg
+        viewBox="0 0 260 150"
+        className="mx-auto h-40 w-full max-w-[300px]"
+        role="img"
+        aria-label="Box size"
+      >
+        <polygon
+          points="120,120 70,95 70,35 120,60"
+          fill="#dbeafe"
+          stroke="#2563eb"
+          strokeWidth="1.6"
+          strokeLinejoin="round"
+        />
+        <polygon
+          points="120,120 170,95 170,35 120,60"
+          fill="#eff6ff"
+          stroke="#2563eb"
+          strokeWidth="1.6"
+          strokeLinejoin="round"
+        />
+        <polygon
+          points="120,60 70,35 120,10 170,35"
+          fill="#bfdbfe"
+          stroke="#2563eb"
+          strokeWidth="1.6"
+          strokeLinejoin="round"
+        />
+        <g
+          fontFamily="ui-monospace,monospace"
+          fontSize="11"
+          fill="#475569"
+          fontWeight="600"
+        >
+          <text transform="translate(80 120) rotate(26.5)">L {fmt(l)}</text>
+          <text transform="translate(139 118) rotate(-26.5)">W {fmt(w)}</text>
+          <text x="178" y="68">
+            H {fmt(h)}
+          </text>
+        </g>
+      </svg>
+      <div className="text-center text-xs font-medium text-slate-400">
+        Box size, cm
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-4 border-t border-slate-100 pt-3">
+        <div>
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+            Volume
+          </div>
+          <div className="mt-0.5 text-lg font-bold tabular-nums text-slate-900">
+            {vol > 0 ? `${vol.toFixed(3)} m³` : "—"}
+          </div>
+        </div>
+        <div>
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+            Weight
+          </div>
+          <div className="mt-0.5 text-lg font-bold tabular-nums text-slate-900">
+            {wt > 0 ? `${Math.round(wt * 100) / 100} kg` : "—"}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// Patch that removes Parcel #(idx+2) from a package and re-totals qty / fee.
+function removeExtraParcelPatch(pkg, idx) {
+  const old = extraPartsOf(pkg);
+  const oldQty = old.reduce((a, x) => a + (Number(x.qty) || 1), 0);
+  const oldFee = old.reduce((a, x) => a + (Number(x.fee) || 0), 0);
+  const mainQty = Math.max(1, (Number(pkg.package_count) || 1) - oldQty);
+  const mainFee = Math.max(0, (Number(pkg.freight_fee) || 0) - oldFee);
+  const list = old.filter((_, i) => i !== idx);
+  const sumQty = list.reduce((a, x) => a + (Number(x.qty) || 1), 0);
+  const sumFee = list.reduce((a, x) => a + (Number(x.fee) || 0), 0);
+  return {
+    extra_parcels: list,
+    package_count: mainQty + sumQty,
+    ...(!pkg.freight_overridden
+      ? { freight_fee: Math.round((mainFee + sumFee) * 100) / 100 }
+      : {}),
+  };
+}
+
+// Parcel #2, #3 … of a Tracking Number that holds parcels of different sizes.
+function detailExtraRows(
+  p,
+  { tracking, status, startIndex = 2, onUpdate, onDelete } = {},
+) {
+  return extraPartsOf(p).map((x, i) => {
+    const dim = x.package_type === "dimension_based" || x.size_class === "OVER";
+    const l = Number(x.length_cm),
+      w = Number(x.width_cm),
+      h = Number(x.height_cm);
+    const hasDims = l > 0 && w > 0 && h > 0;
+    const cbmNum = Number(x.cbm) > 0 ? Number(x.cbm) : computeCbm(l, w, h);
+    return {
+      key: `${p?.tk}#x${i}`,
+      index: startIndex + i,
+      source: p,
+      href: undefined,
+      actions: [
+        ...(onUpdate
+          ? [
+              {
+                key: "update",
+                label: "Update",
+                icon: Icons.Pencil,
+                tone: "blue",
+                onClick: () => onUpdate(i),
+              },
+            ]
+          : []),
+        ...(onDelete
+          ? [
+              {
+                key: "delete",
+                label: "Delete",
+                icon: Icons.Trash2,
+                tone: "red",
+                onClick: () => onDelete(i),
+              },
+            ]
+          : []),
+      ],
+      tracking: tracking || p?.tk || "",
+      status: String(status ?? p?.status ?? "").trim(),
+      typeLabel: dim ? "CBM package" : "CUSTOM package",
+      customRate: false,
+      hasSize: true,
+      qty: Number(x.qty) || 1,
+      dims: hasDims ? `${l} x ${w} x ${h} cm` : null,
+      box: hasDims ? { l, w, h, weight: x.weight_kg, cbm: cbmNum } : null,
+      costing: dim
+        ? cbmNum
+          ? `${cbmNum.toFixed(3)} m³`
+          : null
+        : `Size ${x.size_class}`,
+      price: Number(x.fee) || 0,
+    };
+  });
+}
+
+// Size cell: mini 3D box icon + L x W x H; click opens the full Box size card.
+function BoxSizeCell({ dims, box }) {
+  const [pos, setPos] = useState(null);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!pos) return undefined;
+    const close = () => setPos(null);
+    const onKey = (e) => e.key === "Escape" && close();
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [pos]);
+  function toggle() {
+    if (pos) return setPos(null);
+    const r = ref.current?.getBoundingClientRect();
+    if (!r) return;
+    const W = 320;
+    const left = Math.max(8, Math.min(r.left, window.innerWidth - W - 8));
+    const flip = r.bottom + 340 > window.innerHeight;
+    setPos({
+      left,
+      width: W,
+      ...(flip
+        ? { bottom: window.innerHeight - r.top + 6 }
+        : { top: r.bottom + 6 }),
+    });
+  }
+  const icon = (
+    <svg
+      width="22"
+      height="22"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <polygon
+        points="12,21 3,16 3,8 12,13"
+        fill="#dbeafe"
+        stroke="#2563eb"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <polygon
+        points="12,21 21,16 21,8 12,13"
+        fill="#eff6ff"
+        stroke="#2563eb"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <polygon
+        points="12,13 3,8 12,3 21,8"
+        fill="#bfdbfe"
+        stroke="#2563eb"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+  if (!box) return <span className="text-slate-300">—</span>;
+  return (
+    <>
+      <button
+        ref={ref}
+        type="button"
+        onClick={toggle}
+        title="View box size"
+        aria-haspopup="dialog"
+        aria-expanded={!!pos}
+        className="-mx-1.5 inline-flex items-center gap-2 rounded-lg px-1.5 py-1 text-left hover:bg-blue-50"
+      >
+        {icon}
+        <span>{dims}</span>
+      </button>
+      {pos &&
+        createPortal(
+          <>
+            <div
+              className="fixed inset-0 z-[90]"
+              onClick={() => setPos(null)}
+            />
+            <div
+              role="dialog"
+              style={pos}
+              className="jz-menu-in fixed z-[91] rounded-xl bg-white shadow-2xl"
+            >
+              <BoxSizeCard
+                l={box.l}
+                w={box.w}
+                h={box.h}
+                weight={box.weight}
+                cbm={box.cbm}
+              />
+            </div>
+          </>,
+          document.body,
+        )}
+    </>
+  );
 }
 
 // "..." row menu (Print / Update). Rendered in a portal so the table's
@@ -36170,7 +37336,7 @@ function DetailRowMenu({ actions, label = "Row actions" }) {
                       setPos(null);
                       onClick();
                     }}
-                    className={`flex w-full items-center gap-3 whitespace-nowrap px-4 py-2.5 text-left text-sm font-semibold hover:bg-slate-50 ${tone === "blue" ? "text-blue-700" : "text-slate-800"}`}
+                    className={`flex w-full items-center gap-3 whitespace-nowrap px-4 py-2.5 text-left text-sm font-semibold hover:bg-slate-50 ${tone === "blue" ? "text-blue-700" : tone === "red" ? "text-red-600" : "text-slate-800"}`}
                   >
                     {ActionIcon && <ActionIcon size={16} />}
                     {text}
@@ -36185,7 +37351,7 @@ function DetailRowMenu({ actions, label = "Row actions" }) {
   );
 }
 
-function DetailPackageTab({ rows, shippingMethod, onCopy }) {
+function DetailPackageTab({ rows, shippingMethod, onCopy, onAddParcel }) {
   const [sel, setSel] = useState(null);
   const stageOf = (r) => (PACKAGE_STAGES.includes(r.status) ? r.status : "");
   const groups = DETAIL_PKG_GROUPS.map((g) => ({
@@ -36205,27 +37371,38 @@ function DetailPackageTab({ rows, shippingMethod, onCopy }) {
 
   return (
     <section className="cb-surface overflow-hidden">
-      <div className="px-5 pt-4 pb-3">
-        <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-          Total parcel number
-        </div>
-        <div className="mt-1 flex flex-wrap items-center gap-2">
-          <span className="text-xl font-bold text-slate-900">
-            {rows.length}
-          </span>
-          {rows.length > 0 && (
-            <span
-              className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${measured === rows.length ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-amber-200 bg-amber-50 text-amber-700"}`}
-            >
-              {measured}/{rows.length} measured
+      <div className="flex flex-wrap items-start justify-between gap-3 px-5 pt-4 pb-3">
+        <div>
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+            Total parcel number
+          </div>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <span className="text-xl font-bold text-slate-900">
+              {rows.length}
             </span>
-          )}
-          {shippingMethod && (
-            <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700">
-              {shippingMethod}
-            </span>
-          )}
+            {rows.length > 0 && (
+              <span
+                className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${measured === rows.length ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-amber-200 bg-amber-50 text-amber-700"}`}
+              >
+                {measured}/{rows.length} measured
+              </span>
+            )}
+            {shippingMethod && (
+              <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700">
+                {shippingMethod}
+              </span>
+            )}
+          </div>
         </div>
+        {onAddParcel && (
+          <button
+            type="button"
+            onClick={onAddParcel}
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-4 text-sm font-semibold text-blue-700 hover:bg-blue-100"
+          >
+            <Icons.Plus size={15} /> Add parcel
+          </button>
+        )}
       </div>
 
       {rows.length === 0 ? (
@@ -36258,9 +37435,9 @@ function DetailPackageTab({ rows, shippingMethod, onCopy }) {
             aria-labelledby={`pkg-group-${activeId}`}
             className="overflow-x-auto px-5 pb-5 pt-3"
           >
-            <table className="w-full min-w-[760px] border-separate border-spacing-0 overflow-hidden rounded-xl border border-slate-200 text-sm">
+            <table className="w-full min-w-[760px] border-separate border-spacing-0 overflow-hidden rounded-xl border border-slate-200 text-[15px] text-slate-900">
               <thead>
-                <tr className="bg-slate-50 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                <tr className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-600">
                   <th className="px-4 py-3">Parcel number</th>
                   <th className="px-3 py-3">Status</th>
                   <th className="px-3 py-3">Tracking number</th>
@@ -36279,14 +37456,16 @@ function DetailPackageTab({ rows, shippingMethod, onCopy }) {
               <tbody>
                 {active.rows.map((r) => (
                   <tr key={r.key} className={r.hasSize ? "" : "bg-red-50/40"}>
-                    <td className="border-t border-slate-100 px-4 py-3">
+                    <td className="border-t border-slate-100 px-4 py-4">
                       <div className="flex items-center gap-3">
                         <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-blue-100 bg-blue-50 text-blue-600">
                           <Icons.Package size={16} />
                         </span>
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <b className="text-slate-900">Parcel #{r.index}</b>
+                            <b className="text-[15px] font-bold text-slate-900">
+                              Parcel #{r.index}
+                            </b>
                             {r.customRate && (
                               <span className="rounded-md border border-orange-200 bg-orange-50 px-1.5 py-0.5 text-[10px] font-semibold text-orange-700">
                                 Custom rate
@@ -36298,13 +37477,13 @@ function DetailPackageTab({ rows, shippingMethod, onCopy }) {
                               </span>
                             )}
                           </div>
-                          <div className="text-xs text-slate-500">
+                          <div className="text-[13px] font-medium text-slate-600">
                             {r.typeLabel}
                           </div>
                         </div>
                       </div>
                     </td>
-                    <td className="border-t border-slate-100 px-3 py-3">
+                    <td className="border-t border-slate-100 px-3 py-4">
                       {r.status ? (
                         <StatusBadge
                           label={tkUnifiedLabel(
@@ -36315,9 +37494,9 @@ function DetailPackageTab({ rows, shippingMethod, onCopy }) {
                         <span className="text-slate-300">—</span>
                       )}
                     </td>
-                    <td className="border-t border-slate-100 px-3 py-3">
+                    <td className="border-t border-slate-100 px-3 py-4">
                       <span className="inline-flex items-center gap-1.5">
-                        <span className="text-xs font-medium text-slate-800 break-all">
+                        <span className="text-sm font-semibold text-slate-900 break-all">
                           {r.tracking || "—"}
                         </span>
                         {r.tracking && onCopy && (
@@ -36333,35 +37512,32 @@ function DetailPackageTab({ rows, shippingMethod, onCopy }) {
                         )}
                       </span>
                     </td>
-                    <td className="border-t border-slate-100 px-3 py-3">
+                    <td className="border-t border-slate-100 px-3 py-4">
                       {r.qty != null ? (
-                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
+                        <span className="rounded-full bg-slate-100 px-3 py-1 text-sm font-bold text-slate-800">
                           Qty {r.qty}
                         </span>
                       ) : (
                         <span className="text-slate-300">—</span>
                       )}
                     </td>
-                    <td className="border-t border-slate-100 px-3 py-3 text-xs text-slate-700">
+                    <td className="border-t border-slate-100 px-3 py-4 text-[15px] font-medium text-slate-900">
                       {r.dims ? (
-                        <span className="inline-flex items-center gap-1.5">
-                          <Icons.Ruler size={13} className="text-slate-400" />
-                          {r.dims}
-                        </span>
+                        <BoxSizeCell dims={r.dims} box={r.box} />
                       ) : (
                         <span className="text-slate-300">—</span>
                       )}
                     </td>
-                    <td className="border-t border-slate-100 px-3 py-3">
+                    <td className="border-t border-slate-100 px-3 py-4">
                       {r.costing ? (
-                        <span className="text-xs text-slate-600">
+                        <span className="text-sm font-semibold text-slate-900">
                           {r.costing}
                         </span>
                       ) : (
                         <span className="text-slate-300">—</span>
                       )}
                     </td>
-                    <td className="border-t border-slate-100 px-4 py-3 text-right font-bold tabular-nums text-slate-900">
+                    <td className="border-t border-slate-100 px-4 py-4 text-right text-base font-extrabold tabular-nums text-slate-950">
                       {r.price != null ? (
                         money(r.price)
                       ) : (
@@ -36369,7 +37545,7 @@ function DetailPackageTab({ rows, shippingMethod, onCopy }) {
                       )}
                     </td>
                     {hasActions && (
-                      <td className="border-t border-slate-100 px-3 py-3 text-center">
+                      <td className="border-t border-slate-100 px-3 py-4 text-center">
                         <DetailRowMenu
                           actions={r.actions}
                           label={`Actions for parcel #${r.index}`}
@@ -36503,7 +37679,8 @@ function PackageDetail() {
   const [showLabel, setShowLabel] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showEdit, setShowEdit] = useState(false);
-  const [showUpdatePkg, setShowUpdatePkg] = useState(false);
+  const [showUpdatePkg, setShowUpdatePkg] = useState(false); // false | true | {mode,idx}
+  const [delParcel, setDelParcel] = useState(null); // index of Parcel #2+ to delete
   const [showDelete, setShowDelete] = useState(false);
   const navigate = useNavigate();
   const actionMenuRef = useRef(null);
@@ -37004,14 +38181,11 @@ function PackageDetail() {
                   <ChevronDown size={14} />
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => setShowTrackingHistory(true)}
+              <HistoryMenu
+                tks={[data.tk]}
+                onTracking={() => setShowTrackingHistory(true)}
                 className="flex items-center gap-1.5 bg-white border border-mist-200 text-sm font-medium text-ink-700 px-3 py-1.5 rounded-md hover:bg-mist-50"
-              >
-                <Icons.History size={14} />
-                History
-              </button>
+              />
               <RequestShipPayControl pkg={data} stage={currentStage} />
               {showShipInvoice && (
                 <ShipmentInvoiceModal
@@ -37479,36 +38653,53 @@ function PackageDetail() {
               <>
                 <DetailPackageTab
                   rows={[
-                    detailPackageRow(data, {
-                      index: 1,
+                    ...[
+                      detailPackageRow(data, {
+                        index: 1,
+                        tracking: data.tk,
+                        status: currentStage,
+                        qty: packageCountValue,
+                        actions: [
+                          ...(canPrintLabel
+                            ? [
+                                {
+                                  key: "print",
+                                  label: "Print",
+                                  icon: Icons.Printer,
+                                  onClick: () => setShowLabel(true),
+                                },
+                              ]
+                            : []),
+                          ...(canEditSize
+                            ? [
+                                {
+                                  key: "update",
+                                  label: "Update",
+                                  icon: Icons.Pencil,
+                                  tone: "blue",
+                                  onClick: () => setShowUpdatePkg(true),
+                                },
+                              ]
+                            : []),
+                        ],
+                      }),
+                    ],
+                    ...detailExtraRows(data, {
                       tracking: data.tk,
                       status: currentStage,
-                      qty: packageCountValue,
-                      actions: [
-                        ...(canPrintLabel
-                          ? [
-                              {
-                                key: "print",
-                                label: "Print",
-                                icon: Icons.Printer,
-                                onClick: () => setShowLabel(true),
-                              },
-                            ]
-                          : []),
-                        ...(canEditSize
-                          ? [
-                              {
-                                key: "update",
-                                label: "Update",
-                                icon: Icons.Pencil,
-                                tone: "blue",
-                                onClick: () => setShowUpdatePkg(true),
-                              },
-                            ]
-                          : []),
-                      ],
+                      onUpdate: canEditSize
+                        ? (k) => setShowUpdatePkg({ mode: "extra", idx: k })
+                        : undefined,
+                      onDelete: canEditSize
+                        ? (k) => setDelParcel(k)
+                        : undefined,
                     }),
                   ]}
+                  onAddParcel={
+                    canEditSize && pkgShippingMethod(data) !== "Air"
+                      ? () => setShowUpdatePkg({ mode: "add" })
+                      : undefined
+                  }
                   shippingMethod={pkgShippingMethod(data)}
                   onCopy={async (v) => {
                     const ok = await cnCopyText(v);
@@ -37738,10 +38929,40 @@ function PackageDetail() {
           }
         />
       )}
+      <ConfirmModal
+        open={delParcel != null}
+        title="Delete Parcel"
+        message={`Delete Parcel #${(delParcel ?? 0) + 2} of ${data?.tk}? The total parcel count and shipping fee will be recalculated.`}
+        confirmLabel="Delete"
+        danger
+        cr
+        onClose={() => setDelParcel(null)}
+        onConfirm={async () => {
+          const idx = delParcel;
+          await upsertPackage({
+            tk: data.tk,
+            ...removeExtraParcelPatch(data, idx),
+            updated_by: user?.name || "Super Admin",
+            updated_at: new Date().toISOString(),
+          });
+          logStatus(
+            data.tk,
+            data.status || "Edited",
+            user?.name || "Super Admin",
+            `Parcel ${idx + 2} deleted`,
+          );
+          emitCBToast(
+            "ok",
+            "Parcel deleted",
+            `Parcel #${idx + 2} (${data.tk}) removed.`,
+          );
+        }}
+      />
       {showUpdatePkg && canEditSize && (
         <UpdatePackageDrawer
           pkg={data}
-          index={1}
+          index={showUpdatePkg?.mode === "extra" ? showUpdatePkg.idx + 2 : 1}
+          part={typeof showUpdatePkg === "object" ? showUpdatePkg : undefined}
           stage={currentStage}
           canCancelPay
           onClose={() => setShowUpdatePkg(false)}
@@ -73681,6 +74902,7 @@ function CnOrderDetailPage() {
   // modal as the Shipment page, available from Inbound Origin onward.
   const [editPkgRow, setEditPkgRow] = useState(null); // full packages row
   const [updatePkg, setUpdatePkg] = useState(null); // { row, index, stage }
+  const [delCnParcel, setDelCnParcel] = useState(null); // { tk, idx }
   const [pickEditMode, setPickEditMode] = useState("drawer"); // "drawer" | "modal"
   const [pickEditOpen, setPickEditOpen] = useState(false);
   // Staff can take the Cambodia shipping fee on behalf of the customer.
@@ -73844,7 +75066,7 @@ function CnOrderDetailPage() {
           supabase
             .from("packages")
             .select(
-              "tk,status,shelf_number,freight_fee,paid_amount,paid_at,updated_at,package_type,size_class,length_cm,width_cm,height_cm,cbm,package_count,freight_overridden",
+              "tk,status,shelf_number,freight_fee,paid_amount,paid_at,updated_at,package_type,size_class,length_cm,width_cm,height_cm,cbm,package_count,freight_overridden,extra_parcels",
             )
             .eq("cn_order_id", data.id),
           // "Request Shipping Payment" flag (needs cn-ship-pay-request.sql;
@@ -73888,6 +75110,7 @@ function CnOrderDetailPage() {
               cbm: m.cbm,
               package_count: m.package_count,
               freight_overridden: m.freight_overridden,
+              extra_parcels: m.extra_parcels || null,
             }
           : x;
       });
@@ -74799,13 +76022,11 @@ function CnOrderDetailPage() {
                 </button>
               ) : null;
             })()}
-            <button
-              type="button"
-              onClick={() => setHistoryOpen(true)}
+            <HistoryMenu
+              tks={parcels.map((x) => x.tk)}
+              onTracking={() => setHistoryOpen(true)}
               className="h-10 px-3 rounded-xl border border-slate-200 bg-white text-slate-700 text-sm font-semibold hover:bg-slate-50 inline-flex items-center gap-1.5"
-            >
-              <Icons.History size={15} /> History
-            </button>
+            />
             <div className="relative">
               <button
                 type="button"
@@ -75475,6 +76696,40 @@ function CnOrderDetailPage() {
             />
           )}
           <ConfirmModal
+            open={!!delCnParcel}
+            title="Delete Parcel"
+            message={`Delete Parcel #${(delCnParcel?.idx ?? 0) + 2} of ${delCnParcel?.tk}? The total parcel count and shipping fee will be recalculated.`}
+            confirmLabel="Delete"
+            danger
+            cr
+            onClose={() => setDelCnParcel(null)}
+            onConfirm={async () => {
+              const { tk, idx } = delCnParcel;
+              const { data: pr, error: e1 } = await supabase
+                .from("packages")
+                .select("*")
+                .eq("tk", tk)
+                .maybeSingle();
+              if (e1 || !pr)
+                throw new Error(e1?.message || "Package not found");
+              const { error: e2 } = await supabase
+                .from("packages")
+                .update({
+                  ...removeExtraParcelPatch(pr, idx),
+                  updated_at: new Date().toISOString(),
+                })
+                .eq("tk", tk);
+              if (e2) throw new Error(e2.message);
+              emitCBToast(
+                "ok",
+                "Parcel deleted",
+                `Parcel #${idx + 2} (${tk}) removed.`,
+              );
+              refetchPackages?.();
+              load();
+            }}
+          />
+          <ConfirmModal
             open={!!cancelShipTk}
             title="Cancel Shipping Payment"
             message="Do you want to cancel the pending shipping payment?"
@@ -75527,8 +76782,8 @@ function CnOrderDetailPage() {
         >
           {detailTab === "package" && (
             <DetailPackageTab
-              rows={parcels
-                .map((pc, i) =>
+              rows={parcels.flatMap((pc, i) => {
+                const mainRow =
                   pc.tk &&
                   PACKAGE_STAGES.includes(String(pc.tk_status || "").trim())
                     ? detailPackageRow(pc, {
@@ -75564,9 +76819,27 @@ function CnOrderDetailPage() {
                             : []),
                         ],
                       })
-                    : null,
-                )
-                .filter(Boolean)}
+                    : null;
+                if (!mainRow) return [];
+                return [
+                  mainRow,
+                  ...detailExtraRows(pc, {
+                    tracking: pc.domestic_tracking || pc.tk,
+                    status: pc.tk_status,
+                    onDelete: hasPermission(user, "tk.edit")
+                      ? (k) => setDelCnParcel({ tk: pc.tk, idx: k })
+                      : undefined,
+                    onUpdate: hasPermission(user, "tk.edit")
+                      ? (k) =>
+                          openEditPkg(pc.tk, {
+                            index: k + 2,
+                            stage: pc.tk_status,
+                            part: { mode: "extra", idx: k },
+                          })
+                      : undefined,
+                  }).map((r, j) => ({ ...r, index: `${i + 1}.${j + 2}` })),
+                ];
+              })}
               shippingMethod={normShipMethod(row.shipping_method) || "Land"}
               onCopy={(v) => copyDetailText(v, "Tracking number")}
             />
@@ -75732,6 +77005,7 @@ function CnOrderDetailPage() {
         <UpdatePackageDrawer
           pkg={updatePkg.row}
           index={updatePkg.index}
+          part={updatePkg.part}
           stage={updatePkg.stage}
           onClose={() => {
             setUpdatePkg(null);
@@ -102851,10 +104125,14 @@ function DeliveryDetailView({
                         </td>
                         <td className="py-3 pr-3">
                           <div className="font-semibold text-slate-900">
-                            {sizeName || "—"}
+                            {extraPartsOf(pkg).length
+                              ? "Mixed sizes"
+                              : sizeName || "—"}
                           </div>
                           <div className="text-sm text-slate-600">
-                            qty {qty}
+                            {extraPartsOf(pkg).length
+                              ? `${1 + extraPartsOf(pkg).length} parcel types · qty ${qty}`
+                              : `qty ${qty}`}
                           </div>
                         </td>
                         <td className="py-3 pr-3">
