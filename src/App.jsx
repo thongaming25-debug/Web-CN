@@ -2247,6 +2247,7 @@ html.cb-admin-dark .cbx-act.is-on{ background:rgba(74,222,128,.14); border-color
 .cbx-modal-wide .cbx-modal-foot .cbx-btn:not(.cbx-btn-primary){ box-shadow:0 1px 4px rgba(15,23,42,.15); }
 /* Finance-style modal (Create Wallet Top Up) — shared by Verify Scan Arrived */
 .cbx-modal.cbx-modal-fin.cbx-modal-fin-lg{ max-width:820px; }
+.cbx-modal.cbx-modal-fin.cbx-modal-fin-xl{ max-width:1040px; width:calc(100vw - 32px); }
 .cbx-modal.cbx-modal-fin{ border-radius:16px; border:0; box-shadow:0 25px 50px -12px rgba(15,23,42,.35); }
 .cbx-modal-fin .cbx-modal-head{ padding:24px 32px; border-bottom:1px solid #e2e8f0; align-items:center; }
 .cbx-modal-fin .cbx-modal-title{ font-size:24px; font-weight:700; line-height:1.33; color:#020617; }
@@ -101637,14 +101638,18 @@ function RequestDeliveryDrawer({ open, onClose, activeTks, onSubmit }) {
     }
     let alive = true;
     supabase
-      .rpc("delivery_fee_for", {
+      .rpc("delivery_fee_lookup", {
         p_province: addr.province || "",
         p_district: addr.district || "",
+        p_commune: addr.commune || "",
       })
       .then(({ data, error: e }) => {
         if (!alive || e) return;
-        const v = data === null || data === undefined ? null : Number(data);
-        setRateFee(v);
+        const v =
+          data?.fee === null || data?.fee === undefined
+            ? null
+            : Number(data.fee);
+        setRateFee(v === null ? null : { fee: v, level: data.level });
         if (v !== null && !feeTouched) setFee(String(v));
       });
     return () => {
@@ -101968,14 +101973,18 @@ function RequestDeliveryDrawer({ open, onClose, activeTks, onSubmit }) {
                   />
                   {rateFee !== null && (
                     <div className="mt-1.5 text-sm font-medium text-slate-600">
-                      Rate for this area:{" "}
-                      <b className="text-slate-900">{money(rateFee)}</b>
-                      {Number(fee) !== rateFee && (
+                      {rateFee.level === "estimate"
+                        ? "Estimated rate"
+                        : rateFee.level === "default"
+                          ? "Default rate"
+                          : "Rate for this area"}
+                      : <b className="text-slate-900">{money(rateFee.fee)}</b>
+                      {Number(fee) !== rateFee.fee && (
                         <button
                           type="button"
                           onClick={() => {
                             setFeeTouched(false);
-                            setFee(String(rateFee));
+                            setFee(String(rateFee.fee));
                           }}
                           className="ml-2 font-semibold text-blue-600 hover:underline"
                         >
@@ -102137,14 +102146,17 @@ function DeliveryEditModal({ row, rows, onClose, onSave }) {
     }
     let alive = true;
     supabase
-      .rpc("delivery_fee_for", {
+      .rpc("delivery_fee_lookup", {
         p_province: pickedAddr.province || "",
         p_district: pickedAddr.district || "",
+        p_commune: pickedAddr.commune || "",
       })
       .then(({ data, error: e }) => {
         if (alive && !e)
           setEditRate(
-            data === null || data === undefined ? null : Number(data),
+            data?.fee === null || data?.fee === undefined
+              ? null
+              : Number(data.fee),
           );
       });
     return () => {
@@ -103637,71 +103649,134 @@ function CourierManageModal({ open, rows, onClose, onChanged, operator }) {
   );
 }
 
-// Delivery Fee Rates: default fee + per province / district overrides.
+// Delivery Fee Rates by Cambodia location (Province -> District -> Commune).
+// A rate on a district/province covers everything below it unless a more
+// specific rate exists. Leave the location empty = default fee.
 function FeeRatesModal({ open, onClose }) {
+  const tree = useKhGazetteer();
   const [list, setList] = useState([]);
-  const [provinces, setProvinces] = useState([]);
-  const [prov, setProv] = useState("");
-  const [dist, setDist] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [view, setView] = useState("list"); // list | form
+  const [edit, setEdit] = useState(null); // row being updated (null = create)
+  const [fp, setFp] = useState("");
+  const [fd, setFd] = useState("");
+  const [fc, setFc] = useState("");
+  const [fProv, setFProv] = useState("");
+  const [fDist, setFDist] = useState("");
+  const [fCom, setFCom] = useState("");
   const [fee, setFee] = useState("");
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(15);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+
   async function load() {
+    setLoading(true);
     const { data } = await supabase
       .from("delivery_fee_rates")
       .select("*")
-      .order("province", { nullsFirst: true })
-      .order("district", { nullsFirst: true });
+      .order("created_at", { ascending: true })
+      .limit(5000);
     setList(data || []);
+    setLoading(false);
   }
   useEffect(() => {
     if (!open) return;
-    setProv("");
-    setDist("");
-    setFee("");
+    setView("list");
+    setEdit(null);
+    setFp("");
+    setFd("");
+    setFc("");
+    setPage(0);
     setErr("");
     load();
-    supabase
-      .from("customer_addresses")
-      .select("province,district")
-      .limit(1000)
-      .then(({ data }) => {
-        const m = new Map();
-        (data || []).forEach((a) => {
-          const k = String(a.province || "").trim();
-          if (k && !m.has(k.toLowerCase())) m.set(k.toLowerCase(), k);
-        });
-        setProvinces([...m.values()].sort());
-      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
-  if (!open) return null;
 
-  async function add(e) {
+  const maps = React.useMemo(() => {
+    const P = new Map(),
+      D = new Map(),
+      C = new Map();
+    tree.forEach((p) => {
+      P.set(p[0], p);
+      p[3].forEach((d) => {
+        D.set(d[0], { row: d, prov: p[0] });
+        d[3].forEach((c) => C.set(c[0], { row: c, dist: d[0], prov: p[0] }));
+      });
+    });
+    return { P, D, C };
+  }, [tree]);
+  const lbl = (r) =>
+    r ? (r[2] && r[1] ? `${r[2]} · ${r[1]}` : r[2] || r[1] || r[0]) : "";
+  const provOpts = tree.map((r) => ({ value: r[0], label: lbl(r) }));
+  const distOpts = (pc) =>
+    (maps.P.get(pc)?.[3] || []).map((r) => ({ value: r[0], label: lbl(r) }));
+  const comOpts = (dc) =>
+    (maps.D.get(dc)?.row[3] || []).map((r) => ({ value: r[0], label: lbl(r) }));
+
+  const shownAll = list.filter(
+    (r) =>
+      (!fp || r.province_code === fp) &&
+      (!fd || r.district_code === fd) &&
+      (!fc || r.commune_code === fc),
+  );
+  const nameOf = (r, k) => {
+    const row =
+      k === "commune"
+        ? maps.C.get(r.commune_code)?.row
+        : k === "district"
+          ? maps.D.get(r.district_code)?.row
+          : maps.P.get(r.province_code);
+    return row ? { en: row[2], km: row[1] } : null;
+  };
+  const sorted = [...shownAll].sort(
+    (a, b) =>
+      (a.province_code || "").localeCompare(b.province_code || "") ||
+      (a.district_code || "").localeCompare(b.district_code || "") ||
+      (a.commune_code || "").localeCompare(b.commune_code || ""),
+  );
+  const pageCount = Math.max(1, Math.ceil(sorted.length / pageSize));
+  const cur = Math.min(page, pageCount - 1);
+  const pageRows = sorted.slice(cur * pageSize, cur * pageSize + pageSize);
+
+  function openForm(r) {
+    setEdit(r || null);
+    setFProv(r?.province_code || fp || "");
+    setFDist(r?.district_code || (r ? "" : fd || ""));
+    setFCom(r?.commune_code || (r ? "" : fc || ""));
+    setFee(r ? String(Number(r.fee)) : "");
+    setErr("");
+    setView("form");
+  }
+  async function save(e) {
     e?.preventDefault?.();
     const f = Number(fee);
     if (fee === "" || !(f >= 0)) return setErr("Please enter a valid fee");
-    if (dist.trim() && !prov.trim())
-      return setErr("Enter a province when a district is set");
     setBusy(true);
     setErr("");
-    const { error } = await supabase
-      .from("delivery_fee_rates")
-      .insert({
-        province: prov.trim() || null,
-        district: dist.trim() || null,
-        fee: f,
-      });
+    const body = {
+      province_code: fProv || null,
+      district_code: fDist || null,
+      commune_code: fCom || null,
+      fee: f,
+      updated_at: new Date().toISOString(),
+    };
+    const { error } = edit
+      ? await supabase.from("delivery_fee_rates").update(body).eq("id", edit.id)
+      : await supabase.from("delivery_fee_rates").insert(body);
     setBusy(false);
     if (error)
       return setErr(
         /duplicate|unique/i.test(error.message)
-          ? "A rate for this area already exists"
+          ? "A rate for this location already exists"
           : error.message,
       );
-    setProv("");
-    setDist("");
-    setFee("");
+    emitCBToast(
+      "ok",
+      edit ? "Delivery fee updated" : "Delivery fee created",
+      "",
+    );
+    setView("list");
     load();
   }
   async function patchRate(r, p) {
@@ -103720,136 +103795,316 @@ function FeeRatesModal({ open, onClose }) {
     if (error) return setErr(error.message);
     load();
   }
-  const areaOf = (r) =>
-    r.province
-      ? r.district
-        ? `${r.province} · ${r.district}`
-        : r.province
-      : "All other areas (default)";
+  if (!open) return null;
+
+  const cell = (n, fallback) =>
+    n ? (
+      <div>
+        <div className="text-base font-bold text-slate-900">{n.km || n.en}</div>
+        {n.km && <div className="text-sm text-slate-500">{n.en}</div>}
+      </div>
+    ) : (
+      <span className="text-slate-400">{fallback}</span>
+    );
+
+  if (view === "form") {
+    return (
+      <AppModal
+        title={edit ? "Update Order Delivery Fee" : "Create Order Delivery Fee"}
+        onClose={() => setView("list")}
+        onSubmit={save}
+        busy={busy}
+        error={err}
+        className="cbx-modal-fin"
+        footer={
+          <>
+            <button
+              type="button"
+              className="cbx-btn"
+              onClick={() => setView("list")}
+              disabled={busy}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={busy}
+              className="cbx-btn cbx-btn-primary"
+            >
+              {busy && <Icons.Loader2 size={15} className="animate-spin" />}
+              {edit ? "Update" : "Create"}
+            </button>
+          </>
+        }
+      >
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <label className={FIN_LABEL}>
+              Fee ($) <span className="text-red-500">*</span>
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={fee}
+              onChange={(e) => setFee(e.target.value)}
+              className={FIN_FIELD + " mt-2"}
+              style={WTU_NO_RING}
+              autoFocus
+            />
+          </div>
+          <div>
+            <label className={FIN_LABEL}>Municipality / Province</label>
+            <div className="mt-2">
+              <CbSelect
+                value={fProv}
+                onChange={(v) => {
+                  setFProv(v || "");
+                  setFDist("");
+                  setFCom("");
+                }}
+                options={provOpts}
+                allowClear
+                clearLabel="— Default (all areas) —"
+                searchable
+                placeholder="Select an option..."
+              />
+            </div>
+          </div>
+          <div>
+            <label className={FIN_LABEL}>District</label>
+            <div className="mt-2">
+              <CbSelect
+                value={fDist}
+                onChange={(v) => {
+                  setFDist(v || "");
+                  setFCom("");
+                }}
+                options={distOpts(fProv)}
+                disabled={!fProv}
+                allowClear
+                clearLabel="— Whole province —"
+                searchable
+                placeholder="Select an option..."
+              />
+            </div>
+          </div>
+          <div>
+            <label className={FIN_LABEL}>Commune</label>
+            <div className="mt-2">
+              <CbSelect
+                value={fCom}
+                onChange={(v) => setFCom(v || "")}
+                options={comOpts(fDist)}
+                disabled={!fDist}
+                allowClear
+                clearLabel="— Whole district —"
+                searchable
+                placeholder="Select an option..."
+              />
+            </div>
+          </div>
+        </div>
+        <p className="cbx-modal-text">
+          {!fProv
+            ? "No location selected: this becomes the default fee for every area without its own rate."
+            : !fDist
+              ? "This fee applies to the whole province."
+              : !fCom
+                ? "This fee applies to the whole district."
+                : "This fee applies to this commune only."}
+        </p>
+      </AppModal>
+    );
+  }
 
   return (
     <AppModal
-      title="Delivery Fee Rates"
+      title="Delivery Fee"
       onClose={onClose}
-      onSubmit={add}
-      busy={busy}
+      busy={false}
       error={err}
-      className="cbx-modal-fin"
+      maxW="max-w-5xl"
+      className="cbx-modal-fin cbx-modal-fin-xl"
       footer={
-        <>
-          <button type="button" className="cbx-btn" onClick={onClose}>
-            Close
-          </button>
-          <button
-            type="submit"
-            disabled={busy}
-            className="cbx-btn cbx-btn-primary"
-          >
-            {busy && <Icons.Loader2 size={15} className="animate-spin" />}
-            Add Rate
-          </button>
-        </>
+        <button type="button" className="cbx-btn" onClick={onClose}>
+          Close
+        </button>
       }
     >
-      <p className="cbx-modal-text">
-        The fee is filled in automatically when requesting a delivery. The most
-        specific match wins: District, then Province, then Default. Leave
-        Province empty to set the default fee.
-      </p>
       <div className="grid grid-cols-3 gap-3">
         <div>
-          <label className={FIN_LABEL}>Province</label>
-          <input
-            list="fee-provinces"
-            value={prov}
-            onChange={(e) => setProv(e.target.value)}
-            className={FIN_FIELD + " mt-2"}
-            style={WTU_NO_RING}
-            placeholder="Default"
-          />
-          <datalist id="fee-provinces">
-            {provinces.map((p) => (
-              <option key={p} value={p} />
-            ))}
-          </datalist>
+          <label className={FIN_LABEL}>Municipality</label>
+          <div className="mt-2">
+            <CbSelect
+              value={fp}
+              onChange={(v) => {
+                setFp(v || "");
+                setFd("");
+                setFc("");
+                setPage(0);
+              }}
+              options={provOpts}
+              allowClear
+              clearLabel="All"
+              searchable
+              placeholder="All"
+            />
+          </div>
         </div>
         <div>
           <label className={FIN_LABEL}>District</label>
-          <input
-            value={dist}
-            onChange={(e) => setDist(e.target.value)}
-            className={FIN_FIELD + " mt-2"}
-            style={WTU_NO_RING}
-            placeholder="Optional"
-          />
+          <div className="mt-2">
+            <CbSelect
+              value={fd}
+              onChange={(v) => {
+                setFd(v || "");
+                setFc("");
+                setPage(0);
+              }}
+              options={distOpts(fp)}
+              disabled={!fp}
+              allowClear
+              clearLabel="All"
+              searchable
+              placeholder="All"
+            />
+          </div>
         </div>
         <div>
-          <label className={FIN_LABEL}>
-            Fee ($) <span className="text-red-500">*</span>
-          </label>
-          <input
-            type="number"
-            min="0"
-            step="0.01"
-            value={fee}
-            onChange={(e) => setFee(e.target.value)}
-            className={FIN_FIELD + " mt-2"}
-            style={WTU_NO_RING}
-          />
+          <label className={FIN_LABEL}>Commune</label>
+          <div className="mt-2">
+            <CbSelect
+              value={fc}
+              onChange={(v) => {
+                setFc(v || "");
+                setPage(0);
+              }}
+              options={comOpts(fd)}
+              disabled={!fd}
+              allowClear
+              clearLabel="All"
+              searchable
+              placeholder="All"
+            />
+          </div>
         </div>
       </div>
-      <div>
-        <div className={FIN_LABEL + " mb-2"}>Rates ({list.length})</div>
-        <div className="max-h-64 overflow-auto rounded-xl border border-slate-200 divide-y divide-slate-100">
-          {list.length === 0 && (
-            <div className="px-4 py-4 text-sm text-slate-600">
-              No rates yet.
-            </div>
-          )}
-          {list.map((r) => (
-            <div
-              key={r.id}
-              className="flex items-center justify-between gap-3 px-4 py-3"
-            >
-              <div
-                className={`min-w-0 text-base font-bold ${r.active ? "text-slate-900" : "text-slate-400 line-through"}`}
-              >
-                {areaOf(r)}
-              </div>
-              <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  defaultValue={r.fee}
-                  key={r.id + ":" + r.fee}
-                  onBlur={(e) => {
-                    const v = Number(e.target.value);
-                    if (e.target.value !== "" && v >= 0 && v !== Number(r.fee))
-                      patchRate(r, { fee: v });
-                  }}
-                  className="h-9 w-24 rounded-lg border border-slate-200 px-2 text-right text-base font-bold tabular-nums"
-                  style={WTU_NO_RING}
-                />
-                <button
-                  type="button"
-                  onClick={() => patchRate(r, { active: !r.active })}
-                  className={`rounded-lg px-3 py-1.5 text-sm font-semibold ${r.active ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
-                >
-                  {r.active ? "Active" : "Inactive"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => remove(r)}
-                  title="Delete rate"
-                  className="rounded-lg p-2 text-slate-500 hover:bg-red-50 hover:text-red-600"
-                >
-                  <Icons.Trash2 size={16} />
-                </button>
-              </div>
-            </div>
-          ))}
+      <div className="flex items-center justify-between">
+        <p className="cbx-modal-text !m-0">
+          Most specific rate wins: Commune, then District, then Province, then
+          Default. If a commune has no rate, the app estimates from nearby
+          rates.
+        </p>
+        <button
+          type="button"
+          onClick={() => openForm(null)}
+          className="cbx-btn cbx-btn-primary shrink-0"
+        >
+          <Icons.Plus size={15} /> Create
+        </button>
+      </div>
+      <div className="overflow-hidden rounded-xl border border-slate-200">
+        <div className="max-h-[48vh] overflow-auto">
+          <table className="w-full text-left">
+            <thead className="sticky top-0 bg-slate-50 text-xs font-bold uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="px-4 py-3">ID</th>
+                <th className="px-4 py-3">Fee</th>
+                <th className="px-4 py-3">Commune</th>
+                <th className="px-4 py-3">District</th>
+                <th className="px-4 py-3">Province</th>
+                <th className="px-4 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {loading && (
+                <tr>
+                  <td
+                    colSpan={6}
+                    className="px-4 py-6 text-center text-slate-500"
+                  >
+                    Loading...
+                  </td>
+                </tr>
+              )}
+              {!loading && pageRows.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={6}
+                    className="px-4 py-6 text-center text-slate-500"
+                  >
+                    No rates yet. Press Create to add one.
+                  </td>
+                </tr>
+              )}
+              {pageRows.map((r, i) => (
+                <tr key={r.id} className={r.active ? "" : "opacity-50"}>
+                  <td className="px-4 py-3 text-base text-slate-700">
+                    {cur * pageSize + i + 1}
+                  </td>
+                  <td className="px-4 py-3 text-base font-bold tabular-nums text-slate-900">
+                    ${Number(r.fee).toFixed(2)}
+                  </td>
+                  <td className="px-4 py-3">
+                    {cell(
+                      nameOf(r, "commune"),
+                      r.province_code ? "All communes" : "—",
+                    )}
+                  </td>
+                  <td className="px-4 py-3">
+                    {cell(
+                      nameOf(r, "district"),
+                      r.province_code ? "All districts" : "—",
+                    )}
+                  </td>
+                  <td className="px-4 py-3">
+                    {cell(nameOf(r, "province"), "Default (all areas)")}
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="flex items-center justify-end gap-1">
+                      <button
+                        type="button"
+                        onClick={() => patchRate(r, { active: !r.active })}
+                        className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${r.active ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}
+                      >
+                        {r.active ? "Active" : "Inactive"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openForm(r)}
+                        title="Edit"
+                        className="rounded-lg p-2 text-slate-600 hover:bg-slate-100"
+                      >
+                        <Icons.SquarePen size={18} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => remove(r)}
+                        title="Delete"
+                        className="rounded-lg p-2 text-slate-500 hover:bg-red-50 hover:text-red-600"
+                      >
+                        <Icons.Trash2 size={17} />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
+        <PaginationBar
+          page={cur}
+          pageCount={pageCount}
+          total={sorted.length}
+          shown={pageRows.length}
+          onPage={setPage}
+          pageSize={pageSize}
+          onPageSize={(n) => {
+            setPageSize(n);
+            setPage(0);
+          }}
+        />
       </div>
     </AppModal>
   );
