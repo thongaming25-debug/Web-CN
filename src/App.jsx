@@ -3435,6 +3435,10 @@ const PERMISSION_GROUPS = [
       ["tk.remeasure", "Re-measure Tracking Number (Cambodia)"],
       ["tk.freight_override", "Override Freight Fee"],
       [
+        "tk.change_ship_method",
+        "Change Shipping Method (Land / Sea / Air) — Shipment & Parse Link",
+      ],
+      [
         "deleted_shipment.view",
         "Deleted Shipments: view deleted Tracking Numbers (menu & list)",
       ],
@@ -3895,6 +3899,7 @@ function seedRoles() {
         "tk.edit",
         "tk.scan",
         "tk.manage_inbound",
+        "tk.change_ship_method",
         "tk.process",
         "tk.remeasure",
         "container.manage",
@@ -37723,7 +37728,7 @@ function PackageDetail() {
   const isCustomerRole = user?.role === "Customer";
   const [showShipMethod, setShowShipMethod] = useState(false);
   const canChangeShipMethodBase =
-    !isCustomerRole && (hasPermission(user, "tk.edit") || canManageInbound);
+    !isCustomerRole && hasPermission(user, "tk.change_ship_method");
   const isInboundStage = currentStage === "Inbound Origin";
   // Available from Inbound Origin onward (the TK exists once it is scanned).
   const canChangeTk =
@@ -71154,22 +71159,12 @@ function CnShipMethodModal({ open, row, onClose, onSaved }) {
     setError("");
     try {
       const by = cnBy(user);
-      const { error: err } = await supabase
-        .from("cn_orders")
-        .update({
-          shipping_method: m,
-          updated_by: by,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", row.id);
+      const { error: err } = await supabase.rpc("change_cn_order_ship_method", {
+        p_id: row.id,
+        p_method: m,
+      });
       if (err) throw err;
       CN_SHIP_METHOD_BY_ID[row.id] = m;
-      await supabase.from("cn_order_history").insert({
-        cn_order_id: row.id,
-        event: "edit",
-        note: `Shipping Method changed ${old} → ${m}`,
-        created_by: by,
-      });
       emitCBToast("ok", "Shipping Method updated", `${old} → ${m}`);
       onSaved?.();
       onClose();
@@ -71241,18 +71236,19 @@ function PackageShipMethodModal({
     setError("");
     try {
       const by = user?.name || "Admin";
-      const saved = await savePackage({
-        tk: pkg.tk,
+      const { error: rpcErr } = await supabase.rpc(
+        "change_package_ship_method",
+        {
+          p_tk: pkg.tk,
+          p_method: m,
+        },
+      );
+      if (rpcErr) throw rpcErr;
+      const saved = {
         shipping_method: m,
         updated_by: by,
         updated_at: new Date().toISOString(),
-      });
-      logStatus?.(
-        pkg.tk,
-        pkg.status,
-        by,
-        `Shipping Method changed ${old} → ${m}`,
-      );
+      };
       emitCBToast("ok", "Shipping Method updated", `${old} → ${m}`);
       onSaved?.(saved);
       onClose();
@@ -75037,6 +75033,8 @@ function CnOrderDetailPage() {
       hasPermission(user, "complete.parse_link") && !isPlaceholder,
     canRefund = hasPermission(user, "cn_order.refund") && !isPlaceholder,
     canEdit = hasPermission(user, "cn_order.edit") && !isPlaceholder,
+    canChangeShipMethod =
+      hasPermission(user, "tk.change_ship_method") && !isPlaceholder,
     canDelete = hasPermission(user, "cn_order.delete") && !isPlaceholder;
 
   const load = React.useCallback(async () => {
@@ -76386,7 +76384,7 @@ function CnOrderDetailPage() {
                     method={normShipMethod(row.shipping_method) || "Land"}
                     iconMethod={row.shipping_method}
                     methodAction={
-                      canEdit && !terminal ? (
+                      canChangeShipMethod && !terminal ? (
                         <EditIconButton
                           onClick={() => setShipOpen(true)}
                           title="Update Shipping method"
