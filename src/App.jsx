@@ -48395,7 +48395,7 @@ const CustomerApp = (() => {
     const hideNav =
       /\/shop\/(p\/[^/]+|cart|checkout|orders\/[^/]+)\/?$/.test(pathname) ||
       /\/(shipments|cn-orders)\/[^/]+\/?$/.test(pathname) ||
-      /\/(wallet(\/[^/]+)?|points|addresses|notifications|warehouse|change-password|change-pin|search-tracking|profile\/(settings|help))\/?$/.test(
+      /\/(wallet(\/[^/]+)?|points|addresses|notifications(\/[^/]+){0,2}|warehouse|change-password|change-pin|search-tracking|profile\/(settings|help))\/?$/.test(
         pathname,
       );
     // Use the actual dock height: language, enabled tabs and screen size can
@@ -66400,10 +66400,24 @@ function AirImg({
 // DRSB-style image viewer: the picture is shown large on a dim backdrop (no
 // card around it) with a round-button toolbar (zoom, 1:1, reset, prev / play /
 // next, rotate, flip), a caption and a thumbnail strip. Drag to pan when zoomed.
-function AirImageViewer({ images, start = 0, onClose }) {
+function AirImageViewer({ images, start = 0, onClose: onCloseRaw }) {
   const [i, setI] = useState(Math.min(start, Math.max(images.length - 1, 0)));
   const [failed, setFailed] = useState(false);
-  const [shown, setShown] = useState(false); // drives the open animation
+  const [shown, setShown] = useState(false); // drives the open / close animation
+  const [loaded, setLoaded] = useState(false); // big image decoded → fade it in
+  const closeT = useRef(null);
+  // Fade/scale out first, then unmount.
+  const onClose = () => {
+    if (closeT.current) return;
+    setShown(false);
+    closeT.current = window.setTimeout(onCloseRaw, 200);
+  };
+  useEffect(() => () => window.clearTimeout(closeT.current), []);
+  // Cached images can finish decoding before onLoad is attached.
+  useEffect(() => {
+    const el = imgRef.current;
+    if (el && el.complete && el.naturalWidth) setLoaded(true);
+  }, [i, shown]);
   const [scale, setScale] = useState(1);
   const [rot, setRot] = useState(0);
   const [flipX, setFlipX] = useState(1);
@@ -66423,6 +66437,7 @@ function AirImageViewer({ images, start = 0, onClose }) {
     setPos({ x: 0, y: 0 });
   };
   const go = (d) => {
+    setLoaded(false);
     setFailed(false);
     resetView();
     setI((v) => (v + d + n) % n);
@@ -66440,12 +66455,20 @@ function AirImageViewer({ images, start = 0, onClose }) {
     setPos({ x: 0, y: 0 });
   };
   useEffect(() => {
-    const t = requestAnimationFrame(() => setShown(true));
-    return () => cancelAnimationFrame(t);
+    // two frames so the browser paints the closed state before animating open
+    let t2;
+    const t = requestAnimationFrame(() => {
+      t2 = requestAnimationFrame(() => setShown(true));
+    });
+    return () => {
+      cancelAnimationFrame(t);
+      cancelAnimationFrame(t2);
+    };
   }, []);
   useEffect(() => {
     if (!playing || n < 2) return undefined;
     const id = window.setInterval(() => {
+      setLoaded(false);
       setFailed(false);
       resetView();
       setI((v) => (v + 1) % n);
@@ -66476,7 +66499,7 @@ function AirImageViewer({ images, start = 0, onClose }) {
     "w-9 h-9 shrink-0 rounded-full bg-black/55 hover:bg-black/75 text-white grid place-items-center transition-colors disabled:opacity-40";
   return createPortal(
     <div
-      className={`fixed inset-0 z-[80] bg-black/60 transition-opacity duration-200 ${
+      className={`fixed inset-0 z-[80] bg-black/70 backdrop-blur-sm transition-opacity duration-300 ease-out ${
         shown ? "opacity-100" : "opacity-0"
       }`}
       onClick={onClose}
@@ -66527,6 +66550,7 @@ function AirImageViewer({ images, start = 0, onClose }) {
               if (scale > 1.01) resetView();
               else actualSize();
             }}
+            onLoad={() => setLoaded(true)}
             onError={() => setFailed(true)}
             onPointerDown={(e) => {
               if (scale <= 1) return;
@@ -66556,17 +66580,26 @@ function AirImageViewer({ images, start = 0, onClose }) {
               drag.current = null;
               setDragging(false);
             }}
-            className={`max-w-full max-h-full object-contain select-none shadow-2xl touch-none ${
-              shown ? "opacity-100" : "opacity-0"
-            } ${dragging ? "" : "transition-[transform,opacity] duration-200 ease-out"}`}
+            className={`max-w-full max-h-full object-contain select-none shadow-2xl touch-none will-change-transform ${
+              shown && loaded ? "opacity-100" : "opacity-0"
+            } ${dragging ? "" : "transition-[transform,opacity] duration-300 ease-[cubic-bezier(.22,1,.36,1)]"}`}
             style={{
-              transform: `translate(${pos.x}px, ${pos.y}px) rotate(${rot}deg) scale(${scale * flipX}, ${scale * flipY})`,
+              transform: `translate(${pos.x}px, ${pos.y}px) rotate(${rot}deg) scale(${scale * flipX * (shown && loaded ? 1 : 0.92)}, ${scale * flipY * (shown && loaded ? 1 : 0.92)})`,
               cursor: scale > 1 ? (dragging ? "grabbing" : "grab") : "default",
             }}
             draggable={false}
           />
         )}
       </div>
+
+      {!failed && cur.url && !loaded && (
+        <div
+          className="pointer-events-none absolute inset-x-0 top-0 grid place-items-center"
+          style={{ bottom: "calc(env(safe-area-inset-bottom, 0px) + 150px)" }}
+        >
+          <span className="h-9 w-9 animate-spin rounded-full border-2 border-white/25 border-t-white" />
+        </div>
+      )}
 
       {/* Caption */}
       {(caption || n > 1) && (
@@ -66583,7 +66616,7 @@ function AirImageViewer({ images, start = 0, onClose }) {
       {/* Toolbar */}
       <div
         onClick={(e) => e.stopPropagation()}
-        className="absolute left-1/2 -translate-x-1/2 flex max-w-[96vw] items-center gap-2 overflow-x-auto px-1 py-1"
+        className={`absolute left-1/2 flex max-w-[96vw] items-center gap-2 overflow-x-auto px-1 py-1 transition-all duration-300 ease-out ${shown ? "-translate-x-1/2 translate-y-0 opacity-100" : "-translate-x-1/2 translate-y-3 opacity-0"}`}
         style={{ bottom: "calc(env(safe-area-inset-bottom, 0px) + 80px)" }}
       >
         <button
@@ -66682,7 +66715,7 @@ function AirImageViewer({ images, start = 0, onClose }) {
       {/* Thumbnail strip */}
       <div
         onClick={(e) => e.stopPropagation()}
-        className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-2 overflow-x-auto bg-black/55 px-4 py-2"
+        className={`absolute inset-x-0 bottom-0 flex items-center justify-center gap-2 overflow-x-auto bg-black/55 px-4 py-2 transition-all duration-300 ease-out ${shown ? "translate-y-0 opacity-100" : "translate-y-full opacity-0"}`}
         style={{
           paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 8px)",
         }}
@@ -66693,6 +66726,7 @@ function AirImageViewer({ images, start = 0, onClose }) {
             type="button"
             aria-label={`Image ${k + 1}`}
             onClick={() => {
+              if (k !== i) setLoaded(false);
               setFailed(false);
               resetView();
               setI(k);
