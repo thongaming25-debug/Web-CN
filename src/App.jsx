@@ -3612,6 +3612,14 @@ const PERMISSION_GROUPS = [
       ["exception.view", "View Exceptions"],
       ["audit.view", "View Audit Logs"],
       ["report.view", "View Reports"],
+      ["report.finance", "Business Overview: Finance report"],
+      ["report.unpaid", "Business Overview: Unpaid Shipping Fees report"],
+      ["report.wallet", "Business Overview: Wallet Transactions report"],
+      ["report.operations", "Business Overview: Operations report"],
+      ["report.stock", "Business Overview: Warehouse Stock report"],
+      ["report.customers", "Business Overview: Customers report"],
+      ["report.top", "Business Overview: Top Customers report"],
+      ["report.staff", "Business Overview: Staff Activity report"],
       ["order_completed.view", "View Order Completed (menu & list)"],
       ["payment.manage", "Top Up Wallet & Record Shipping Payments"],
       ["shipping_fee.pay_wallet", "Shipping Fee: Pay from Customer Wallet"],
@@ -86900,7 +86908,9 @@ function BoHub({ reports, onOpen }) {
       </div>
       {groups.length === 0 && (
         <div className="rounded-xl border border-dashed border-slate-200 p-8 text-center text-sm text-slate-500">
-          No report matches “{q}”.
+          {term
+            ? `No report matches “${q}”.`
+            : "You don’t have access to any report yet. Ask an admin to enable them in your role."}
         </div>
       )}
       {groups.map((g) => (
@@ -86950,25 +86960,26 @@ function BoHub({ reports, onOpen }) {
   );
 }
 
+// Each report card has its own permission ("report.view" only opens the page).
+const BO_REPORT_PERM = {
+  finance: "report.finance",
+  orders: "order_completed.view",
+  unpaid: "report.unpaid",
+  wallet: "report.wallet",
+  operations: "report.operations",
+  stock: "report.stock",
+  customers: "report.customers",
+  top: "report.top",
+  staff: "report.staff",
+};
 function BusinessOverviewPage() {
   const { user } = useAuth();
   const [sp, setSp] = useSearchParams();
-  const canOrders = hasPermission(user, "order_completed.view");
+  const canReport = (k) =>
+    !!BO_REPORT_PERM[k] && hasPermission(user, BO_REPORT_PERM[k]);
+  const canOrders = canReport("orders");
   const rp = sp.get("report");
-  const tab =
-    [
-      "finance",
-      "operations",
-      "customers",
-      "staff",
-      "unpaid",
-      "wallet",
-      "stock",
-      "top",
-    ].includes(rp) ||
-    (rp === "orders" && canOrders)
-      ? rp
-      : null;
+  const tab = rp && canReport(rp) ? rp : null;
   // Browser Back returns to the card list.
   const setTab = (k) => setSp(k ? { report: k } : {});
   const [ocNonce, setOcNonce] = useState(0);
@@ -87030,6 +87041,9 @@ function BusinessOverviewPage() {
   const rClick = async () => {
     if (tab === "orders" || BO_LIST_KINDS.includes(tab)) {
       setOcNonce((v) => v + 1);
+      setSkel(true);
+      await new Promise((r) => setTimeout(r, 650));
+      setSkel(false);
       return;
     }
     setSkel(true);
@@ -87093,7 +87107,7 @@ function BusinessOverviewPage() {
             >
               <Icons.RefreshCw
                 size={16}
-                className={busy ? "animate-spin" : ""}
+                className={rSpin ? "animate-spin" : ""}
               />
             </button>
           </div>
@@ -87112,7 +87126,7 @@ function BusinessOverviewPage() {
 
       {!tab ? (
         <BoHub
-          reports={BO_REPORTS.filter((r) => r.key !== "orders" || canOrders)}
+          reports={BO_REPORTS.filter((r) => canReport(r.key))}
           onOpen={setTab}
         />
       ) : tab === "orders" ? (
