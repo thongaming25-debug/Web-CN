@@ -3277,6 +3277,7 @@ const NAV_SECTIONS = [
         path: "/customer-features",
       },
       { label: "Telegram Bots", icon: "Send", path: "/telegram-bots" },
+      { label: "Announcement", icon: "Megaphone", path: "/announcements" },
       { label: "Banner", icon: "Images", path: "/banners" },
     ],
   },
@@ -3689,6 +3690,9 @@ const PERMISSION_GROUPS = [
       ["user.delete", "Delete User"],
       ["user.assign_role", "Assign Role / Department / Warehouse"],
       ["role.view", "View Role Management"],
+      ["announcement.view", "View Announcements"],
+      ["announcement.manage", "Create & Delete Announcements"],
+      ["announcement.send", "Send Announcements to Customers (push)"],
       ["banner.view", "View Banner Management"],
       ["banner.manage", "Create, Edit, Reorder & Delete Banners"],
       ...crudPerms("status_master", "Status Master"),
@@ -3755,6 +3759,7 @@ const PATH_VIEW = {
   "/customer-features": "role.view",
   "/telegram-bots": "role.manage",
   "/banners": "banner.view",
+  "/announcements": "announcement.view",
   "/permissions": "role.view",
   "/status-master": "status_master.view",
   "/audit-logs": "audit.view",
@@ -46628,6 +46633,23 @@ const CustomerApp = (() => {
 
     // ----- Notifications -----
     const [notifs, setNotifs] = useState([]);
+    const [promos, setPromos] = useState([]);
+    const loadPromos = async () => {
+      if (!supabase) return;
+      const { data, error } = await supabase.rpc("customer_announcements");
+      if (!error) setPromos(data || []);
+    };
+    const markPromoRead = async (id) => {
+      setPromos((l) =>
+        l.map((x) =>
+          x.id === id && !x.read_at
+            ? { ...x, read_at: new Date().toISOString() }
+            : x,
+        ),
+      );
+      if (supabase)
+        await supabase.rpc("customer_announcement_read", { p_id: id });
+    };
     const [seenAt, setSeenAt] = useState(0);
     const seenKey = me?.id ? `cb_cust_notif_seen_${me.id}` : null;
     const latestNotifRef = useRef(0);
@@ -46794,6 +46816,7 @@ const CustomerApp = (() => {
         loadAirShips();
         loadCnOrders();
         loadWallet();
+        loadPromos();
       };
       const t = setInterval(() => {
         if (!document.hidden) run();
@@ -46813,9 +46836,16 @@ const CustomerApp = (() => {
       };
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [session]);
-    const unread = notifs.filter(
+    useEffect(() => {
+      if (session) loadPromos();
+      else setPromos([]);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [session]);
+    const orderUnread = notifs.filter(
       (n) => new Date(n.at).getTime() > seenAt,
     ).length;
+    const promoUnread = promos.filter((x) => !x.read_at).length;
+    const unread = orderUnread + promoUnread;
     const markAllRead = () => {
       const now = Date.now();
       setSeenAt(now);
@@ -46849,6 +46879,11 @@ const CustomerApp = (() => {
       cnReady,
       loadCnOrders,
       notifs,
+      promos,
+      loadPromos,
+      markPromoRead,
+      promoUnread,
+      orderUnread,
       unread,
       seenAt,
       markAllRead,
@@ -50059,8 +50094,185 @@ const CustomerApp = (() => {
   }
 
   // ---------- Notifications (customer) ----------
+  function PromoThumb({ src, className = "" }) {
+    return src ? (
+      <img src={src} alt="" className={`object-cover ${className}`} />
+    ) : (
+      <div
+        className={`grid place-items-center bg-gradient-to-br from-blue-50 to-indigo-100 text-blue-500 ${className}`}
+      >
+        <Icons.Megaphone size={22} />
+      </div>
+    );
+  }
+  function CustomerMessageCenter() {
+    const { promos, promoUnread, orderUnread, notifs, tr } = useApp();
+    const nav = useNavigate();
+    const latestPromo = promos[0];
+    const rowCls = "flex items-center gap-3 p-4 cursor-pointer";
+    const dot = (n) =>
+      n > 0 ? (
+        <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-orange-500 text-white text-[11px] font-bold grid place-items-center">
+          {n > 99 ? "99+" : n}
+        </span>
+      ) : null;
+    return (
+      <>
+        <Top title={tr("Message Center", "មជ្ឈមណ្ឌលសារ")} back />
+        <div className="px-4 pt-4 space-y-3">
+          <Card
+            className={rowCls}
+            onClick={() => nav(P("/notifications/orders"))}
+          >
+            <Icon i={Package} c="bg-emerald-50 text-emerald-600" />
+            <div className="flex-1 min-w-0">
+              <p className="font-semibold text-[15px] text-slate-900">
+                {tr("Order Notification", "ការជូនដំណឹងអំពីការបញ្ជាទិញ")}
+              </p>
+              <p className="text-xs text-slate-500 truncate">
+                {notifs[0]
+                  ? `${tr(notifs[0].title[0], notifs[0].title[1])} · ${notifs[0].text}`
+                  : tr("No notifications yet", "មិនទាន់មានការជូនដំណឹងនៅឡើយទេ")}
+              </p>
+            </div>
+            {dot(orderUnread)}
+            <Icons.ChevronRight size={18} className="text-slate-300" />
+          </Card>
+          <Card
+            className={rowCls}
+            onClick={() => nav(P("/notifications/promotions"))}
+          >
+            <Icon i={Icons.Megaphone} c="bg-orange-50 text-orange-600" />
+            <div className="flex-1 min-w-0">
+              <p className="font-semibold text-[15px] text-slate-900">
+                {tr("Promotion Notification", "ការជូនដំណឹងប្រូម៉ូសិន")}
+              </p>
+              <p className="text-xs text-slate-500 truncate">
+                {latestPromo
+                  ? latestPromo.title
+                  : tr("No promotions yet", "មិនទាន់មានប្រូម៉ូសិនទេ")}
+              </p>
+            </div>
+            {dot(promoUnread)}
+            <Icons.ChevronRight size={18} className="text-slate-300" />
+          </Card>
+        </div>
+      </>
+    );
+  }
+  function CustomerPromotions() {
+    const { promos, loadPromos, tr } = useApp();
+    const nav = useNavigate();
+    useEffect(() => {
+      loadPromos();
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+    return (
+      <>
+        <Top
+          title={tr("Promotion Notification", "ការជូនដំណឹងប្រូម៉ូសិន")}
+          back
+        />
+        <div className="px-4 pt-4 space-y-2.5">
+          {promos.length ? (
+            promos.map((x) => (
+              <Card
+                key={x.id}
+                onClick={() => nav(P(`/notifications/promotions/${x.id}`))}
+                className={`p-3 flex items-start gap-3 cursor-pointer ${x.read_at ? "" : "border border-blue-100 bg-blue-50/40"}`}
+              >
+                <PromoThumb
+                  src={x.thumbnail_url}
+                  className="w-20 h-20 rounded-xl shrink-0"
+                />
+                <div className="flex-1 min-w-0">
+                  <p className="font-bold text-[15px] text-slate-900 leading-snug line-clamp-2">
+                    {x.title}
+                  </p>
+                  <p className="text-xs text-slate-500 mt-1 line-clamp-2">
+                    {x.push_description}
+                  </p>
+                  <p className="text-[11px] text-slate-400 mt-1.5">
+                    {fmtDateTime(x.sent_at)}
+                  </p>
+                </div>
+                {!x.read_at && (
+                  <span className="w-2.5 h-2.5 rounded-full bg-blue-600 mt-1.5 shrink-0" />
+                )}
+              </Card>
+            ))
+          ) : (
+            <div className="text-center py-20 text-sm text-slate-400">
+              <Icons.Megaphone
+                size={32}
+                className="mx-auto mb-3 text-slate-300"
+              />
+              {tr("No promotions yet", "មិនទាន់មានប្រូម៉ូសិនទេ")}
+            </div>
+          )}
+        </div>
+      </>
+    );
+  }
+  function CustomerPromotionDetail() {
+    const { id } = useParams();
+    const { promos, loadPromos, markPromoRead, tr } = useApp();
+    const x = promos.find((p) => p.id === id);
+    const [tried, setTried] = useState(false);
+    useEffect(() => {
+      if (x) {
+        if (!x.read_at) markPromoRead(x.id);
+      } else if (!tried) {
+        setTried(true);
+        loadPromos();
+      }
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [x?.id, x?.read_at, tried]);
+    return (
+      <>
+        <Top title={tr("Promotion", "ប្រូម៉ូសិន")} back />
+        {x ? (
+          <div className="pb-10">
+            {x.thumbnail_url && (
+              <img
+                src={x.thumbnail_url}
+                alt=""
+                className="w-full max-h-[420px] object-cover"
+              />
+            )}
+            <div className="px-5 pt-5">
+              <h1 className="text-[22px] font-extrabold leading-tight text-slate-900 break-words">
+                {x.title}
+              </h1>
+              <p className="text-xs text-slate-400 mt-1.5">
+                {fmtDateTime(x.sent_at)}
+              </p>
+              <p className="mt-4 text-[15px] leading-relaxed text-slate-700 whitespace-pre-wrap break-words">
+                {x.content}
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="text-center py-20 text-sm text-slate-400">
+            {tried ? (
+              tr("This message is no longer available", "សារនេះលែងមានទៀតហើយ")
+            ) : (
+              <CustomerAirSkeleton />
+            )}
+          </div>
+        )}
+      </>
+    );
+  }
   function CustomerNotifications() {
-    const { notifs, seenAt, markAllRead, unread, loading, tr } = useApp();
+    const {
+      notifs,
+      seenAt,
+      markAllRead,
+      orderUnread: unread,
+      loading,
+      tr,
+    } = useApp();
     const nav = useNavigate();
     // Keep the "new" highlight while the page is open; mark read on leave.
     const [seenOnOpen] = useState(seenAt);
@@ -60786,7 +60998,31 @@ const CustomerApp = (() => {
               path="notifications"
               element={
                 <Gate k="notifications">
+                  <CustomerMessageCenter />
+                </Gate>
+              }
+            />
+            <Route
+              path="notifications/orders"
+              element={
+                <Gate k="notifications">
                   <CustomerNotifications />
+                </Gate>
+              }
+            />
+            <Route
+              path="notifications/promotions"
+              element={
+                <Gate k="notifications">
+                  <CustomerPromotions />
+                </Gate>
+              }
+            />
+            <Route
+              path="notifications/promotions/:id"
+              element={
+                <Gate k="notifications">
+                  <CustomerPromotionDetail />
                 </Gate>
               }
             />
@@ -62089,6 +62325,764 @@ function CreateRoleModal({ open, roles, onClose, onCreate }) {
         </div>
       </form>
     </WalletModal>
+  );
+}
+
+// ------------------------------------------------------------
+// Announcement: create + push promotions to customers (Message Center)
+// ------------------------------------------------------------
+const ANNOUNCE_TYPES = ["Announcement", "Promotion"];
+const ANNOUNCE_AUDIENCE_MODES = [
+  ["all", "All"],
+  ["new_register", "New Register In (Days)"],
+  ["gender", "Gender"],
+  ["topup", "Topup Amount"],
+];
+function announceAgo(v) {
+  const t = new Date(v).getTime();
+  if (!t) return "";
+  const m = Math.max(0, Math.round((Date.now() - t) / 60000));
+  if (m < 1) return "just now";
+  if (m < 60) return `${m}m ago`;
+  if (m < 1440) return `${Math.floor(m / 60)}h ago`;
+  return `${Math.floor(m / 1440)}d ago`;
+}
+function announceDate(v) {
+  if (!v) return null;
+  const d = new Date(v);
+  if (isNaN(d)) return null;
+  const mon = d.toLocaleString("en-US", { month: "short" });
+  const p2 = (n) => String(n).padStart(2, "0");
+  let h = d.getHours();
+  const ap = h >= 12 ? "PM" : "AM";
+  h = h % 12 || 12;
+  return {
+    day: `${mon} ${p2(d.getDate())}, ${d.getFullYear()}`,
+    time: `${p2(h)}:${p2(d.getMinutes())} ${ap}`,
+    ago: announceAgo(v),
+  };
+}
+function AnnounceDateCell({ value }) {
+  const d = announceDate(value);
+  if (!d) return <span className="text-slate-300">NA</span>;
+  return (
+    <div>
+      <div className="font-semibold text-slate-900">{d.day}</div>
+      <div className="text-xs text-slate-500">
+        {d.time} · <span className="text-blue-600">{d.ago}</span>
+      </div>
+    </div>
+  );
+}
+function announceAudienceText(a) {
+  const m = a?.mode || "all";
+  if (m === "new_register") return `New register in ${a.days || 7} days`;
+  if (m === "gender") return `Gender: ${a.gender || "—"}`;
+  if (m === "topup") return `Top-up ≥ $${a.min_amount || 0}`;
+  return "All customers";
+}
+
+// Live preview of the lock-screen notification (iOS / Android).
+function AnnouncePhonePreview({ os, title, body, thumb }) {
+  const now = new Date();
+  const hh = String(now.getHours() % 12 || 12);
+  const mm = String(now.getMinutes()).padStart(2, "0");
+  const dateText = now.toLocaleDateString("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  });
+  const card = (
+    <div
+      className={`mx-3 overflow-hidden bg-white/95 shadow-sm ${os === "ios" ? "rounded-2xl" : "rounded-3xl"}`}
+    >
+      <div className="flex items-start gap-2.5 p-3">
+        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white text-[9px] font-black tracking-tight text-indigo-700 shadow-sm ring-1 ring-slate-200">
+          JEN-Z
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-2">
+            <div className="truncate text-[12px] font-bold text-slate-900">
+              {title || "Title"}
+            </div>
+            <div className="shrink-0 text-[10px] text-slate-400">now</div>
+          </div>
+          <div className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-slate-600">
+            {body || "Push description"}
+          </div>
+        </div>
+      </div>
+      {thumb && <img src={thumb} alt="" className="h-24 w-full object-cover" />}
+    </div>
+  );
+  return (
+    <div
+      className={`relative mx-auto h-[420px] w-[230px] overflow-hidden border-[6px] border-slate-100 bg-gradient-to-b from-slate-200 to-slate-300 shadow-xl ${os === "ios" ? "rounded-[2.4rem]" : "rounded-[1.6rem]"}`}
+    >
+      {os === "ios" && (
+        <div className="absolute left-1/2 top-2 h-4 w-20 -translate-x-1/2 rounded-full bg-slate-900/90" />
+      )}
+      <div
+        className={`px-5 pt-9 ${os === "ios" ? "text-center" : "text-left"}`}
+      >
+        <div className="text-[44px] font-light leading-none text-slate-700/70">
+          {hh}:{mm}
+        </div>
+        <div className="mt-1 text-[11px] text-slate-600/70">{dateText}</div>
+      </div>
+      <div className="mt-6">{card}</div>
+    </div>
+  );
+}
+
+function AnnouncementCreateModal({ onClose, onCreated, user, edit }) {
+  const ea = edit?.audience || {};
+  const locked = edit?.status === "sent"; // audience can't change after sending
+  const [f, setF] = useState({
+    title: edit?.title || "",
+    push: edit?.push_description || "",
+    content: edit?.content || "",
+    type: edit?.type || "Announcement",
+    mode: ea.mode || "all",
+    days: String(ea.days || 7),
+    gender: ea.gender || "Male",
+    minAmount: String(ea.min_amount ?? 50),
+  });
+  const [os, setOs] = useState("ios");
+  const [file, setFile] = useState(null);
+  const [thumb, setThumb] = useState(edit?.thumbnail_url || "");
+  const [removedThumb, setRemovedThumb] = useState(false);
+  const [drag, setDrag] = useState(false);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [reach, setReach] = useState(null);
+  const fileRef = useRef(null);
+  const set = (k) => (e) => setF((v) => ({ ...v, [k]: e.target.value }));
+
+  const audience = useMemo(() => {
+    if (f.mode === "new_register")
+      return { mode: "new_register", days: Number(f.days) || 7 };
+    if (f.mode === "gender") return { mode: "gender", gender: f.gender };
+    if (f.mode === "topup")
+      return { mode: "topup", min_amount: Number(f.minAmount) || 0 };
+    return { mode: "all" };
+  }, [f.mode, f.days, f.gender, f.minAmount]);
+
+  useEffect(() => {
+    let dead = false;
+    setReach(null);
+    const t = setTimeout(async () => {
+      const { data, error } = await supabase.rpc(
+        "announcement_audience_count",
+        { p_audience: audience },
+      );
+      if (!dead) setReach(error ? null : data);
+    }, 300);
+    return () => {
+      dead = true;
+      clearTimeout(t);
+    };
+  }, [audience]);
+  useEffect(
+    () => () => {
+      if (thumb && thumb.startsWith("blob:")) URL.revokeObjectURL(thumb);
+    },
+    [thumb],
+  );
+
+  function pick(fl) {
+    if (!fl) return;
+    if (!/^image\/(jpeg|png|webp|gif)$/.test(fl.type))
+      return setErr("Thumbnail must be a JPG, PNG, WEBP or GIF image.");
+    if (fl.size > 5 * 1024 * 1024)
+      return setErr("Thumbnail must be 5 MB or smaller.");
+    setErr("");
+    setFile(fl);
+    setThumb(URL.createObjectURL(fl));
+  }
+
+  async function submit(e) {
+    e?.preventDefault?.();
+    if (!f.title.trim()) return setErr("Please enter a title.");
+    if (!f.push.trim()) return setErr("Please enter a push description.");
+    if (!f.content.trim()) return setErr("Please enter the content.");
+    if (f.mode === "new_register" && !(Number(f.days) > 0))
+      return setErr("Enter the number of days.");
+    setBusy(true);
+    setErr("");
+    let path = "";
+    try {
+      let url = edit ? (removedThumb ? null : edit.thumbnail_url) : null;
+      if (file) {
+        const ext = {
+          "image/jpeg": "jpg",
+          "image/png": "png",
+          "image/webp": "webp",
+          "image/gif": "gif",
+        }[file.type];
+        path = `${crypto.randomUUID()}.${ext}`;
+        const up = await supabase.storage
+          .from("announcement-assets")
+          .upload(path, file, { contentType: file.type });
+        if (up.error) throw up.error;
+        url = supabase.storage.from("announcement-assets").getPublicUrl(path)
+          .data.publicUrl;
+      }
+      const body = {
+        title: f.title.trim(),
+        push_description: f.push.trim(),
+        content: f.content.trim(),
+        type: f.type,
+        thumbnail_url: url,
+      };
+      if (edit) {
+        if (!locked) body.audience = audience;
+        const { error } = await supabase
+          .from("announcements")
+          .update({ ...body, updated_at: new Date().toISOString() })
+          .eq("id", edit.id);
+        if (error) throw error;
+        if (edit.thumbnail_url && edit.thumbnail_url !== url) {
+          const old = edit.thumbnail_url.split("/announcement-assets/")[1];
+          if (old) supabase.storage.from("announcement-assets").remove([old]);
+        }
+        emitCBToast(
+          "ok",
+          "Announcement updated",
+          locked
+            ? "Customers will see the updated message in their Message Center."
+            : "Changes saved.",
+        );
+        return onCreated();
+      }
+      const { error } = await supabase.from("announcements").insert({
+        ...body,
+        audience,
+        created_by: user?.name || "Admin",
+      });
+      if (error) throw error;
+      emitCBToast(
+        "ok",
+        "Announcement created",
+        "Press the send button in the list to push it to customers.",
+      );
+      onCreated();
+    } catch (er) {
+      if (path) supabase.storage.from("announcement-assets").remove([path]);
+      setErr(er.message || "Could not create the announcement.");
+      setBusy(false);
+    }
+  }
+
+  const segBtn = (on) =>
+    `h-10 px-4 text-sm font-semibold border -ml-px first:ml-0 first:rounded-l-lg last:rounded-r-lg transition ${on ? "border-blue-600 bg-blue-600 text-white z-10" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`;
+  const lbl = "mb-1.5 block text-sm font-semibold text-slate-800";
+  const inp =
+    "h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10";
+
+  return (
+    <AppModal
+      title={edit ? "Edit Announcement" : "Create Announcement"}
+      maxW="max-w-5xl"
+      className="cbx-modal-fin cbx-modal-fin-xl"
+      onClose={onClose}
+      onSubmit={submit}
+      submitLabel={edit ? "Save" : "Create"}
+      busyLabel={edit ? "Saving..." : "Creating..."}
+      busy={busy}
+      error={err}
+    >
+      <div className="grid gap-6 lg:grid-cols-[1fr_300px]">
+        <div className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block">
+              <span className={lbl}>
+                Title <span className="text-red-500">*</span>
+              </span>
+              <input
+                className={inp}
+                value={f.title}
+                onChange={set("title")}
+                maxLength={120}
+                placeholder="Title"
+              />
+            </label>
+            <label className="block">
+              <span className={lbl}>
+                Push Description <span className="text-red-500">*</span>
+              </span>
+              <input
+                className={inp}
+                value={f.push}
+                onChange={set("push")}
+                maxLength={200}
+                placeholder="Push Description"
+              />
+            </label>
+          </div>
+          <label className="block">
+            <span className={lbl}>
+              Content <span className="text-red-500">*</span>
+            </span>
+            <textarea
+              className="min-h-[130px] w-full rounded-xl border border-slate-200 bg-white p-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+              value={f.content}
+              onChange={set("content")}
+              maxLength={4000}
+              placeholder="Content"
+            />
+          </label>
+          <div className="max-w-xs">
+            <span className={lbl}>
+              Type <span className="text-red-500">*</span>
+            </span>
+            <CbSelect
+              value={f.type}
+              onChange={(v) => setF((x) => ({ ...x, type: v }))}
+              options={ANNOUNCE_TYPES.map((x) => ({ value: x, label: x }))}
+            />
+          </div>
+          <div>
+            <span className={lbl}>Customer Filtering</span>
+            {locked && (
+              <div className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                Already sent — the audience can't change. Edits update what
+                customers see in their Message Center; the push already
+                delivered is not re-sent.
+              </div>
+            )}
+            <div
+              className={`flex flex-wrap ${locked ? "pointer-events-none opacity-50" : ""}`}
+            >
+              {ANNOUNCE_AUDIENCE_MODES.map(([k, label]) => (
+                <button
+                  key={k}
+                  type="button"
+                  className={segBtn(f.mode === k)}
+                  onClick={() => setF((v) => ({ ...v, mode: k }))}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {f.mode === "new_register" && (
+              <div className="mt-3 flex items-center gap-2 text-sm text-slate-600">
+                Registered within the last
+                <input
+                  type="number"
+                  min={1}
+                  className={`${inp} !w-24`}
+                  value={f.days}
+                  onChange={set("days")}
+                />{" "}
+                days
+              </div>
+            )}
+            {f.mode === "gender" && (
+              <div className="mt-3 max-w-[200px]">
+                <CbSelect
+                  value={f.gender}
+                  onChange={(v) => setF((x) => ({ ...x, gender: v }))}
+                  options={["Male", "Female"].map((x) => ({
+                    value: x,
+                    label: x,
+                  }))}
+                />
+              </div>
+            )}
+            {f.mode === "topup" && (
+              <div className="mt-3 flex items-center gap-2 text-sm text-slate-600">
+                Total top-up at least $
+                <input
+                  type="number"
+                  min={0}
+                  className={`${inp} !w-28`}
+                  value={f.minAmount}
+                  onChange={set("minAmount")}
+                />
+              </div>
+            )}
+            <div
+              className="mt-2.5 text-xs font-semibold text-slate-500"
+              hidden={locked}
+            >
+              {reach == null ? (
+                "Counting customers…"
+              ) : (
+                <>
+                  This will reach <span className="text-blue-600">{reach}</span>{" "}
+                  customer{reach === 1 ? "" : "s"}.
+                </>
+              )}
+            </div>
+          </div>
+          <div>
+            <span className={lbl}>Thumbnail</span>
+            <div
+              onClick={() => fileRef.current?.click()}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDrag(true);
+              }}
+              onDragLeave={() => setDrag(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDrag(false);
+                pick(e.dataTransfer.files?.[0]);
+              }}
+              className={`relative grid min-h-[170px] cursor-pointer place-items-center overflow-hidden rounded-xl border-2 border-dashed p-4 text-center transition ${drag ? "border-blue-500 bg-blue-50" : "border-rose-300 bg-white hover:bg-slate-50"}`}
+            >
+              {thumb ? (
+                <>
+                  <img
+                    src={thumb}
+                    alt=""
+                    className="max-h-44 rounded-lg object-contain"
+                  />
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setFile(null);
+                      setThumb("");
+                      setRemovedThumb(true);
+                    }}
+                    className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full bg-white/90 text-slate-600 shadow hover:text-red-600"
+                    aria-label="Remove thumbnail"
+                  >
+                    <Icons.X size={16} />
+                  </button>
+                </>
+              ) : (
+                <div>
+                  <Icons.UploadCloud
+                    size={36}
+                    className="mx-auto text-slate-700"
+                  />
+                  <div className="mt-2 font-semibold text-slate-800">
+                    Upload thumbnail image
+                  </div>
+                  <div className="text-xs text-slate-500">
+                    or browse files from your computer
+                  </div>
+                </div>
+              )}
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                className="hidden"
+                onChange={(e) => {
+                  pick(e.target.files?.[0]);
+                  e.target.value = "";
+                }}
+              />
+            </div>
+          </div>
+        </div>
+        <div>
+          <span className={lbl}>
+            Preview <span className="text-red-500">*</span>
+          </span>
+          <CbSelect
+            value={os}
+            onChange={setOs}
+            options={[
+              { value: "ios", label: "iOS" },
+              { value: "android", label: "Android" },
+            ]}
+          />
+          <div className="mt-4">
+            <AnnouncePhonePreview
+              os={os}
+              title={f.title}
+              body={f.push}
+              thumb={thumb}
+            />
+          </div>
+        </div>
+      </div>
+    </AppModal>
+  );
+}
+
+function AnnouncementPage() {
+  const { user } = useAuth();
+  const canManage = hasPermission(user, "announcement.manage");
+  const canSend = hasPermission(user, "announcement.send");
+  const [q, setQ] = useState("");
+  const [rows, setRows] = useState(null);
+  const [err, setErr] = useState("");
+  const [create, setCreate] = useState(false);
+  const [editRow, setEditRow] = useState(null);
+  const [sendRow, setSendRow] = useState(null);
+  const [delRow, setDelRow] = useState(null);
+  const [reach, setReach] = useState(null);
+  const [spin, setSpin] = useState(false);
+
+  const load = React.useCallback(async () => {
+    setErr("");
+    let query = supabase
+      .from("announcements")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(200);
+    if (q.trim())
+      query = query.ilike("title", `%${q.trim().replace(/[%_]/g, "")}%`);
+    const { data, error } = await query;
+    if (error) setErr(error.message);
+    setRows(data || []);
+  }, [q]);
+  useEffect(() => {
+    const t = setTimeout(load, 250);
+    return () => clearTimeout(t);
+  }, [load]);
+  useEffect(() => {
+    if (!sendRow) return setReach(null);
+    supabase
+      .rpc("announcement_audience_count", { p_audience: sendRow.audience })
+      .then(({ data }) => setReach(data ?? null));
+  }, [sendRow]);
+
+  return (
+    <div className="cb-page-enter">
+      <h1 className="mb-5 text-[26px] font-bold text-slate-900">
+        Announcement
+      </h1>
+      <div className="rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex h-11 w-full max-w-xs items-center overflow-hidden rounded-xl border border-slate-200">
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search title"
+              className="h-full min-w-0 flex-1 px-3 text-sm outline-none"
+            />
+            <span className="grid h-full w-11 place-items-center border-l border-slate-200 text-slate-400">
+              <Icons.Search size={16} />
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              title="Refresh"
+              onClick={async () => {
+                setSpin(true);
+                await load();
+                setTimeout(() => setSpin(false), 400);
+              }}
+              className="grid h-11 w-11 place-items-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
+            >
+              <Icons.RefreshCw
+                size={16}
+                className={spin ? "animate-spin" : ""}
+              />
+            </button>
+            {canManage && (
+              <button
+                type="button"
+                onClick={() => setCreate(true)}
+                className="inline-flex h-11 items-center gap-2 rounded-xl bg-blue-600 px-5 text-sm font-semibold text-white hover:bg-blue-700"
+              >
+                <Icons.Plus size={16} /> Create
+              </button>
+            )}
+          </div>
+        </div>
+        {err && (
+          <div className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+            {err}
+          </div>
+        )}
+        <div className="overflow-x-auto rounded-xl border border-slate-200">
+          <table className="min-w-full text-sm">
+            <thead>
+              <tr className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                <th className="px-5 py-3.5">Thumbnail</th>
+                <th className="px-4 py-3.5">Title</th>
+                <th className="px-4 py-3.5">Push Description</th>
+                <th className="px-4 py-3.5">Type</th>
+                <th className="px-4 py-3.5">Audience</th>
+                <th className="px-4 py-3.5">Sent At</th>
+                <th className="px-4 py-3.5">Updated At</th>
+                <th className="w-28 px-4 py-3.5" />
+              </tr>
+            </thead>
+            <tbody>
+              {rows == null ? (
+                [0, 1, 2].map((i) => (
+                  <tr key={i} className="border-t border-slate-100">
+                    <td className="px-5 py-4">
+                      <Skeleton className="h-20 w-14 rounded-lg" />
+                    </td>
+                    {[0, 1, 2, 3, 4, 5].map((c) => (
+                      <td key={c} className="px-4 py-4">
+                        <Skeleton className="h-4 w-28" />
+                      </td>
+                    ))}
+                    <td />
+                  </tr>
+                ))
+              ) : rows.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={8}
+                    className="px-4 py-16 text-center text-slate-400"
+                  >
+                    <Icons.Megaphone size={32} className="mx-auto mb-2" />
+                    No announcements yet
+                  </td>
+                </tr>
+              ) : (
+                rows.map((r) => {
+                  const sent = r.status === "sent";
+                  return (
+                    <tr
+                      key={r.id}
+                      className={`border-t border-slate-100 ${sent ? "bg-emerald-50/60" : ""}`}
+                    >
+                      <td className="px-5 py-3">
+                        {r.thumbnail_url ? (
+                          <img
+                            src={r.thumbnail_url}
+                            alt=""
+                            className="h-20 w-14 rounded-lg object-cover shadow-sm"
+                          />
+                        ) : (
+                          <div className="grid h-20 w-14 place-items-center rounded-lg bg-slate-100 text-slate-300">
+                            <Icons.Image size={20} />
+                          </div>
+                        )}
+                      </td>
+                      <td className="max-w-[260px] px-4 py-3 font-semibold text-slate-900">
+                        {r.title}
+                      </td>
+                      <td className="max-w-[260px] px-4 py-3 text-slate-700">
+                        {r.push_description}
+                      </td>
+                      <td className="px-4 py-3 text-slate-800">{r.type}</td>
+                      <td className="px-4 py-3 text-xs text-slate-600">
+                        {announceAudienceText(r.audience)}
+                        {sent && (
+                          <div className="mt-0.5 font-semibold text-emerald-700">
+                            {r.recipient_count} sent
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <AnnounceDateCell value={r.sent_at} />
+                      </td>
+                      <td className="px-4 py-3">
+                        <AnnounceDateCell value={r.updated_at} />
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-1">
+                          {canManage && (
+                            <button
+                              type="button"
+                              title="Edit"
+                              onClick={() => setEditRow(r)}
+                              className="grid h-9 w-9 place-items-center rounded-lg text-slate-700 hover:bg-slate-100"
+                            >
+                              <Icons.Pencil size={18} />
+                            </button>
+                          )}
+                          {!sent && canSend && (
+                            <button
+                              type="button"
+                              title="Send to customers"
+                              onClick={() => setSendRow(r)}
+                              className="grid h-9 w-9 place-items-center rounded-lg text-blue-600 hover:bg-blue-50"
+                            >
+                              <Icons.Send size={18} />
+                            </button>
+                          )}
+                          {canManage && (
+                            <button
+                              type="button"
+                              title="Delete"
+                              onClick={() => setDelRow(r)}
+                              className="grid h-9 w-9 place-items-center rounded-lg text-slate-700 hover:bg-red-50 hover:text-red-600"
+                            >
+                              <Icons.Trash2 size={18} />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {(create || editRow) && (
+        <AnnouncementCreateModal
+          user={user}
+          edit={editRow}
+          onClose={() => {
+            setCreate(false);
+            setEditRow(null);
+          }}
+          onCreated={() => {
+            setCreate(false);
+            setEditRow(null);
+            load();
+          }}
+        />
+      )}
+      <ConfirmModal
+        open={!!sendRow}
+        cr
+        title="Send announcement"
+        message={`Send “${sendRow?.title || ""}” to ${reach == null ? "…" : reach} customer${reach === 1 ? "" : "s"} (${announceAudienceText(sendRow?.audience)}) now? A push notification and a Message Center entry will be created. This cannot be undone.`}
+        confirmLabel="Send now"
+        onClose={() => setSendRow(null)}
+        onConfirm={async () => {
+          const { data, error } = await supabase.rpc("announcement_send", {
+            p_id: sendRow.id,
+          });
+          if (error) throw error;
+          emitCBToast(
+            "ok",
+            "Announcement sent",
+            `Delivered to ${data} customer${data === 1 ? "" : "s"}.`,
+          );
+          load();
+        }}
+      />
+      <ConfirmModal
+        open={!!delRow}
+        cr
+        danger
+        title="Delete announcement"
+        message={
+          delRow?.status === "sent"
+            ? `Delete “${delRow?.title || ""}”? It will disappear from ${delRow?.recipient_count || 0} customers’ Message Center. Push notifications already delivered to phones cannot be recalled. This cannot be undone.`
+            : `Delete “${delRow?.title || ""}”? It has not been sent yet.`
+        }
+        confirmLabel="Delete"
+        onClose={() => setDelRow(null)}
+        onConfirm={async () => {
+          const { error } = await supabase
+            .from("announcements")
+            .delete()
+            .eq("id", delRow.id);
+          if (error) throw error;
+          const u = delRow.thumbnail_url?.split("/announcement-assets/")[1];
+          if (u) supabase.storage.from("announcement-assets").remove([u]);
+          emitCBToast(
+            "ok",
+            "Announcement deleted",
+            delRow.status === "sent"
+              ? "Removed from customers’ Message Center."
+              : "The draft was removed.",
+          );
+          load();
+        }}
+      />
+    </div>
   );
 }
 
@@ -117506,6 +118500,7 @@ function AdminApp() {
               />
               <Route path="/telegram-bots" element={<TelegramBotsPage />} />
               <Route path="/banners" element={<BannerManagementPage />} />
+              <Route path="/announcements" element={<AnnouncementPage />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="/overview" element={<BusinessOverviewPage />} />
               <Route
@@ -117611,6 +118606,7 @@ function AdminApp() {
                     "/customer-features",
                     "/telegram-bots",
                     "/banners",
+                    "/announcements", // custom page above
                     "/deleted-accounts", // custom page above
                     "/customer-recovery", // custom page above
                     "/settings",
