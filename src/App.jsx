@@ -3620,6 +3620,21 @@ const PERMISSION_GROUPS = [
       ["report.customers", "Business Overview: Customers report"],
       ["report.top", "Business Overview: Top Customers report"],
       ["report.staff", "Business Overview: Staff Activity report"],
+      [
+        "report.cash",
+        "Business Overview: Cash on Hand report (every staff's cash)",
+      ],
+      ["report.profit", "Business Overview: Profit report"],
+      ["report.delivery", "Business Overview: Delivery Performance report"],
+      ["report.methods", "Business Overview: Shipping Method Mix report"],
+      ["report.withdrawals", "Business Overview: Withdrawals report"],
+      [
+        "report.announcements",
+        "Business Overview: Announcement Performance report",
+      ],
+      ["report.retention", "Business Overview: Customer Retention report"],
+      ["report.shop", "Business Overview: Shop Sales report"],
+      ["report.throughput", "Business Overview: Warehouse Throughput report"],
       ["order_completed.view", "View Order Completed (menu & list)"],
       ["payment.manage", "Top Up Wallet & Record Shipping Payments"],
       ["shipping_fee.pay_wallet", "Shipping Fee: Pay from Customer Wallet"],
@@ -66767,12 +66782,37 @@ function AirImageViewer({ images, start = 0, onClose: onCloseRaw }) {
 // Customer (mobile) gallery: classic full-width viewer, but the image is capped
 // to ~70% of the screen height so tall photos never cover the whole screen,
 // the close button or the counter.
-function AirImageViewerFull({ images, start = 0, onClose }) {
+function AirImageViewerFull({ images, start = 0, onClose: onCloseRaw }) {
   const [i, setI] = useState(Math.min(start, Math.max(images.length - 1, 0)));
   const [failed, setFailed] = useState(false);
   const touchX = useRef(null);
   const n = images.length;
+  const [shown, setShown] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const closeT = useRef(null);
+  const imgRef = useRef(null);
+  const onClose = () => {
+    if (closeT.current) return;
+    setShown(false);
+    closeT.current = window.setTimeout(onCloseRaw, 180);
+  };
+  useEffect(() => {
+    let t2;
+    const t = requestAnimationFrame(() => {
+      t2 = requestAnimationFrame(() => setShown(true));
+    });
+    return () => {
+      cancelAnimationFrame(t);
+      cancelAnimationFrame(t2);
+      window.clearTimeout(closeT.current);
+    };
+  }, []);
+  useEffect(() => {
+    const el = imgRef.current;
+    if (el && el.complete && el.naturalWidth) setLoaded(true);
+  }, [i, shown]);
   const go = (d) => {
+    setLoaded(false);
     setFailed(false);
     setI((v) => (v + d + n) % n);
   };
@@ -66794,7 +66834,7 @@ function AirImageViewerFull({ images, start = 0, onClose }) {
   if (!n) return null;
   return createPortal(
     <div
-      className="fixed inset-0 z-[80] bg-slate-950/95 flex items-center justify-center"
+      className={`fixed inset-0 z-[80] bg-slate-950/95 flex items-center justify-center transition-opacity duration-300 ease-out ${shown ? "opacity-100" : "opacity-0"}`}
       onClick={onClose}
       onTouchStart={(e) => (touchX.current = e.touches[0].clientX)}
       onTouchEnd={(e) => {
@@ -66819,15 +66859,23 @@ function AirImageViewerFull({ images, start = 0, onClose }) {
           Image unavailable
         </div>
       ) : (
-        <img
-          src={images[i].url}
-          alt=""
-          onClick={(e) => e.stopPropagation()}
-          onError={() => setFailed(true)}
-          className="object-contain select-none"
-          style={{ maxWidth: "100vw", maxHeight: "70vh" }}
-          draggable={false}
-        />
+        <>
+          {!loaded && (
+            <span className="pointer-events-none absolute h-9 w-9 animate-spin rounded-full border-2 border-white/25 border-t-white" />
+          )}
+          <img
+            ref={imgRef}
+            key={i}
+            src={images[i].url}
+            alt=""
+            onClick={(e) => e.stopPropagation()}
+            onLoad={() => setLoaded(true)}
+            onError={() => setFailed(true)}
+            className={`object-contain select-none will-change-transform transition-[opacity,transform] duration-300 ease-[cubic-bezier(.22,1,.36,1)] ${shown && loaded ? "opacity-100 scale-100" : "opacity-0 scale-95"}`}
+            style={{ maxWidth: "100vw", maxHeight: "70vh" }}
+            draggable={false}
+          />
+        </>
       )}
       {n > 1 && (
         <>
@@ -84438,7 +84486,21 @@ const BO_AGE_OPTIONS = [
 ];
 const boN = (v) => Number(v) || 0;
 
-const BO_LIST_KINDS = ["unpaid", "wallet", "stock", "top"];
+const BO_LIST_KINDS = [
+  "unpaid",
+  "wallet",
+  "stock",
+  "top",
+  "cash",
+  "delivery",
+  "profit",
+  "methods",
+  "withdrawals",
+  "announcements",
+  "retention",
+  "shop",
+  "throughput",
+];
 const BO_LIST_CFG = {
   unpaid: {
     rpc: "bo_unpaid_fees_page",
@@ -84954,6 +85016,1170 @@ const BO_LIST_CFG = {
         r.last_at ? fmtIsoDayTime(r.last_at) : "",
       ];
     },
+  },
+  cash: {
+    rpc: "bo_cash_page",
+    file: "cash-on-hand",
+    usesPeriod: false,
+    fields: [{ value: "staff", label: "Staff" }],
+    filters: [
+      {
+        key: "age",
+        param: "p_age",
+        num: true,
+        placeholder: "Holding",
+        clearLabel: "Any time",
+        options: BO_AGE_OPTIONS,
+      },
+    ],
+    stats: (st, total) => [
+      {
+        icon: "Banknote",
+        label: "Cash on hand",
+        value: money(boN(st.on_hand)),
+        tone: "amber",
+        delta: `${boN(st.items)} receipts · ${total} staff`,
+      },
+      {
+        icon: "Clock",
+        label: "Longest holding",
+        value: `${boN(st.oldest_days)} days`,
+        tone: boN(st.oldest_days) >= 7 ? "red" : "blue",
+      },
+      {
+        icon: "CircleCheck",
+        label: "Waiting for confirm",
+        value: money(boN(st.pending_confirm)),
+        tone: "teal",
+        delta: "Already handed over",
+      },
+    ],
+    columns: [
+      {
+        key: "staff",
+        label: "Staff",
+        render: (r) => (
+          <span className="font-semibold text-ink-900">{r.staff}</span>
+        ),
+      },
+      {
+        key: "amount",
+        label: "Cash on Hand",
+        render: (r) => (
+          <span className="font-semibold tabular-nums text-ink-900">
+            {money(boN(r.amount))}
+          </span>
+        ),
+      },
+      {
+        key: "mix",
+        label: "From",
+        render: (r) => (
+          <div className="text-xs text-ink-600/80 space-y-0.5">
+            {boN(r.shipping) > 0 && (
+              <div>Shipping fee {money(boN(r.shipping))}</div>
+            )}
+            {boN(r.parse_link) > 0 && (
+              <div>Parse Link {money(boN(r.parse_link))}</div>
+            )}
+            {boN(r.delivery_cod) > 0 && (
+              <div>Delivery COD {money(boN(r.delivery_cod))}</div>
+            )}
+          </div>
+        ),
+      },
+      {
+        key: "items",
+        label: "Receipts",
+        render: (r) => (
+          <span className="tabular-nums text-ink-900">{boN(r.items)}</span>
+        ),
+      },
+      {
+        key: "days",
+        label: "Holding",
+        render: (r) => {
+          const d = boN(r.days);
+          return (
+            <div className="whitespace-nowrap">
+              <div
+                className={`font-semibold tabular-nums ${d >= 7 ? "text-red-600" : d >= 3 ? "text-amber-600" : "text-ink-900"}`}
+              >
+                {d} {d === 1 ? "day" : "days"}
+              </div>
+              <div className="text-xs text-ink-600/70">
+                since {fmtIsoDayTime(r.oldest_at) || "—"}
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        key: "pend",
+        label: "Waiting for Confirm",
+        render: (r) => (
+          <span className="tabular-nums text-ink-900">
+            {boN(r.pending_confirm) > 0 ? money(boN(r.pending_confirm)) : "—"}
+          </span>
+        ),
+      },
+    ],
+    href: () => "/cash-handover",
+    empty: ["No cash on hand", "Every cash payment has been handed over."],
+    csvHead: [
+      "Staff",
+      "Cash on Hand",
+      "Shipping Fee",
+      "Parse Link",
+      "Delivery COD",
+      "Receipts",
+      "Holding (days)",
+      "Oldest",
+      "Waiting for Confirm",
+    ],
+    csvRow: (r) => [
+      r.staff,
+      boN(r.amount),
+      boN(r.shipping),
+      boN(r.parse_link),
+      boN(r.delivery_cod),
+      boN(r.items),
+      r.days,
+      fmtIsoDayTime(r.oldest_at),
+      boN(r.pending_confirm),
+    ],
+  },
+  delivery: {
+    rpc: "bo_delivery_page",
+    file: "delivery-performance",
+    usesPeriod: true,
+    fields: [{ value: "courier", label: "Courier" }],
+    filters: [],
+    stats: (st, total) => {
+      const done = boN(st.delivered) + boN(st.cancelled);
+      const rate = done ? Math.round((boN(st.delivered) / done) * 100) : 0;
+      return [
+        {
+          icon: "Truck",
+          label: "Deliveries",
+          value: boN(st.deliveries).toLocaleString(),
+          tone: "blue",
+          delta: `${boN(st.open)} still open`,
+        },
+        {
+          icon: "CircleCheck",
+          label: "Success rate",
+          value: `${rate}%`,
+          tone: rate >= 80 ? "teal" : "amber",
+          delta: `${boN(st.delivered)} delivered · ${boN(st.cancelled)} cancelled`,
+        },
+        {
+          icon: "DollarSign",
+          label: "Delivery fees",
+          value: money(boN(st.fees)),
+          tone: "violet",
+          delta: boN(st.cod)
+            ? `COD collected ${money(boN(st.cod))}`
+            : undefined,
+        },
+      ];
+    },
+    columns: [
+      {
+        key: "courier",
+        label: "Courier",
+        render: (r) => (
+          <span className="font-semibold text-ink-900">{r.courier}</span>
+        ),
+      },
+      {
+        key: "total",
+        label: "Deliveries",
+        render: (r) => (
+          <span className="tabular-nums text-ink-900">{boN(r.total)}</span>
+        ),
+      },
+      {
+        key: "delivered",
+        label: "Delivered",
+        render: (r) => (
+          <span className="tabular-nums text-emerald-600 font-semibold">
+            {boN(r.delivered)}
+          </span>
+        ),
+      },
+      {
+        key: "cancelled",
+        label: "Cancelled",
+        render: (r) => (
+          <span
+            className={`tabular-nums ${boN(r.cancelled) ? "text-red-600" : "text-ink-600/60"}`}
+          >
+            {boN(r.cancelled)}
+          </span>
+        ),
+      },
+      {
+        key: "rate",
+        label: "Success",
+        render: (r) => {
+          const done = boN(r.delivered) + boN(r.cancelled);
+          return (
+            <span className="tabular-nums text-ink-900">
+              {done ? `${Math.round((boN(r.delivered) / done) * 100)}%` : "—"}
+            </span>
+          );
+        },
+      },
+      {
+        key: "retries",
+        label: "Retries",
+        render: (r) => (
+          <span className="tabular-nums text-ink-900">{boN(r.retries)}</span>
+        ),
+      },
+      {
+        key: "avg",
+        label: "Avg. Time",
+        render: (r) => (
+          <span className="tabular-nums text-ink-900">
+            {r.avg_hours == null
+              ? "—"
+              : boN(r.avg_hours) >= 24
+                ? `${(boN(r.avg_hours) / 24).toFixed(1)} days`
+                : `${boN(r.avg_hours)} hr`}
+          </span>
+        ),
+      },
+      {
+        key: "fees",
+        label: "Fees / COD",
+        render: (r) => (
+          <div className="text-right">
+            <div className="font-semibold tabular-nums text-ink-900">
+              {money(boN(r.fees))}
+            </div>
+            {boN(r.cod) > 0 && (
+              <div className="text-xs text-ink-600/70">
+                COD {money(boN(r.cod))}
+              </div>
+            )}
+          </div>
+        ),
+      },
+    ],
+    href: () => "/delivery",
+    empty: ["No deliveries", "Nothing was requested in this period."],
+    csvHead: [
+      "Courier",
+      "Deliveries",
+      "Delivered",
+      "Cancelled",
+      "Open",
+      "Retries",
+      "Avg. hours",
+      "Delivery Fees",
+      "COD Collected",
+    ],
+    csvRow: (r) => [
+      r.courier,
+      boN(r.total),
+      boN(r.delivered),
+      boN(r.cancelled),
+      boN(r.open),
+      boN(r.retries),
+      r.avg_hours ?? "",
+      boN(r.fees),
+      boN(r.cod),
+    ],
+  },
+  profit: {
+    rpc: "bo_profit_page",
+    file: "profit",
+    usesPeriod: true,
+    fields: [{ value: "day", label: "Date" }],
+    filters: [],
+    stats: (st) => [
+      {
+        icon: "TrendingUp",
+        label: "Gross profit",
+        value: money(boN(st.profit)),
+        tone: boN(st.profit) >= 0 ? "teal" : "red",
+        delta: "Cash basis",
+      },
+      {
+        icon: "Package",
+        label: "Shipping income",
+        value: money(boN(st.shipping)),
+        tone: "blue",
+        delta: boN(st.delivery_fee)
+          ? `+ Delivery fees ${money(boN(st.delivery_fee))}`
+          : undefined,
+      },
+      {
+        icon: "ShoppingCart",
+        label: "Parse Link margin",
+        value: money(boN(st.pl_margin)),
+        tone: "violet",
+        delta: `Paid ${money(boN(st.pl_revenue))} − refunds ${money(boN(st.pl_refund))} − cost ${money(boN(st.pl_cost))}`,
+      },
+    ],
+    columns: [
+      {
+        key: "day",
+        label: "Date",
+        render: (r) => (
+          <span className="font-semibold text-ink-900">{r.day}</span>
+        ),
+      },
+      {
+        key: "shipping",
+        label: "Shipping Income",
+        render: (r) => (
+          <span className="tabular-nums text-ink-900">
+            {money(boN(r.shipping))}
+          </span>
+        ),
+      },
+      {
+        key: "plrev",
+        label: "Parse Link Paid",
+        render: (r) => (
+          <span className="tabular-nums text-ink-900">
+            {money(boN(r.pl_revenue))}
+          </span>
+        ),
+      },
+      {
+        key: "plref",
+        label: "Refunds",
+        render: (r) => (
+          <span
+            className={`tabular-nums ${boN(r.pl_refund) ? "text-red-600" : "text-ink-600/60"}`}
+          >
+            {boN(r.pl_refund) ? `-${money(boN(r.pl_refund))}` : "—"}
+          </span>
+        ),
+      },
+      {
+        key: "plcost",
+        label: "Supplier Cost",
+        render: (r) => (
+          <span className="tabular-nums text-ink-900">
+            {boN(r.pl_cost) ? `-${money(boN(r.pl_cost))}` : "—"}
+          </span>
+        ),
+      },
+      {
+        key: "dfee",
+        label: "Delivery Fees",
+        render: (r) => (
+          <span className="tabular-nums text-ink-900">
+            {boN(r.delivery_fee) ? money(boN(r.delivery_fee)) : "—"}
+          </span>
+        ),
+      },
+      {
+        key: "profit",
+        label: "Profit",
+        render: (r) => (
+          <span
+            className={`font-semibold tabular-nums ${boN(r.profit) < 0 ? "text-red-600" : "text-emerald-600"}`}
+          >
+            {money(boN(r.profit))}
+          </span>
+        ),
+      },
+    ],
+    href: () => null,
+    empty: ["No income", "Nothing was paid in this period."],
+    csvHead: [
+      "Date",
+      "Shipping Income",
+      "Parse Link Paid",
+      "Refunds",
+      "Supplier Cost",
+      "Delivery Fees",
+      "Profit",
+    ],
+    csvRow: (r) => [
+      r.day,
+      boN(r.shipping),
+      boN(r.pl_revenue),
+      boN(r.pl_refund),
+      boN(r.pl_cost),
+      boN(r.delivery_fee),
+      boN(r.profit),
+    ],
+  },
+  methods: {
+    rpc: "bo_methods_page",
+    file: "shipping-method-mix",
+    usesPeriod: true,
+    fields: [{ value: "method", label: "Shipping Method" }],
+    filters: [],
+    stats: (st, total) => [
+      {
+        icon: "Package",
+        label: "Shipments",
+        value: boN(st.shipments).toLocaleString(),
+        tone: "blue",
+        delta: `${boN(st.weight).toLocaleString(undefined, { maximumFractionDigits: 1 })} kg · ${boN(st.cbm).toLocaleString(undefined, { maximumFractionDigits: 3 })} CBM`,
+      },
+      {
+        icon: "DollarSign",
+        label: "Freight billed",
+        value: money(boN(st.billed)),
+        tone: "violet",
+        delta: `Paid ${money(boN(st.paid))}`,
+      },
+      {
+        icon: "TriangleAlert",
+        label: "Still unpaid",
+        value: money(boN(st.unpaid)),
+        tone: boN(st.unpaid) > 0 ? "red" : "teal",
+      },
+    ],
+    columns: [
+      {
+        key: "method",
+        label: "Shipping Method",
+        render: (r) =>
+          normShipMethod(r.method) ? (
+            boMethodCell({ shipping_method: r.method })
+          ) : (
+            <span className="font-semibold text-ink-900">{r.method}</span>
+          ),
+      },
+      {
+        key: "shipments",
+        label: "Shipments",
+        render: (r) => (
+          <div>
+            <div className="font-semibold tabular-nums text-ink-900">
+              {boN(r.shipments)}
+            </div>
+            <div className="text-xs text-ink-600/70">
+              {boN(r.parse_link)} Parse Link
+            </div>
+          </div>
+        ),
+      },
+      {
+        key: "share",
+        label: "Share",
+        render: (r) => (
+          <div className="min-w-[110px]">
+            <div className="tabular-nums text-ink-900">{boN(r.share)}%</div>
+            <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+              <div
+                className="h-full rounded-full bg-blue-500"
+                style={{ width: `${Math.min(100, boN(r.share))}%` }}
+              />
+            </div>
+          </div>
+        ),
+      },
+      {
+        key: "weight",
+        label: "Weight",
+        render: (r) => (
+          <span className="tabular-nums text-ink-900">
+            {boN(r.weight).toLocaleString(undefined, {
+              maximumFractionDigits: 2,
+            })}{" "}
+            kg
+          </span>
+        ),
+      },
+      {
+        key: "cbm",
+        label: "Volume",
+        render: (r) => (
+          <span className="tabular-nums text-ink-900">
+            {boN(r.cbm).toLocaleString(undefined, { maximumFractionDigits: 3 })}{" "}
+            CBM
+          </span>
+        ),
+      },
+      {
+        key: "billed",
+        label: "Billed",
+        render: (r) => (
+          <span className="tabular-nums text-ink-900">
+            {money(boN(r.billed))}
+          </span>
+        ),
+      },
+      {
+        key: "paid",
+        label: "Paid",
+        render: (r) => (
+          <span className="tabular-nums text-emerald-600">
+            {money(boN(r.paid))}
+          </span>
+        ),
+      },
+      {
+        key: "unpaid",
+        label: "Unpaid",
+        render: (r) => (
+          <span
+            className={`tabular-nums ${boN(r.unpaid) > 0 ? "font-semibold text-red-600" : "text-ink-600/60"}`}
+          >
+            {boN(r.unpaid) > 0 ? money(boN(r.unpaid)) : "—"}
+          </span>
+        ),
+      },
+    ],
+    href: () => null,
+    empty: ["No shipments", "Nothing was created in this period."],
+    csvHead: [
+      "Shipping Method",
+      "Shipments",
+      "Parse Link",
+      "Share %",
+      "Weight (kg)",
+      "CBM",
+      "Billed",
+      "Paid",
+      "Unpaid",
+    ],
+    csvRow: (r) => [
+      r.method,
+      boN(r.shipments),
+      boN(r.parse_link),
+      boN(r.share),
+      boN(r.weight),
+      boN(r.cbm),
+      boN(r.billed),
+      boN(r.paid),
+      boN(r.unpaid),
+    ],
+  },
+  withdrawals: {
+    rpc: "bo_withdrawals_page",
+    file: "withdrawals",
+    usesPeriod: true,
+    fields: [
+      { value: "uid", label: "Customer ID" },
+      { value: "customer", label: "Customer Name" },
+      { value: "ref", label: "Reference" },
+    ],
+    filters: [
+      {
+        key: "status",
+        param: "p_status",
+        placeholder: "Status",
+        clearLabel: "All statuses",
+        from: "statuses",
+      },
+    ],
+    stats: (st, total) => [
+      {
+        icon: "Clock",
+        label: "Waiting approval",
+        value: money(boN(st.pending_amount)),
+        tone: boN(st.pending_count) ? "amber" : "teal",
+        delta: `${boN(st.pending_count)} requests`,
+      },
+      {
+        icon: "CircleCheck",
+        label: "Approved",
+        value: money(boN(st.approved_amount)),
+        tone: "teal",
+        delta: `${boN(st.approved_count)} approved · ${boN(st.rejected_count)} rejected`,
+      },
+      {
+        icon: "RotateCcw",
+        label: "Avg. processing time",
+        value:
+          st.avg_hours == null
+            ? "—"
+            : boN(st.avg_hours) >= 24
+              ? `${(boN(st.avg_hours) / 24).toFixed(1)} days`
+              : `${boN(st.avg_hours)} hr`,
+        tone: "blue",
+        delta: boN(st.refunded_parse_link)
+          ? `Parse Link refunds ${money(boN(st.refunded_parse_link))}`
+          : undefined,
+      },
+    ],
+    columns: [
+      {
+        key: "ref",
+        label: "Request",
+        render: (r) => (
+          <div className="min-w-0">
+            <HoverCopy value={r.ref_no} label="Copy">
+              <span className="font-semibold text-ink-900">{r.ref_no}</span>
+            </HoverCopy>
+            <div className="text-xs text-ink-600/70">{r.source}</div>
+          </div>
+        ),
+      },
+      { key: "customer", label: "Customer", render: boCustCell },
+      {
+        key: "amount",
+        label: "Amount",
+        render: (r) => (
+          <span className="font-semibold tabular-nums text-ink-900">
+            {money(boN(r.amount))}
+          </span>
+        ),
+      },
+      {
+        key: "status",
+        label: "Status",
+        render: (r) => <StatusBadge label={r.status} />,
+      },
+      {
+        key: "req",
+        label: "Requested",
+        render: (r) => (
+          <div className="whitespace-nowrap">
+            <div className="text-ink-900">
+              {fmtIsoDayTime(r.requested_at) || "—"}
+            </div>
+            <div className="text-xs text-signal-blue">
+              {timeAgoLabel(r.requested_at)}
+            </div>
+          </div>
+        ),
+      },
+      {
+        key: "proc",
+        label: "Processed",
+        render: (r) =>
+          r.processed_at ? (
+            <div>
+              <div className="text-ink-900">{r.processed_by || "—"}</div>
+              <div className="text-xs text-ink-600/70">
+                {boN(r.hours) >= 24
+                  ? `${(boN(r.hours) / 24).toFixed(1)} days`
+                  : `${boN(r.hours)} hr`}
+                {r.reject_reason ? ` · ${r.reject_reason}` : ""}
+              </div>
+            </div>
+          ) : (
+            <span className="text-amber-600 text-sm">
+              Waiting{" "}
+              {boN(r.hours) >= 24
+                ? `${(boN(r.hours) / 24).toFixed(1)} days`
+                : `${boN(r.hours)} hr`}
+            </span>
+          ),
+      },
+    ],
+    href: () => "/withdrawals",
+    empty: ["No withdrawal requests", "Nothing was requested in this period."],
+    csvHead: [
+      "Reference",
+      "Source",
+      "Customer ID",
+      "Customer",
+      "Amount",
+      "Status",
+      "Requested",
+      "Processed By",
+      "Processed",
+      "Hours",
+      "Reject Reason",
+    ],
+    csvRow: (r) => {
+      const c = tkCustomerParts(r);
+      return [
+        r.ref_no,
+        r.source,
+        fmtCustomerId(c.id),
+        c.name,
+        boN(r.amount),
+        r.status,
+        fmtIsoDayTime(r.requested_at),
+        r.processed_by,
+        r.processed_at ? fmtIsoDayTime(r.processed_at) : "",
+        r.hours,
+        r.reject_reason,
+      ];
+    },
+  },
+  announcements: {
+    rpc: "bo_announcements_page",
+    file: "announcement-performance",
+    usesPeriod: true,
+    fields: [{ value: "title", label: "Title" }],
+    filters: [],
+    stats: (st, total) => {
+      const rate = boN(st.recipients)
+        ? Math.round((boN(st.reads) / boN(st.recipients)) * 100)
+        : 0;
+      return [
+        {
+          icon: "Megaphone",
+          label: "Announcements sent",
+          value: boN(st.sent).toLocaleString(),
+          tone: "blue",
+          delta: `${boN(st.recipients).toLocaleString()} recipients`,
+        },
+        {
+          icon: "CircleCheck",
+          label: "Read rate",
+          value: `${rate}%`,
+          tone: rate >= 50 ? "teal" : "amber",
+          delta: `${boN(st.reads).toLocaleString()} opened`,
+        },
+        {
+          icon: "Bell",
+          label: "Push delivered",
+          value: boN(st.push_sent).toLocaleString(),
+          tone: "violet",
+          delta: `${boN(st.push_skipped).toLocaleString()} without push`,
+        },
+      ];
+    },
+    columns: [
+      {
+        key: "title",
+        label: "Announcement",
+        render: (r) => (
+          <div className="flex items-center gap-3 min-w-0">
+            {r.thumbnail_url ? (
+              <img
+                src={r.thumbnail_url}
+                alt=""
+                className="h-12 w-12 shrink-0 rounded-lg object-cover"
+              />
+            ) : (
+              <div className="grid h-12 w-12 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-300">
+                <Icons.Megaphone size={18} />
+              </div>
+            )}
+            <div className="min-w-0">
+              <div className="font-semibold text-ink-900 line-clamp-2">
+                {r.title}
+              </div>
+              <div className="text-xs text-ink-600/70">{r.type}</div>
+            </div>
+          </div>
+        ),
+      },
+      {
+        key: "sent",
+        label: "Sent",
+        render: (r) => (
+          <div className="whitespace-nowrap">
+            <div className="text-ink-900">
+              {fmtIsoDayTime(r.sent_at) || "—"}
+            </div>
+            <div className="text-xs text-ink-600/70">{r.sent_by || ""}</div>
+          </div>
+        ),
+      },
+      {
+        key: "aud",
+        label: "Audience",
+        render: (r) => (
+          <span className="text-sm text-ink-800">
+            {announceAudienceText(r.audience)}
+          </span>
+        ),
+      },
+      {
+        key: "rec",
+        label: "Recipients",
+        render: (r) => (
+          <span className="tabular-nums text-ink-900">{boN(r.recipients)}</span>
+        ),
+      },
+      {
+        key: "read",
+        label: "Opened",
+        render: (r) => {
+          const pct = boN(r.recipients)
+            ? Math.round((boN(r.reads) / boN(r.recipients)) * 100)
+            : 0;
+          return (
+            <div className="min-w-[110px]">
+              <div className="tabular-nums text-ink-900">
+                {boN(r.reads)} <span className="text-ink-600/70">({pct}%)</span>
+              </div>
+              <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                <div
+                  className="h-full rounded-full bg-emerald-500"
+                  style={{ width: `${Math.min(100, pct)}%` }}
+                />
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        key: "push",
+        label: "Push",
+        render: (r) => (
+          <div>
+            <div className="tabular-nums text-ink-900">
+              {boN(r.push_sent)} delivered
+            </div>
+            <div className="text-xs text-ink-600/70">
+              {boN(r.push_skipped)} no push
+            </div>
+          </div>
+        ),
+      },
+    ],
+    href: () => "/announcements",
+    empty: ["No announcements sent", "Nothing was sent in this period."],
+    csvHead: [
+      "Title",
+      "Type",
+      "Sent At",
+      "Sent By",
+      "Audience",
+      "Recipients",
+      "Opened",
+      "Push Delivered",
+      "No Push",
+    ],
+    csvRow: (r) => [
+      r.title,
+      r.type,
+      fmtIsoDayTime(r.sent_at),
+      r.sent_by,
+      announceAudienceText(r.audience),
+      boN(r.recipients),
+      boN(r.reads),
+      boN(r.push_sent),
+      boN(r.push_skipped),
+    ],
+  },
+  retention: {
+    rpc: "bo_retention_page",
+    file: "customer-retention",
+    usesPeriod: true,
+    fields: [
+      { value: "uid", label: "Customer ID" },
+      { value: "customer", label: "Customer Name" },
+    ],
+    filters: [
+      {
+        key: "segment",
+        param: "p_segment",
+        placeholder: "Segment",
+        clearLabel: "All customers",
+        options: [
+          { value: "new", label: "New in period" },
+          { value: "returning", label: "Returning (active in period)" },
+          { value: "dormant30", label: "Inactive 30+ days" },
+          { value: "dormant60", label: "Inactive 60+ days" },
+        ],
+      },
+    ],
+    stats: (st, total) => [
+      {
+        icon: "Users",
+        label: "New customers",
+        value: boN(st.new).toLocaleString(),
+        tone: "blue",
+        delta: `${boN(st.returning)} returning · ${boN(st.customers)} total`,
+      },
+      {
+        icon: "Clock",
+        label: "Inactive 30+ days",
+        value: boN(st.dormant30).toLocaleString(),
+        tone: boN(st.dormant30) ? "amber" : "teal",
+        delta: `${boN(st.dormant60)} inactive 60+ days`,
+      },
+      {
+        icon: "Wallet",
+        label: "Balance held by inactive",
+        value: money(boN(st.dormant_balance)),
+        tone: "violet",
+        delta: "Inactive 30+ days",
+      },
+    ],
+    columns: [
+      { key: "customer", label: "Customer", render: boCustCell },
+      {
+        key: "segment",
+        label: "Segment",
+        render: (r) => {
+          const m = {
+            new: ["New", "bg-blue-50 text-blue-700"],
+            returning: ["Returning", "bg-emerald-50 text-emerald-700"],
+            dormant30: ["Inactive 30+", "bg-amber-50 text-amber-700"],
+            dormant60: ["Inactive 60+", "bg-red-50 text-red-700"],
+            steady: ["Active", "bg-slate-100 text-slate-600"],
+          }[r.segment] || ["—", "bg-slate-100 text-slate-600"];
+          return (
+            <span
+              className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${m[1]}`}
+            >
+              {m[0]}
+            </span>
+          );
+        },
+      },
+      {
+        key: "orders",
+        label: "Orders",
+        render: (r) => (
+          <span className="tabular-nums text-ink-900">{boN(r.orders)}</span>
+        ),
+      },
+      {
+        key: "balance",
+        label: "Balance",
+        render: (r) => (
+          <span className="tabular-nums text-ink-900">
+            {money(boN(r.balance))}
+          </span>
+        ),
+      },
+      {
+        key: "joined",
+        label: "Joined",
+        render: (r) => (
+          <span className="whitespace-nowrap text-ink-900">
+            {fmtIsoDay(r.created_at) || "—"}
+          </span>
+        ),
+      },
+      {
+        key: "last",
+        label: "Last Activity",
+        render: (r) => (
+          <div className="whitespace-nowrap">
+            <div className="text-ink-900">
+              {r.last_at ? fmtIsoDayTime(r.last_at) : "No activity"}
+            </div>
+            <div
+              className={`text-xs ${boN(r.days) >= 30 ? "text-amber-600" : "text-signal-blue"}`}
+            >
+              {boN(r.days)} {boN(r.days) === 1 ? "day" : "days"} ago
+            </div>
+          </div>
+        ),
+      },
+    ],
+    href: (r) => `/customers/${encodeURIComponent(tkCustomerParts(r).id)}`,
+    empty: ["No customers", "Nothing matches this segment."],
+    csvHead: [
+      "Customer ID",
+      "Customer",
+      "Segment",
+      "Orders",
+      "Balance",
+      "Joined",
+      "Last Activity",
+      "Days Since",
+    ],
+    csvRow: (r) => {
+      const c = tkCustomerParts(r);
+      return [
+        fmtCustomerId(c.id),
+        c.name,
+        r.segment,
+        boN(r.orders),
+        boN(r.balance),
+        fmtIsoDay(r.created_at),
+        r.last_at ? fmtIsoDayTime(r.last_at) : "",
+        r.days,
+      ];
+    },
+  },
+  shop: {
+    rpc: "bo_shop_page",
+    file: "shop-sales",
+    usesPeriod: true,
+    fields: [{ value: "product", label: "Product" }],
+    filters: [],
+    stats: (st, total) => [
+      {
+        icon: "ShoppingCart",
+        label: "Completed orders",
+        value: boN(st.orders).toLocaleString(),
+        tone: "blue",
+        delta: `${boN(st.items)} items sold`,
+      },
+      {
+        icon: "DollarSign",
+        label: "Sales",
+        value: money(boN(st.revenue)),
+        tone: "teal",
+        delta: boN(st.refunded)
+          ? `Refunded ${money(boN(st.refunded))}`
+          : undefined,
+      },
+      {
+        icon: "TrendingUp",
+        label: "Gross profit",
+        value: money(boN(st.profit)),
+        tone: boN(st.profit) >= 0 ? "violet" : "red",
+        delta: "Sales − product cost",
+      },
+    ],
+    columns: [
+      {
+        key: "product",
+        label: "Product",
+        render: (r) => (
+          <span className="font-semibold text-ink-900">{r.product}</span>
+        ),
+      },
+      {
+        key: "qty",
+        label: "Qty Sold",
+        render: (r) => (
+          <span className="tabular-nums text-ink-900">{boN(r.qty)}</span>
+        ),
+      },
+      {
+        key: "orders",
+        label: "Orders",
+        render: (r) => (
+          <span className="tabular-nums text-ink-900">{boN(r.orders)}</span>
+        ),
+      },
+      {
+        key: "revenue",
+        label: "Sales",
+        render: (r) => (
+          <span className="font-semibold tabular-nums text-ink-900">
+            {money(boN(r.revenue))}
+          </span>
+        ),
+      },
+      {
+        key: "cost",
+        label: "Cost",
+        render: (r) => (
+          <span className="tabular-nums text-ink-900">
+            {money(boN(r.cost))}
+          </span>
+        ),
+      },
+      {
+        key: "profit",
+        label: "Profit",
+        render: (r) => (
+          <span
+            className={`font-semibold tabular-nums ${boN(r.profit) < 0 ? "text-red-600" : "text-emerald-600"}`}
+          >
+            {money(boN(r.profit))}
+          </span>
+        ),
+      },
+    ],
+    href: () => "/shop/orders",
+    empty: ["No shop sales", "No order was completed in this period."],
+    csvHead: ["Product", "Qty Sold", "Orders", "Sales", "Cost", "Profit"],
+    csvRow: (r) => [
+      r.product,
+      boN(r.qty),
+      boN(r.orders),
+      boN(r.revenue),
+      boN(r.cost),
+      boN(r.profit),
+    ],
+  },
+  throughput: {
+    rpc: "bo_throughput_page",
+    file: "warehouse-throughput",
+    usesPeriod: true,
+    fields: [{ value: "day", label: "Date" }],
+    filters: [],
+    stats: (st, total) => [
+      {
+        icon: "Package",
+        label: "Received at China WH",
+        value: boN(st.inbound_origin).toLocaleString(),
+        tone: "blue",
+        delta: `${boN(st.outbound_origin)} sent out`,
+      },
+      {
+        icon: "Warehouse",
+        label: "Arrived in Cambodia",
+        value: boN(st.arrived).toLocaleString(),
+        tone: "violet",
+        delta: `${boN(st.inbound_wh)} into warehouse`,
+      },
+      {
+        icon: "CircleCheck",
+        label: "Completed",
+        value: boN(st.completed).toLocaleString(),
+        tone: "teal",
+        delta: `${boN(st.in_stock_now)} in stock now`,
+      },
+    ],
+    columns: [
+      {
+        key: "day",
+        label: "Date",
+        render: (r) => (
+          <span className="font-semibold text-ink-900">{r.day}</span>
+        ),
+      },
+      {
+        key: "a",
+        label: "Inbound Origin",
+        render: (r) => (
+          <span className="tabular-nums text-ink-900">
+            {boN(r.inbound_origin)}
+          </span>
+        ),
+      },
+      {
+        key: "b",
+        label: "Outbound Origin",
+        render: (r) => (
+          <span className="tabular-nums text-ink-900">
+            {boN(r.outbound_origin)}
+          </span>
+        ),
+      },
+      {
+        key: "c",
+        label: "Arrived",
+        render: (r) => (
+          <span className="tabular-nums text-ink-900">{boN(r.arrived)}</span>
+        ),
+      },
+      {
+        key: "d",
+        label: "Inbound Warehouse",
+        render: (r) => (
+          <span className="tabular-nums text-ink-900">{boN(r.inbound_wh)}</span>
+        ),
+      },
+      {
+        key: "e",
+        label: "Completed",
+        render: (r) => (
+          <span className="font-semibold tabular-nums text-emerald-600">
+            {boN(r.completed)}
+          </span>
+        ),
+      },
+    ],
+    href: () => null,
+    empty: ["No movement", "No shipment changed stage in this period."],
+    csvHead: [
+      "Date",
+      "Inbound Origin",
+      "Outbound Origin",
+      "Arrived",
+      "Inbound Warehouse",
+      "Completed",
+    ],
+    csvRow: (r) => [
+      r.day,
+      boN(r.inbound_origin),
+      boN(r.outbound_origin),
+      boN(r.arrived),
+      boN(r.inbound_wh),
+      boN(r.completed),
+    ],
   },
 };
 
@@ -86898,6 +88124,38 @@ const BO_REPORTS = [
     desc: "Shipments still waiting for the shipping fee, with amount due, customer and how long they have waited.",
   },
   {
+    key: "profit",
+    group: "Financial",
+    title: "Profit",
+    icon: "TrendingUp",
+    tone: "#16a34a",
+    desc: "Income per day: shipping fees, Parse Link paid minus refunds and supplier cost, and delivery fees.",
+  },
+  {
+    key: "withdrawals",
+    group: "Financial",
+    title: "Withdrawals",
+    icon: "ArrowUpFromLine",
+    tone: "#be185d",
+    desc: "Withdrawal requests by status, how long they waited, who processed them, plus Parse Link refunds.",
+  },
+  {
+    key: "cash",
+    group: "Financial",
+    title: "Cash on Hand",
+    icon: "Banknote",
+    tone: "#d97706",
+    desc: "Cash each staff member received and has not handed over yet, with how long they have held it.",
+  },
+  {
+    key: "shop",
+    group: "Financial",
+    title: "Shop Sales",
+    icon: "Store",
+    tone: "#c2410c",
+    desc: "Completed Shop orders by product: quantity, sales, cost and profit.",
+  },
+  {
     key: "wallet",
     group: "Financial",
     title: "Wallet Transactions",
@@ -86914,6 +88172,39 @@ const BO_REPORTS = [
     desc: "New shipments and Parse Link orders per day, status breakdown, pending deliveries and exceptions.",
   },
   {
+    key: "delivery",
+    group: "Operations",
+    title: "Delivery Performance",
+    icon: "Truck",
+    tone: "#0d9488",
+    desc: "Deliveries per courier: delivered, cancelled, success rate, average time, fees and COD collected.",
+  },
+  {
+    key: "methods",
+    group: "Operations",
+    title: "Shipping Method Mix",
+    icon: "Ship",
+    tone: "#0284c7",
+    desc: "Land, Sea and Air compared: shipments, weight, volume, freight billed, paid and unpaid.",
+  },
+  {
+    key: "throughput",
+    group: "Operations",
+    title: "Warehouse Throughput",
+    icon: "ArrowLeftRight",
+    tone: "#4f46e5",
+    desc: "Shipments moving through each stage per day: China warehouse in/out, arrived and completed.",
+  },
+  {
+    key: "late",
+    group: "Operations",
+    title: "Late Orders",
+    icon: "BadgeCheck",
+    tone: "#e11d48",
+    desc: "Orders and shipments late at each stage. Opens Order Auditing with the Late rules.",
+    to: "/order-auditing",
+  },
+  {
     key: "stock",
     group: "Operations",
     title: "Warehouse Stock",
@@ -86928,6 +88219,22 @@ const BO_REPORTS = [
     icon: "Users",
     tone: "#d97706",
     desc: "New and active customers, dormant balances, top spenders and highest wallet balances.",
+  },
+  {
+    key: "retention",
+    group: "People",
+    title: "Customer Retention",
+    icon: "UserCheck",
+    tone: "#0f766e",
+    desc: "New and returning customers, and who has been inactive for 30 or 60 days with a balance.",
+  },
+  {
+    key: "announcements",
+    group: "People",
+    title: "Announcement Performance",
+    icon: "Megaphone",
+    tone: "#7c3aed",
+    desc: "Each announcement sent: recipients, how many opened it and push delivered.",
   },
   {
     key: "top",
@@ -87032,6 +88339,16 @@ const BO_REPORT_PERM = {
   customers: "report.customers",
   top: "report.top",
   staff: "report.staff",
+  cash: "report.cash",
+  profit: "report.profit",
+  delivery: "report.delivery",
+  methods: "report.methods",
+  withdrawals: "report.withdrawals",
+  announcements: "report.announcements",
+  retention: "report.retention",
+  shop: "report.shop",
+  throughput: "report.throughput",
+  late: "order_audit.view",
 };
 function BusinessOverviewPage() {
   const { user } = useAuth();
@@ -87040,9 +88357,15 @@ function BusinessOverviewPage() {
     !!BO_REPORT_PERM[k] && hasPermission(user, BO_REPORT_PERM[k]);
   const canOrders = canReport("orders");
   const rp = sp.get("report");
-  const tab = rp && canReport(rp) ? rp : null;
+  const tab = rp && rp !== "late" && canReport(rp) ? rp : null;
   // Browser Back returns to the card list.
+  const navigate = useNavigate();
   const setTab = (k) => setSp(k ? { report: k } : {});
+  const openReport = (k) => {
+    const r = BO_REPORTS.find((x) => x.key === k);
+    if (r?.to) navigate(r.to);
+    else setTab(k);
+  };
   const [ocNonce, setOcNonce] = useState(0);
   const [range, setRange] = useState({ preset: "last30", from: "", to: "" });
   const resolved = resolveDateRange(range);
@@ -87150,7 +88473,7 @@ function BusinessOverviewPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {!["unpaid", "stock"].includes(tab) && (
+            {!["unpaid", "stock", "cash"].includes(tab) && (
               <DateRangeFilter
                 label="Period"
                 value={range}
@@ -87188,7 +88511,7 @@ function BusinessOverviewPage() {
       {!tab ? (
         <BoHub
           reports={BO_REPORTS.filter((r) => canReport(r.key))}
-          onOpen={setTab}
+          onOpen={openReport}
         />
       ) : tab === "orders" ? (
         <OrderCompletedTab from={from} to={to} nonce={ocNonce} />
