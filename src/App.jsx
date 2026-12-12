@@ -18193,6 +18193,7 @@ function AppModal({
   busyLabel = "Saving...",
   submitTone = "primary",
   submitDisabled = false,
+  submitIcon = null,
   className = "",
 }) {
   const closeRef = useRef(onClose);
@@ -18271,6 +18272,8 @@ function AppModal({
                 >
                   {busy ? (
                     <Icons.Loader2 size={15} className="animate-spin" />
+                  ) : submitIcon ? (
+                    React.createElement(submitIcon, { size: 15 })
                   ) : submitTone === "danger" ? null : (
                     <Icons.Check size={15} />
                   )}
@@ -72753,25 +72756,53 @@ function CnCancelModal({ open, row, onClose, onSaved }) {
   }
 
   return (
-    <CnModalShell
+    <AppModal
       title="Cancel Parse Link Order"
-      titleCls="text-red-700"
       subtitle={`${row.order_id} · not paid yet, so nothing is refunded.`}
       onClose={onClose}
       onSubmit={submit}
       error={error}
       busy={busy}
-      submitLabel="Confirm Cancel"
-      busyLabel="Cancelling…"
-      submitCls="bg-red-600"
+      maxW="max-w-2xl"
+      footer={
+        <>
+          <button
+            type="submit"
+            disabled={busy}
+            className="cbx-btn cbx-btn-danger"
+          >
+            {busy ? (
+              <Icons.Loader2 size={15} className="animate-spin" />
+            ) : (
+              <Icons.Ban size={15} />
+            )}
+            {busy ? "Cancelling…" : "Cancel Order"}
+          </button>
+          <button
+            type="button"
+            className="cbx-btn"
+            onClick={onClose}
+            disabled={busy}
+          >
+            <Icons.X size={15} /> Cancel
+          </button>
+        </>
+      }
+      className="cbx-modal-fin"
     >
-      <textarea
-        className={`${INPUT_CLS} min-h-24 py-2`}
-        value={reason}
-        onChange={(e) => setReason(e.target.value)}
-        placeholder="Why is this order cancelled?"
-      />
-    </CnModalShell>
+      <div>
+        <label className="block text-base text-slate-900 mb-2">
+          Reason<span className="text-red-500">*</span>
+        </label>
+        <input
+          autoFocus
+          className="w-full h-12 bg-white border border-slate-300 rounded-lg px-3.5 text-base outline-none transition-colors focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          placeholder="Why is this order cancelled?"
+        />
+      </div>
+    </AppModal>
   );
 }
 
@@ -72832,17 +72863,39 @@ function CnRefundModal({ open, row, onClose, onSaved }) {
   }
 
   return (
-    <CnModalShell
+    <AppModal
       title="Refund Parse Link Order"
-      titleCls="text-red-700"
       subtitle="Only available before the goods leave China."
       onClose={onClose}
       onSubmit={submit}
       error={error}
       busy={busy}
-      submitLabel="Confirm Refund"
-      busyLabel="Refunding…"
-      submitCls="bg-red-600"
+      maxW="max-w-2xl"
+      footer={
+        <>
+          <button
+            type="submit"
+            disabled={busy}
+            className="cbx-btn cbx-btn-danger"
+          >
+            {busy ? (
+              <Icons.Loader2 size={15} className="animate-spin" />
+            ) : (
+              <Icons.RotateCcw size={15} />
+            )}
+            {busy ? "Refunding…" : "Refund Order"}
+          </button>
+          <button
+            type="button"
+            className="cbx-btn"
+            onClick={onClose}
+            disabled={busy}
+          >
+            <Icons.X size={15} /> Cancel
+          </button>
+        </>
+      }
+      className="cbx-modal-fin"
     >
       {bought && (
         <div className="rounded-xl bg-amber-50 text-amber-800 px-3 py-2 text-sm">
@@ -72851,27 +72904,35 @@ function CnRefundModal({ open, row, onClose, onSaved }) {
         </div>
       )}
       <div>
-        <label className={LABEL_CLS}>Refund to customer (USD)</label>
+        <label className="block text-base text-slate-900 mb-2">
+          Refund to customer (USD)
+        </label>
         <input
           type="number"
           min="0"
           step="0.01"
-          className={INPUT_CLS}
+          className="w-full h-12 bg-white border border-slate-300 rounded-lg px-3.5 text-base outline-none transition-colors focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
         />
-        <p className="text-[11px] text-slate-400 mt-1">
+        <p className="text-sm text-slate-500 mt-2">
           Customer paid {money(paid)}. The refund goes back to their wallet.
           Enter less to keep a cancellation fee.
         </p>
       </div>
-      <textarea
-        className={`${INPUT_CLS} min-h-24 py-2`}
-        value={reason}
-        onChange={(e) => setReason(e.target.value)}
-        placeholder="Why is this order cancelled / refunded?"
-      />
-    </CnModalShell>
+      <div>
+        <label className="block text-base text-slate-900 mb-2">
+          Reason<span className="text-red-500">*</span>
+        </label>
+        <input
+          autoFocus
+          className="w-full h-12 bg-white border border-slate-300 rounded-lg px-3.5 text-base outline-none transition-colors focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          placeholder="Why is this order refunded?"
+        />
+      </div>
+    </AppModal>
   );
 }
 
