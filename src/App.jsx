@@ -45030,6 +45030,7 @@ const CustomerApp = (() => {
     "Send reset link": "发送重置链接",
     Home: "首页",
     "Parse Link Orders": "中国订单",
+    "Parse Link": "中国订单",
     Shipments: "货件",
     Shop: "商城",
     AIR: "空运",
@@ -48703,7 +48704,7 @@ const CustomerApp = (() => {
       [
         P("/cn-orders"),
         Icons.ShoppingCart,
-        tr("Parse Link Orders", "Parse Link Orders"),
+        tr("Parse Link", "Parse Link"),
         feat("tab_cn_orders"),
       ],
       [
@@ -49432,11 +49433,18 @@ const CustomerApp = (() => {
   }
 
   // ---------- Shipments list ----------
+  // Remembers the selected status tab of list pages while the app stays open,
+  // so returning from a detail page lands on the same tab.
+  const customerTabMemory = { ships: "All", cn: "All" };
   function Shipments() {
     const { ships, airShips, tr, shipsReady, refreshMoney } = useApp();
     useQuietRefreshOnOpen(refreshMoney);
     const [shipRefreshing, setShipRefreshing] = useState(false);
-    const [t, setT] = useState("All");
+    const [t, setTRaw] = useState(customerTabMemory.ships);
+    const setT = (v) => {
+      customerTabMemory.ships = v;
+      setTRaw(v);
+    };
     const tabBusy = useTabFetch("ships", t, refreshMoney);
     // Customer shipment filters use the same customer-facing status names as
     // Parse Link Order Table / TK tracking. The underlying numeric TK step stays intact.
@@ -49480,11 +49488,18 @@ const CustomerApp = (() => {
       };
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [coverKey]);
+    const shipChipRef = useRef(null);
+    useEffect(() => {
+      const el = shipChipRef.current?.querySelector('[aria-pressed="true"]');
+      if (el && el.scrollIntoView)
+        el.scrollIntoView({ inline: "center", block: "nearest" });
+    }, [t]);
     return (
       <>
         <Top title={tr("My Shipments", "ការដឹកជញ្ជូនរបស់ខ្ញុំ")} />
         <div className="px-4 pt-4 space-y-3">
           <div
+            ref={shipChipRef}
             data-haptic-tabs
             className="jz-chip-row flex gap-2 overflow-x-auto pb-1"
           >
@@ -56466,7 +56481,11 @@ const CustomerApp = (() => {
     } = useApp();
     useQuietRefreshOnOpen(refreshMoney);
     const nav = useNavigate();
-    const [tab, setTab] = useState("All");
+    const [tab, setTabRaw] = useState(customerTabMemory.cn);
+    const setTab = (v) => {
+      customerTabMemory.cn = v;
+      setTabRaw(v);
+    };
     const tabBusy = useTabFetch("cn", tab, refreshMoney);
     const [refreshing, setRefreshing] = useState(false);
     const cnTabsScroller = React.useRef(null);
@@ -60018,20 +60037,35 @@ const CustomerApp = (() => {
   // Remembers the last orders seen (list per status tab, and each opened
   // order) so coming back shows them at once; the page then refreshes quietly
   // in the background. The skeleton only shows when there is nothing cached.
-  const shopOrdCache = { lists: new Map(), detail: new Map(), wait: 0 };
+  const shopOrdCache = {
+    lists: new Map(),
+    detail: new Map(),
+    wait: 0,
+    status: "",
+  };
   function ShopCOrdersPage() {
     useShopCss();
     const { tr } = useApp();
-    const [status, setStatus] = useState("");
+    // Remember the status tab so coming back from an order detail lands on it.
+    const [status, setStatusRaw] = useState(shopOrdCache.status);
+    const setStatus = (v) => {
+      shopOrdCache.status = v;
+      setStatusRaw(v);
+    };
+    const k0 = shopOrdCache.status || "all";
     const [rows, setRows] = useState(
-      () => shopOrdCache.lists.get("all")?.rows || [],
+      () => shopOrdCache.lists.get(k0)?.rows || [],
     );
     const [total, setTotal] = useState(
-      () => shopOrdCache.lists.get("all")?.total || 0,
+      () => shopOrdCache.lists.get(k0)?.total || 0,
     );
-    const [loading, setLoading] = useState(
-      () => !shopOrdCache.lists.has("all"),
-    );
+    const [loading, setLoading] = useState(() => !shopOrdCache.lists.has(k0));
+    const chipRowRef = useRef(null);
+    useEffect(() => {
+      const el = chipRowRef.current?.querySelector('[aria-pressed="true"]');
+      if (el && el.scrollIntoView)
+        el.scrollIntoView({ inline: "center", block: "nearest" });
+    }, [status]);
     const [err, setErr] = useState("");
     const [more, setMore] = useState(false);
     const [refreshing, setRefreshing] = useState(false);
@@ -60133,6 +60167,7 @@ const CustomerApp = (() => {
         <Top title={tr("My Shop Orders", "ការបញ្ជាទិញក្នុងហាង")} back />
         <div className="px-4 pt-4 space-y-3 pb-6">
           <div
+            ref={chipRowRef}
             data-haptic-tabs
             className="jz-chip-row cb-shop-hscroll flex gap-2 overflow-x-auto -mx-4 px-4 pb-1"
           >
