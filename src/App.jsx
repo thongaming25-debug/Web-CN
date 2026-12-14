@@ -12961,48 +12961,23 @@ function playScanFail(_retried) {
 }
 // iPhone: Web Audio is muted by the silent switch and stays "suspended" until
 // a tap. Call from a tap handler: resumes audio and asks iOS to play sound.
-let _mobSilentAudio = null;
-function mobSilentWavUrl() {
-  // 1 second of true silence (8-bit PCM, 8 kHz), built in code.
-  const n = 8000;
-  const b = new Uint8Array(44 + n);
-  const w = (o, str) =>
-    [...str].forEach((c, i) => (b[o + i] = c.charCodeAt(0)));
-  const u32 = (o, v) =>
-    [0, 8, 16, 24].forEach((sh, i) => (b[o + i] = (v >> sh) & 255));
-  w(0, "RIFF");
-  u32(4, 36 + n);
-  w(8, "WAVE");
-  w(12, "fmt ");
-  u32(16, 16);
-  b[20] = 1;
-  b[22] = 1;
-  u32(24, 8000);
-  u32(28, 8000);
-  b[32] = 1;
-  b[34] = 8;
-  w(36, "data");
-  u32(40, n);
-  b.fill(128, 44);
-  return URL.createObjectURL(new Blob([b], { type: "audio/wav" }));
-}
-// Called on taps, but it is SILENT: it only keeps the audio session alive so
-// the scan beep / fail buzz can play later. It never makes a sound itself.
-function mobUnlockAudio() {
+// iPhone shows an app icon with dots in the Dynamic Island while its audio
+// session is active, and keeps it there after you leave. So audio is switched
+// ON only while a Scan screen is open and OFF as soon as it closes or the app
+// goes to the background. No looping/silent audio is ever played.
+function mobAudioOn() {
   try {
-    unlockScanBeep();
-    if (_mobSilentAudio && !_mobSilentAudio.paused) return;
     if (navigator.audioSession) navigator.audioSession.type = "playback";
-    if (!_mobSilentAudio) {
-      const a = document.createElement("audio");
-      a.src = mobSilentWavUrl();
-      a.loop = true;
-      a.volume = 0;
-      a.muted = false;
-      a.setAttribute("playsinline", "");
-      _mobSilentAudio = a;
-    }
-    _mobSilentAudio.play().catch(() => {});
+    unlockScanBeep();
+  } catch {
+    /* ignore */
+  }
+}
+function mobAudioOff() {
+  try {
+    if (_scanAudioCtx && _scanAudioCtx.state === "running")
+      _scanAudioCtx.suspend();
+    if (navigator.audioSession) navigator.audioSession.type = "auto";
   } catch {
     /* ignore */
   }
@@ -120531,6 +120506,19 @@ function MobScanScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step]);
   useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => {
+    mobAudioOn();
+    const f = () => {
+      if (!document.hidden) mobAudioOn(); // re-enable after coming back from background
+    };
+    document.addEventListener("pointerdown", f, { passive: true });
+    document.addEventListener("visibilitychange", f);
+    return () => {
+      document.removeEventListener("pointerdown", f);
+      document.removeEventListener("visibilitychange", f);
+      mobAudioOff();
+    };
+  }, []);
 
   if (!cfg) return <Navigate to="/m/scan" replace />;
   if (!hasPermission(user, cfg.perm))
@@ -120593,12 +120581,14 @@ function MobScanScreen() {
             `${pkg.tk} cannot be sent (current Status: ${pkg.status})`,
           );
         if (supabase) {
-          const { error } = await supabase.from("outbound_origin").insert({
-            tk: pkg.tk,
-            method: "Sea",
-            package_id: pkg.id,
-            created_by: operator,
-          });
+          const { error } = await supabase
+            .from("outbound_origin")
+            .insert({
+              tk: pkg.tk,
+              method: "Sea",
+              package_id: pkg.id,
+              created_by: operator,
+            });
           if (error) console.error("[outbound_origin] insert failed", error);
         }
         await upsertPackage({
@@ -122012,12 +122002,15 @@ function StaffMobileApp() {
 function MobShell() {
   const { pathname } = useLocation();
   useEffect(() => {
-    const f = () => mobUnlockAudio();
-    document.addEventListener("pointerdown", f, { passive: true });
-    document.addEventListener("touchend", f, { passive: true });
+    const f = () => {
+      if (document.hidden) mobAudioOff();
+    };
+    document.addEventListener("visibilitychange", f);
+    window.addEventListener("pagehide", mobAudioOff);
     return () => {
-      document.removeEventListener("pointerdown", f);
-      document.removeEventListener("touchend", f);
+      document.removeEventListener("visibilitychange", f);
+      window.removeEventListener("pagehide", mobAudioOff);
+      mobAudioOff();
     };
   }, []);
   const tabs = [
