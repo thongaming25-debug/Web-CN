@@ -6107,7 +6107,10 @@ function cnShipFeeSummary(parcels) {
 function cnEditableTks(parcels) {
   return (parcels || [])
     .filter(
-      (x) => x?.tk && PACKAGE_STAGES.includes(String(x.tk_status || "").trim()),
+      (x) =>
+        x?.tk &&
+        PACKAGE_STAGES.includes(String(x.tk_status || "").trim()) &&
+        !pkgFeePaid(x), // paid fee -> hidden until Rollback Shipping Fee
     )
     .map((x) => x.tk);
 }
@@ -11795,7 +11798,10 @@ function VerifyScanModal({
     [allPkgs],
   );
   const { user } = useAuth();
-  const canRemeasure = allowRemeasure && hasPermission(user, "tk.remeasure");
+  const canRemeasure =
+    allowRemeasure &&
+    hasPermission(user, "tk.remeasure") &&
+    !pkgFeePaid(findPackage(tk));
   const [edit, setEdit] = useState(false);
   const [dims, setDims] = useState({
     length: "",
@@ -33572,7 +33578,15 @@ function RollbackTransferModal({
 // Same save rules as EditPackageModal (freight is recalculated unless it was
 // overridden by hand, a reason is required and written to the TK history).
 // ------------------------------------------------------------
-function UpdatePackageDrawer({
+// A TK whose Shipping Fee has been paid is LOCKED: its size / dimensions /
+// quantity cannot be changed until "Rollback Shipping Fee" has refunded the
+// customer's payment back to their wallet. Applies to Shipment and Parse Link.
+const pkgFeePaid = (p) => Number(p?.paid_amount) > 0;
+const FEE_LOCK_TITLE = "Shipping fee already paid";
+const FEE_LOCK_MSG =
+  "This Tracking Number's shipping fee has been paid. Use Rollback Shipping Fee first (the money returns to the customer's wallet), then you can edit the size.";
+
+function UpdatePackageDrawerInner({
   pkg,
   index = 1,
   stage,
@@ -34211,7 +34225,33 @@ function UpdatePackageDrawer({
 // ------------------------------------------------------------
 // Lets a Super Admin correct any TK field. Freight is recalculated
 // automatically unless it was overridden by hand (same rule as re-measure).
-function EditPackageModal({ open, pkg, onClose }) {
+function UpdatePackageDrawer(props) {
+  // Adding a new parcel stays allowed after the fee is paid; changing an
+  // existing parcel does not.
+  const locked = pkgFeePaid(props.pkg) && props.part?.mode !== "add";
+  useEffect(() => {
+    if (!locked) return;
+    emitCBToast("err", FEE_LOCK_TITLE, FEE_LOCK_MSG);
+    props.onClose?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locked]);
+  if (locked) return null;
+  return <UpdatePackageDrawerInner {...props} />;
+}
+
+function EditPackageModal(props) {
+  const locked = !!props.open && pkgFeePaid(props.pkg);
+  useEffect(() => {
+    if (!locked) return;
+    emitCBToast("err", FEE_LOCK_TITLE, FEE_LOCK_MSG);
+    props.onClose?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locked]);
+  if (locked) return null;
+  return <EditPackageModalInner {...props} />;
+}
+
+function EditPackageModalInner({ open, pkg, onClose }) {
   const { user } = useAuth();
   const { upsertPackage, logStatus } = usePackageTracking();
   const [f, setF] = useState({});
@@ -37724,6 +37764,76 @@ function DetailRowMenu({ actions, label = "Row actions" }) {
   );
 }
 
+// Photo icon for a parcel row: taken at Inbound (China W.H), opens the viewer.
+function PkgPhotoCell({ tk }) {
+  const [photos, setPhotos] = useState(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    setPhotos(null);
+    if (!tk) {
+      setPhotos([]);
+      return undefined;
+    }
+    loadPhotos(tk)
+      .then((r) => alive && setPhotos(r || []))
+      .catch(() => alive && setPhotos([]));
+    return () => {
+      alive = false;
+    };
+  }, [tk]);
+  async function onClick() {
+    let list = photos;
+    if (list === null) {
+      try {
+        list = (await loadPhotos(tk)) || [];
+      } catch {
+        list = [];
+      }
+      setPhotos(list);
+    }
+    if (!list.length) {
+      emitCBToast(
+        "err",
+        "No photos",
+        "No warehouse photos for this parcel yet.",
+      );
+      return;
+    }
+    setOpen(true);
+  }
+  const count = photos?.length || 0;
+  return (
+    <>
+      <button
+        type="button"
+        onClick={onClick}
+        title="View photos"
+        aria-label={`View photos of ${tk || "parcel"}`}
+        className="relative inline-grid h-9 w-9 place-items-center rounded-lg text-blue-600 hover:bg-blue-50"
+      >
+        <Icons.Image size={22} />
+        {count > 1 && (
+          <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-blue-600 px-1 text-[9px] font-bold text-white ring-2 ring-white">
+            {count}
+          </span>
+        )}
+      </button>
+      {open && (
+        <AirImageViewer
+          images={photos.map((p) => ({
+            id: p.id,
+            url: p.dataUrl,
+            name: p.category,
+          }))}
+          start={0}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </>
+  );
+}
+
 function DetailPackageTab({ rows, shippingMethod, onCopy, onAddParcel }) {
   const [sel, setSel] = useState(null);
   const stageOf = (r) => (PACKAGE_STAGES.includes(r.status) ? r.status : "");
@@ -37814,6 +37924,7 @@ function DetailPackageTab({ rows, shippingMethod, onCopy, onAddParcel }) {
                   <th className="px-4 py-3">Parcel number</th>
                   <th className="px-3 py-3">Status</th>
                   <th className="px-3 py-3">Tracking number</th>
+                  <th className="px-3 py-3">Photo</th>
                   <th className="px-3 py-3">Quantity</th>
                   <th className="px-3 py-3">Size</th>
                   <th className="px-3 py-3">Costing</th>
@@ -37884,6 +37995,9 @@ function DetailPackageTab({ rows, shippingMethod, onCopy, onAddParcel }) {
                           </button>
                         )}
                       </span>
+                    </td>
+                    <td className="border-t border-slate-100 px-3 py-4">
+                      <PkgPhotoCell tk={r.tracking} />
                     </td>
                     <td className="border-t border-slate-100 px-3 py-4">
                       {r.qty != null ? (
@@ -38124,8 +38238,10 @@ function PackageDetail() {
     PACKAGE_STAGES.indexOf(currentStage) >=
       PACKAGE_STAGES.indexOf("Arrived Destination");
   // Staff who can edit the package size / dimensions (Update in the Package table).
+  const feeLocked = pkgFeePaid(data); // paid -> size can't change until rolled back
   const canEditSize =
     !isCustomerRole && (hasPermission(user, "tk.edit") || canProcessStatus);
+  const canEditExisting = canEditSize && !feeLocked;
   // TKs created through New TK must be "Ready for Shipment" before they
   // can leave; older TKs without an inbound status aren't blocked.
   const outboundReady =
@@ -38687,7 +38803,7 @@ function PackageDetail() {
                     )}
                     {canProcessStatus && (
                       <>
-                        {!isCompletedStage && (
+                        {!isCompletedStage && !feeLocked && (
                           <>
                             <button
                               type="button"
@@ -38779,7 +38895,6 @@ function PackageDetail() {
           onChange={setDetailTab}
           tabs={[
             { id: "overview", label: "Order Details" },
-            { id: "info", label: "Order Information" },
             { id: "details", label: "Package", count: 1 },
           ]}
         />
@@ -38967,61 +39082,6 @@ function PackageDetail() {
               </>
             )}
 
-            {detailTab === "info" && (
-              <>
-                {/* Order Information tab: package info (left) + product images (right) */}
-                <div className="cn-detail-top">
-                  <div className={`${CARD} cn-detail-block`}>
-                    <h2 className="flex items-center gap-2 font-display font-bold text-sm text-signal-blue mb-3">
-                      <Package size={16} />
-                      Package Information
-                    </h2>
-                    <dl className="shipment-package-info">
-                      <div>
-                        <KV k="Tracking Number" v={data.tk} />
-                        <KV k="Order Number" v={data.order_no || data.order} />
-                        <KV
-                          k="Customer"
-                          v={
-                            custId && custId !== "—"
-                              ? `${custName} (${fmtCustomerId(custId)})`
-                              : custName
-                          }
-                        />
-                        <KV k="Created At" v={createdAt} />
-                        <KV
-                          k="Current Status"
-                          v={
-                            <StatusBadge
-                              label={pkgDisplayStatus({
-                                ...data,
-                                status: currentStage,
-                              })}
-                            />
-                          }
-                        />
-                      </div>
-                      <div>
-                        <KV k="Product Name" v={data.product_name} />
-                        <KV k="Category" v={data.cargo_type} />
-                        <KV k="Weight" v={weightValue} />
-                        <KV k="Size" v={sizeLabel(data.size_class)} />
-                        <KV k="CBM" v={data.cbm} />
-                        <KV k="Dimensions" v={dimensionText} />
-                        <KV k="Supplier" v={data.supplier} />
-                        <KV k="Packages" v={packageCountValue} />
-                        <KV k="Container" v={containerNo || "Not Assigned"} />
-                        <KV k="Destination" v={destinationValue} />
-                      </div>
-                    </dl>
-                  </div>
-                  <div className="min-w-0">
-                    <PhotoGallery tk={data.tk} />
-                  </div>
-                </div>
-              </>
-            )}
-
             {detailTab === "details" && (
               <>
                 <DetailPackageTab
@@ -39043,7 +39103,7 @@ function PackageDetail() {
                                 },
                               ]
                             : []),
-                          ...(canEditSize
+                          ...(canEditExisting
                             ? [
                                 {
                                   key: "update",
@@ -39060,10 +39120,10 @@ function PackageDetail() {
                     ...detailExtraRows(data, {
                       tracking: data.tk,
                       status: currentStage,
-                      onUpdate: canEditSize
+                      onUpdate: canEditExisting
                         ? (k) => setShowUpdatePkg({ mode: "extra", idx: k })
                         : undefined,
-                      onDelete: canEditSize
+                      onDelete: canEditExisting
                         ? (k) => setDelParcel(k)
                         : undefined,
                     }),
@@ -39312,6 +39372,10 @@ function PackageDetail() {
         onClose={() => setDelParcel(null)}
         onConfirm={async () => {
           const idx = delParcel;
+          if (pkgFeePaid(data)) {
+            emitCBToast("err", FEE_LOCK_TITLE, FEE_LOCK_MSG);
+            return;
+          }
           await upsertPackage({
             tk: data.tk,
             ...removeExtraParcelPatch(data, idx),
@@ -78432,7 +78496,7 @@ function CnOrderDetailPage() {
                                 },
                               ]
                             : []),
-                          ...(hasPermission(user, "tk.edit")
+                          ...(hasPermission(user, "tk.edit") && !pkgFeePaid(pc)
                             ? [
                                 {
                                   key: "update",
@@ -78456,17 +78520,19 @@ function CnOrderDetailPage() {
                   ...detailExtraRows(pc, {
                     tracking: pc.domestic_tracking || pc.tk,
                     status: pc.tk_status,
-                    onDelete: hasPermission(user, "tk.edit")
-                      ? (k) => setDelCnParcel({ tk: pc.tk, idx: k })
-                      : undefined,
-                    onUpdate: hasPermission(user, "tk.edit")
-                      ? (k) =>
-                          openEditPkg(pc.tk, {
-                            index: k + 2,
-                            stage: pc.tk_status,
-                            part: { mode: "extra", idx: k },
-                          })
-                      : undefined,
+                    onDelete:
+                      hasPermission(user, "tk.edit") && !pkgFeePaid(pc)
+                        ? (k) => setDelCnParcel({ tk: pc.tk, idx: k })
+                        : undefined,
+                    onUpdate:
+                      hasPermission(user, "tk.edit") && !pkgFeePaid(pc)
+                        ? (k) =>
+                            openEditPkg(pc.tk, {
+                              index: k + 2,
+                              stage: pc.tk_status,
+                              part: { mode: "extra", idx: k },
+                            })
+                        : undefined,
                   }).map((r, j) => ({ ...r, index: `${i + 1}.${j + 2}` })),
                 ];
               })}
@@ -120788,13 +120854,28 @@ function MobScanScreen() {
           </span>
         </button>
       )}
-      {camOn && (
-        <MobCameraView
-          paused={hold}
-          flash={flash}
-          onDetected={(code) => runRef.current(code)}
-        />
-      )}
+      {camOn &&
+        (verifyTk || createTk ? (
+          // A form/verify modal is open: the camera is fully switched OFF (no
+          // stream, no detection) to save battery & heat. It restarts by itself
+          // when the modal closes.
+          <div
+            className="flex items-center justify-center bg-slate-900 text-[15px] text-white/70"
+            style={{
+              borderRadius: 28,
+              height: "min(34vh, 300px)",
+              minHeight: 210,
+            }}
+          >
+            Camera paused
+          </div>
+        ) : (
+          <MobCameraView
+            paused={hold}
+            flash={flash}
+            onDetected={(code) => runRef.current(code)}
+          />
+        ))}
       <form
         onSubmit={(e) => {
           e.preventDefault();
