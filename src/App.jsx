@@ -9270,8 +9270,11 @@ function PackageTrackingProvider({ children }) {
       return { label, time: null, state: "pending", proceedBy: null };
     });
     setTimelines((prev) => ({ ...prev, [tk]: next }));
-    upsertPackage({ tk, status });
+    // Return the save promise so callers that `await` this get a real
+    // failure (e.g. a blocked write) instead of a silent "success".
+    const saved = upsertPackage({ tk, status });
     logStatus(tk, status, proceedBy, remark);
+    return saved;
   }
 
   // Moves a TK's Inbound Status (Pending → Received → Measuring → Checked
@@ -12872,11 +12875,18 @@ function unlockScanBeep() {
     /* audio not available */
   }
 }
-function playScanBeep() {
+function playScanBeep(_retried) {
   try {
     unlockScanBeep();
     const ctx = _scanAudioCtx;
     if (!ctx) return;
+    if (ctx.state !== "running" && !_retried) {
+      ctx
+        .resume()
+        .then(() => playScanBeep(true))
+        .catch(() => {});
+      return;
+    }
     const t = ctx.currentTime;
     // Loud, sharp supermarket-scanner "BEEP": two square waves layered
     // (main tone + octave) at full volume, flat for ~130ms, then a quick cut.
@@ -12908,11 +12918,18 @@ function playScanBeep() {
 }
 
 // Low double "buzz" for a failed scan (the success beep is high and short).
-function playScanFail() {
+function playScanFail(_retried) {
   try {
     unlockScanBeep();
     const ctx = _scanAudioCtx;
     if (!ctx) return;
+    if (ctx.state !== "running" && !_retried) {
+      ctx
+        .resume()
+        .then(() => playScanFail(true))
+        .catch(() => {});
+      return;
+    }
     const t = ctx.currentTime;
     const master = ctx.createGain();
     master.gain.setValueAtTime(1, t);
@@ -12945,16 +12962,43 @@ function playScanFail() {
 // iPhone: Web Audio is muted by the silent switch and stays "suspended" until
 // a tap. Call from a tap handler: resumes audio and asks iOS to play sound.
 let _mobSilentAudio = null;
+function mobSilentWavUrl() {
+  // 1 second of true silence (8-bit PCM, 8 kHz), built in code.
+  const n = 8000;
+  const b = new Uint8Array(44 + n);
+  const w = (o, str) =>
+    [...str].forEach((c, i) => (b[o + i] = c.charCodeAt(0)));
+  const u32 = (o, v) =>
+    [0, 8, 16, 24].forEach((sh, i) => (b[o + i] = (v >> sh) & 255));
+  w(0, "RIFF");
+  u32(4, 36 + n);
+  w(8, "WAVE");
+  w(12, "fmt ");
+  u32(16, 16);
+  b[20] = 1;
+  b[22] = 1;
+  u32(24, 8000);
+  u32(28, 8000);
+  b[32] = 1;
+  b[34] = 8;
+  w(36, "data");
+  u32(40, n);
+  b.fill(128, 44);
+  return URL.createObjectURL(new Blob([b], { type: "audio/wav" }));
+}
+// Called on taps, but it is SILENT: it only keeps the audio session alive so
+// the scan beep / fail buzz can play later. It never makes a sound itself.
 function mobUnlockAudio() {
   try {
     unlockScanBeep();
+    if (_mobSilentAudio && !_mobSilentAudio.paused) return;
     if (navigator.audioSession) navigator.audioSession.type = "playback";
     if (!_mobSilentAudio) {
       const a = document.createElement("audio");
-      a.src =
-        "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
+      a.src = mobSilentWavUrl();
       a.loop = true;
-      a.volume = 0.01;
+      a.volume = 0;
+      a.muted = false;
       a.setAttribute("playsinline", "");
       _mobSilentAudio = a;
     }
@@ -119990,7 +120034,7 @@ const MOB_CSS = `
 .mob-nav a{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;height:58px;border-radius:30px;font-size:12px;font-weight:700;color:#334155;text-decoration:none}
 .mob-nav a.on{background:#eceef1;color:#c2410c}
 @keyframes mobIn{from{opacity:0}to{opacity:1}}
-.mob-in{animation:mobIn .18s ease both}
+.mob-in{animation:none}
 `;
 
 function MobileGate({ children }) {
@@ -120271,33 +120315,31 @@ function MobCameraView({ onDetected, paused = false, flash = "" }) {
         const canvas = document.createElement("canvas");
         const cctx = canvas.getContext("2d", { willReadFrequently: true });
         let frame = 0;
+        const MAXW = 960; // detect on a small image: 1920px frames froze laptops
         async function tick() {
           if (stopped) return;
-          if (pausedRef.current || Date.now() < holdUntil) {
-            timer = setTimeout(tick, 150);
+          if (document.hidden || pausedRef.current || Date.now() < holdUntil) {
+            timer = setTimeout(tick, 250);
             return;
           }
+          const t0 = performance.now();
           try {
             if (video.readyState >= 2 && video.videoWidth) {
               const vw = video.videoWidth;
               const vh = video.videoHeight;
               let source = video;
-              if (frame++ % 3 !== 2 && cctx) {
-                const cw = Math.round(vw * 0.94);
-                const ch = Math.round(vh * 0.5);
-                canvas.width = cw;
-                canvas.height = ch;
-                cctx.drawImage(
-                  video,
-                  Math.round((vw - cw) / 2),
-                  Math.round((vh - ch) / 2),
-                  cw,
-                  ch,
-                  0,
-                  0,
-                  cw,
-                  ch,
-                );
+              if (cctx) {
+                const crop = frame++ % 3 !== 2;
+                const sw = crop ? Math.round(vw * 0.94) : vw;
+                const sh = crop ? Math.round(vh * 0.5) : vh;
+                const sx = Math.round((vw - sw) / 2);
+                const sy = Math.round((vh - sh) / 2);
+                const k = Math.min(1, MAXW / sw);
+                const cw = Math.max(1, Math.round(sw * k));
+                const ch = Math.max(1, Math.round(sh * k));
+                if (canvas.width !== cw) canvas.width = cw;
+                if (canvas.height !== ch) canvas.height = ch;
+                cctx.drawImage(video, sx, sy, sw, sh, 0, 0, cw, ch);
                 source = canvas;
               }
               const codes = await detector.detect(source);
@@ -120321,7 +120363,11 @@ function MobCameraView({ onDetected, paused = false, flash = "" }) {
           } catch {
             /* ignore single-frame errors */
           }
-          timer = setTimeout(tick, 0);
+          // Breathe between frames: at least 90ms, longer if detection is slow.
+          timer = setTimeout(
+            tick,
+            Math.max(90, Math.round((performance.now() - t0) * 1.5)),
+          );
         }
         tick();
       } catch (e) {
@@ -120456,9 +120502,13 @@ function MobScanScreen() {
   const [flash, setFlash] = useState("");
   const [camOn, setCamOnRaw] = useState(() => {
     try {
-      return localStorage.getItem("jz_mob_cam") !== "0";
+      const saved = localStorage.getItem("jz_mob_cam");
+      if (saved === "1") return true;
+      if (saved === "0") return false;
+      // Never auto-start the camera + detector on a laptop/desktop.
+      return (navigator.maxTouchPoints || 0) > 0;
     } catch {
-      return true;
+      return false;
     }
   });
   const setCamOn = (fn) =>
@@ -120543,14 +120593,12 @@ function MobScanScreen() {
             `${pkg.tk} cannot be sent (current Status: ${pkg.status})`,
           );
         if (supabase) {
-          const { error } = await supabase
-            .from("outbound_origin")
-            .insert({
-              tk: pkg.tk,
-              method: "Sea",
-              package_id: pkg.id,
-              created_by: operator,
-            });
+          const { error } = await supabase.from("outbound_origin").insert({
+            tk: pkg.tk,
+            method: "Sea",
+            package_id: pkg.id,
+            created_by: operator,
+          });
           if (error) console.error("[outbound_origin] insert failed", error);
         }
         await upsertPackage({
@@ -120582,7 +120630,15 @@ function MobScanScreen() {
             : !!pkg.size_class;
         if (autoOn && canAuto && sizeKnown) {
           // Same as the web "Scan Auto": size already known -> arrive as System.
-          await syncTimelineToStatus(pkg.tk, "Arrived Destination", "System");
+          const saved = await syncTimelineToStatus(
+            pkg.tk,
+            "Arrived Destination",
+            "System",
+          );
+          if (saved && saved.status !== "Arrived Destination")
+            throw new Error(
+              `${pkg.tk} could not be updated (no permission to save)`,
+            );
           scan.succeed(`${pkg.tk} — Arrived Destination`);
           note(true, "Arrived Destination (Scan Auto)", pkg.tk);
           emitCBToast(
@@ -120603,7 +120659,15 @@ function MobScanScreen() {
           throw new Error(
             `${pkg.tk} is not Arrived Destination yet (Status: ${pkg.status})`,
           );
-        await syncTimelineToStatus(pkg.tk, "Shipping To Branch", operator);
+        const savedB = await syncTimelineToStatus(
+          pkg.tk,
+          "Shipping To Branch",
+          operator,
+        );
+        if (savedB && savedB.status !== "Shipping To Branch")
+          throw new Error(
+            `${pkg.tk} could not be updated (no permission to save)`,
+          );
         scan.succeed(`${pkg.tk} — Shipping To Branch`);
         note(true, "Shipping To Branch", pkg.tk);
       } else if (cfg.key === "received") {
@@ -120670,7 +120734,13 @@ function MobScanScreen() {
       setVal("");
       if (navigator.vibrate) navigator.vibrate(30);
     } catch (e) {
-      const m = e?.message || "Unable to update this Tracking Number";
+      let m = e?.message || "Unable to update this Tracking Number";
+      if (
+        /no rows|multiple \(or no\) rows|PGRST116/i.test(
+          m + " " + (e?.code || ""),
+        )
+      )
+        m = `${pkg?.tk || t} could not be saved — your account has no permission for this step`;
       scan.fail(m);
       note(false, m, pkg?.tk || t);
     } finally {
@@ -121650,6 +121720,10 @@ function mobApplyViewport(on) {
     if (window.__jzOrigVp == null)
       window.__jzOrigVp = vp.getAttribute("content") || "";
     const base = window.__jzOrigVp;
+    // If index.html already set it before first paint, don't touch it again
+    // (changing the viewport after launch is what makes iOS zoom/blur).
+    if (on && /maximum-scale\s*=\s*1/.test(vp.getAttribute("content") || ""))
+      return;
     vp.setAttribute("content", on ? base + MOB_VP_ADD : base);
   } catch {
     /* ignore */
