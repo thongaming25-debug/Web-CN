@@ -119951,7 +119951,7 @@ const MOB_STEPS = [
     key: "inbound",
     n: 1,
     title: "Inbound Origin",
-    sub: "China / Indonesia · New TK",
+    sub: "China · New TK",
     icon: "PackagePlus",
     bg: "#2563eb",
     perm: "tk.scan",
@@ -119960,7 +119960,7 @@ const MOB_STEPS = [
     key: "outbound",
     n: 2,
     title: "Outbound Origin",
-    sub: "China / Indonesia → Cambodia",
+    sub: "China → Cambodia",
     icon: "Send",
     bg: "#7c3aed",
     perm: "tk.scan",
@@ -120152,6 +120152,209 @@ function MobScanMenu() {
 
 // One scan screen for every step. `handle(pkg, ctx)` does the step's work and
 // returns a short success text (or throws / returns {error}).
+// Live camera for the Staff scan screens: stays open and keeps reading, so a
+// worker can scan parcel after parcel. The same code is ignored for a few
+// seconds, and reading pauses while a form / verify sheet is open.
+function MobCameraView({ onDetected, paused = false, flash = "" }) {
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const [error, setError] = useState("");
+  const [ready, setReady] = useState(false);
+  const [torchOn, setTorchOn] = useState(false);
+  const [torchOk, setTorchOk] = useState(false);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
+  const cbRef = useRef(onDetected);
+  cbRef.current = onDetected;
+
+  useEffect(() => {
+    let stopped = false;
+    let timer = null;
+    let last = "";
+    let lastHit = { code: "", t: 0 };
+    let holdUntil = 0;
+    async function start() {
+      try {
+        if (!navigator.mediaDevices?.getUserMedia)
+          throw new Error(
+            "This browser does not support the camera, or the page is not HTTPS.",
+          );
+        unlockScanBeep();
+        const detectorPromise = getCameraDetector();
+        detectorPromise.catch(() => {});
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: "environment" },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+          },
+          audio: false,
+        });
+        if (stopped) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        streamRef.current = stream;
+        const track = stream.getVideoTracks()[0];
+        try {
+          const caps = track?.getCapabilities?.() || {};
+          setTorchOk(!!caps.torch);
+          if (caps.focusMode?.includes?.("continuous"))
+            await track.applyConstraints({
+              advanced: [{ focusMode: "continuous" }],
+            });
+        } catch {
+          /* torch / focus not supported */
+        }
+        const video = videoRef.current;
+        video.srcObject = stream;
+        await video.play();
+        setReady(true);
+        const detector = await detectorPromise;
+        const canvas = document.createElement("canvas");
+        const cctx = canvas.getContext("2d", { willReadFrequently: true });
+        let frame = 0;
+        async function tick() {
+          if (stopped) return;
+          if (pausedRef.current || Date.now() < holdUntil) {
+            timer = setTimeout(tick, 150);
+            return;
+          }
+          try {
+            if (video.readyState >= 2 && video.videoWidth) {
+              const vw = video.videoWidth;
+              const vh = video.videoHeight;
+              let source = video;
+              if (frame++ % 3 !== 2 && cctx) {
+                const cw = Math.round(vw * 0.94);
+                const ch = Math.round(vh * 0.5);
+                canvas.width = cw;
+                canvas.height = ch;
+                cctx.drawImage(
+                  video,
+                  Math.round((vw - cw) / 2),
+                  Math.round((vh - ch) / 2),
+                  cw,
+                  ch,
+                  0,
+                  0,
+                  cw,
+                  ch,
+                );
+                source = canvas;
+              }
+              const codes = await detector.detect(source);
+              const hit = codes?.[0];
+              const raw = hit?.rawValue?.trim();
+              if (raw) {
+                if (CAMERA_SCAN_SAFE_FORMATS.has(hit.format) || raw === last) {
+                  const now = Date.now();
+                  if (!(raw === lastHit.code && now - lastHit.t < 4000)) {
+                    lastHit = { code: raw, t: now };
+                    holdUntil = now + 1200;
+                    navigator.vibrate?.(60);
+                    cbRef.current(raw);
+                  }
+                }
+                last = raw;
+              } else {
+                last = "";
+              }
+            }
+          } catch {
+            /* ignore single-frame errors */
+          }
+          timer = setTimeout(tick, 0);
+        }
+        tick();
+      } catch (e) {
+        if (stopped) return;
+        setError(
+          e?.name === "NotAllowedError"
+            ? "Please allow camera access in the browser and try again."
+            : e?.name === "NotFoundError"
+              ? "No camera found. Use the keyboard to type the number."
+              : e?.message || "Could not open the camera.",
+        );
+      }
+    }
+    start();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    };
+  }, []);
+
+  async function toggleTorch() {
+    const track = streamRef.current?.getVideoTracks()[0];
+    if (!track) return;
+    try {
+      await track.applyConstraints({ advanced: [{ torch: !torchOn }] });
+      setTorchOn((v) => !v);
+    } catch {
+      setTorchOk(false);
+    }
+  }
+  const ring =
+    flash === "ok"
+      ? "#22c55e"
+      : flash === "err"
+        ? "#ef4444"
+        : "rgba(255,255,255,.9)";
+  return (
+    <div
+      className="relative overflow-hidden bg-black"
+      style={{ borderRadius: 28, height: "min(34vh, 300px)", minHeight: 210 }}
+    >
+      <video
+        ref={videoRef}
+        playsInline
+        muted
+        className="absolute inset-0 h-full w-full object-cover"
+      />
+      {ready && !error && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <div
+            className="relative h-[62%] w-[82%] transition-colors"
+            style={{
+              borderRadius: 22,
+              border: `3px solid ${ring}`,
+              boxShadow: "0 0 0 9999px rgba(0,0,0,.28)",
+            }}
+          >
+            <span
+              className="absolute left-3 right-3 top-1/2 h-0.5 -translate-y-1/2"
+              style={{ background: flash === "ok" ? "#22c55e" : "#ef4444" }}
+            />
+          </div>
+        </div>
+      )}
+      {!ready && !error && (
+        <div className="absolute inset-0 flex items-center justify-center text-white/80 text-[15px]">
+          Opening camera…
+        </div>
+      )}
+      {error && (
+        <div className="absolute inset-0 flex items-center justify-center px-6 text-center text-white text-[15px]">
+          {error}
+        </div>
+      )}
+      {torchOk && (
+        <button
+          type="button"
+          onClick={toggleTorch}
+          aria-label="Flash"
+          className={`absolute right-3 top-3 h-12 w-12 rounded-full flex items-center justify-center ${torchOn ? "bg-yellow-400 text-black" : "bg-black/55 text-white"}`}
+        >
+          <Icons.Zap size={22} />
+        </button>
+      )}
+    </div>
+  );
+}
+
 function MobScanScreen() {
   const { step } = useParams();
   const cfg = MOB_STEPS.find((s) => s.key === step);
@@ -120174,6 +120377,25 @@ function MobScanScreen() {
   const [createTk, setCreateTk] = useState(null);
   const busyRef = useRef(false);
   const timer = useRef(null);
+  const runRef = useRef(() => {});
+  const [flash, setFlash] = useState("");
+  const [camOn, setCamOnRaw] = useState(() => {
+    try {
+      return localStorage.getItem("jz_mob_cam") !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const setCamOn = (fn) =>
+    setCamOnRaw((v) => {
+      const nv = typeof fn === "function" ? fn(v) : fn;
+      try {
+        localStorage.setItem("jz_mob_cam", nv ? "1" : "0");
+      } catch {
+        /* ignore */
+      }
+      return nv;
+    });
   const operator = user?.name || "Admin";
   const branches = (whRows || [])
     .filter((w) => w.type === "cambodia" && w.status !== "Inactive")
@@ -120181,7 +120403,6 @@ function MobScanScreen() {
 
   useEffect(() => {
     refetch?.();
-    scan.focusInput(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step]);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -120198,8 +120419,12 @@ function MobScanScreen() {
       </div>
     );
 
-  const note = (ok, text, tk) =>
+  const note = (ok, text, tk) => {
     setRecent((l) => [{ ok, text, tk, at: new Date() }, ...l].slice(0, 30));
+    setFlash(ok ? "ok" : "err");
+    setTimeout(() => setFlash(""), 700);
+    if (ok) playScanBeep();
+  };
 
   async function run(raw) {
     const t = String(raw || "").trim();
@@ -120361,97 +120586,132 @@ function MobScanScreen() {
     }
   }
 
+  runRef.current = run;
+  const okN = recent.filter((r) => r.ok).length;
+  const failN = recent.length - okN;
+  const hold = !!verifyTk || !!createTk || busy;
   return (
     <div className="mob-in">
-      <MobTitle back="/m/scan">
-        {cfg.n}. {cfg.title}
+      <MobTitle
+        back="/m/scan"
+        right={
+          <button
+            type="button"
+            onClick={() => setCamOn((v) => !v)}
+            className="mob-press h-12 w-12 rounded-2xl bg-white border border-slate-200 flex items-center justify-center"
+            aria-label={camOn ? "Use keyboard" : "Use camera"}
+          >
+            {camOn ? <Icons.Keyboard size={24} /> : <Icons.Camera size={24} />}
+          </button>
+        }
+      >
+        {cfg.title}
       </MobTitle>
-      <div className="mob-card p-4 space-y-3">
-        <TkScanField
-          value={val}
-          onChange={(v) => {
-            setVal(v);
-            scan.onInput(v);
-          }}
-          scan={scan}
-          placeholder="e.g. TK202609250041"
+      {camOn && (
+        <MobCameraView
+          paused={hold}
+          flash={flash}
+          onDetected={(code) => runRef.current(code)}
         />
-        {cfg.key === "received" && (
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block">
-              <span className="text-sm font-semibold">Shelf (optional)</span>
-              <input
-                value={shelf}
-                onChange={(e) => setShelf(e.target.value.toUpperCase())}
-                placeholder="A-01"
-                className="mt-1 w-full h-12 rounded-xl border border-slate-300 px-3 outline-none focus:border-orange-500"
-                autoCapitalize="characters"
-              />
-            </label>
-            <label className="block">
-              <span className="text-sm font-semibold">Warehouse</span>
-              <select
-                value={branchSel}
-                onChange={(e) => setBranchSel(e.target.value)}
-                className="mt-1 w-full h-12 rounded-xl border border-slate-300 px-2 bg-white"
-              >
-                <option value="">Use TK branch</option>
-                {branches.map((w) => (
-                  <option key={w.code} value={w.code}>
-                    {w.code}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-        )}
+      )}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          unlockScanBeep();
+          run(val);
+        }}
+        className="flex items-center gap-3 mt-3"
+      >
+        <input
+          value={val}
+          onChange={(e) => setVal(e.target.value)}
+          placeholder="Type or scan Tracking Number"
+          className="mob-card h-14 flex-1 min-w-0 px-4 outline-none font-semibold placeholder:text-slate-400"
+          style={{ borderRadius: 22 }}
+          enterKeyHint="go"
+          autoCapitalize="characters"
+          autoCorrect="off"
+          autoComplete="off"
+          inputMode="text"
+        />
         <button
-          type="button"
+          type="submit"
           disabled={busy || !val.trim()}
-          onClick={() => run(val)}
-          className="mob-press w-full h-14 rounded-2xl bg-slate-900 text-orange-300 text-[17px] font-extrabold disabled:opacity-40"
+          className="mob-press h-14 w-[84px] shrink-0 rounded-[22px] bg-slate-900 text-orange-300 text-[18px] font-extrabold disabled:opacity-40"
         >
-          {busy
-            ? "Working…"
-            : cfg.key === "inbound"
-              ? "Open Inbound form"
-              : "Confirm scan"}
+          {busy ? "…" : "OK"}
         </button>
-      </div>
-      <div className="flex items-center justify-between mt-5 mb-2 px-1">
-        <div className="text-[13px] font-extrabold tracking-wide text-slate-500">
-          THIS SESSION
+      </form>
+      {cfg.key === "received" && (
+        <div className="grid grid-cols-2 gap-3 mt-3">
+          <label className="block">
+            <span className="text-sm font-semibold">Shelf (optional)</span>
+            <input
+              value={shelf}
+              onChange={(e) => setShelf(e.target.value.toUpperCase())}
+              placeholder="A-01"
+              className="mt-1 w-full h-12 rounded-xl border border-slate-300 px-3 outline-none focus:border-orange-500 bg-white"
+              autoCapitalize="characters"
+            />
+          </label>
+          <label className="block">
+            <span className="text-sm font-semibold">Warehouse</span>
+            <select
+              value={branchSel}
+              onChange={(e) => setBranchSel(e.target.value)}
+              className="mt-1 w-full h-12 rounded-xl border border-slate-300 px-2 bg-white"
+            >
+              <option value="">Use TK branch</option>
+              {branches.map((w) => (
+                <option key={w.code} value={w.code}>
+                  {w.code}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
-        <div className="text-sm font-bold text-slate-500">
-          {recent.filter((r) => r.ok).length} ok ·{" "}
-          {recent.filter((r) => !r.ok).length} failed
+      )}
+      <div className="mob-card mt-3 overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-4">
+          <div className="text-[22px] font-extrabold">This session</div>
+          <div className="flex items-center gap-2">
+            <span className="rounded-full bg-emerald-100 text-emerald-700 text-[17px] font-extrabold px-3.5 py-1.5 flex items-center gap-1">
+              <Icons.Check size={17} /> {okN}
+            </span>
+            <span className="rounded-full bg-red-100 text-red-700 text-[17px] font-extrabold px-3.5 py-1.5 flex items-center gap-1">
+              <Icons.X size={16} /> {failN}
+            </span>
+          </div>
         </div>
-      </div>
-      {recent.length === 0 ? (
-        <div className="mob-card p-6 text-center text-slate-400 text-[15px]">
-          Scanned Tracking Numbers appear here.
-        </div>
-      ) : (
-        <div className="space-y-2">
-          {recent.map((r, i) => (
-            <div key={i} className="mob-card p-3.5 flex items-start gap-3">
+        {recent.length === 0 ? (
+          <div className="border-t border-slate-100 px-5 py-9 text-center text-slate-500 text-[16px]">
+            Scanned parcels will show here.
+          </div>
+        ) : (
+          recent.map((r, i) => (
+            <div
+              key={i}
+              className="border-t border-slate-100 px-5 py-3.5 flex items-start gap-3"
+            >
               <span
                 className={`mt-0.5 h-8 w-8 rounded-full flex items-center justify-center shrink-0 ${r.ok ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-600"}`}
               >
                 {r.ok ? <Icons.Check size={18} /> : <Icons.X size={18} />}
               </span>
               <div className="min-w-0">
-                <div className="font-extrabold truncate">{r.tk}</div>
+                <div className="font-extrabold truncate text-[17px]">
+                  {r.tk}
+                </div>
                 <div
-                  className={`text-sm ${r.ok ? "text-slate-500" : "text-red-600"}`}
+                  className={`text-[15px] ${r.ok ? "text-slate-500" : "text-red-600"}`}
                 >
                   {r.text}
                 </div>
               </div>
             </div>
-          ))}
-        </div>
-      )}
+          ))
+        )}
+      </div>
       <VerifyScanModal
         open={!!verifyTk}
         tk={verifyTk}
@@ -120462,7 +120722,6 @@ function MobScanScreen() {
         onConfirmed={() => {
           note(true, "Arrived Destination", verifyTk);
           setVerifyTk(null);
-          scan.focusInput(false);
         }}
       />
       <CreatePackageModal
@@ -120478,70 +120737,161 @@ function MobScanScreen() {
   );
 }
 
+// Server search for the Staff app: runs only on Search / Enter, reads the
+// database (not the cached list) and groups the result like Shipment Lookup.
+function mobDetectField(q) {
+  const t = String(q || "").trim();
+  if (/^\d{1,6}$/.test(t)) return "customer_id";
+  if (/^(\+?855|0)\d{7,10}$/.test(t.replace(/[\s-]/g, ""))) return "phone";
+  return "tk_order";
+}
+async function mobServerSearch(raw, fieldKey) {
+  const query = String(raw || "").trim();
+  if (!query || !supabase) return { customers: [], rows: [], field: fieldKey };
+  const field = fieldKey === "auto" ? mobDetectField(query) : fieldKey;
+  const qa = query.replace(/[%_]/g, "\\$&").replace(/[,()]/g, " ").trim();
+  const isCust = ["customer_id", "name", "phone"].includes(field);
+  let customers = [];
+  let rows = [];
+  if (isCust) {
+    let req = supabase
+      .from("customers")
+      .select("id, customer_code, name, phone");
+    if (field === "customer_id") {
+      const digits = qa.replace(/^KH-?/i, "");
+      if (/^\d+$/.test(digits)) {
+        const n = String(Number(digits));
+        req = req.or(
+          `customer_code.eq.${n},customer_code.eq.KH-${n.padStart(6, "0")}`,
+        );
+      } else req = req.ilike("customer_code", `%${qa}%`);
+    } else if (field === "phone") {
+      req = req.ilike("phone", `%${qa.replace(/^\+?855/, "")}%`);
+    } else req = req.ilike("name", `%${qa}%`);
+    const { data, error } = await req.limit(50);
+    if (error) throw error;
+    customers = data || [];
+    const ids = customers.map((c) => c.id).filter(Boolean);
+    if (ids.length) {
+      const { data: pk, error: e2 } = await supabase
+        .from("packages")
+        .select("*")
+        .in("customer_id", ids)
+        .order("created_at", { ascending: false })
+        .limit(200);
+      if (e2) throw e2;
+      rows = pk || [];
+    }
+  } else {
+    let req = supabase.from("packages").select("*");
+    if (field === "tk") req = req.ilike("tk", `%${qa}%`);
+    else if (field === "order") req = req.ilike("order_no", `%${qa}%`);
+    else req = req.or(`tk.ilike.%${qa}%,order_no.ilike.%${qa}%`);
+    const { data, error } = await req
+      .order("created_at", { ascending: false })
+      .limit(200);
+    if (error) throw error;
+    rows = data || [];
+  }
+  return { customers, rows, field };
+}
+
 function MobSearch() {
-  const { packages } = usePackageTracking();
   const navigate = useNavigate();
   const [sp] = useSearchParams();
   const [q, setQ] = useState(sp.get("q") || "");
   const [field, setField] = useState("auto");
+  const [res, setRes] = useState(null); // null = not searched yet
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [cam, setCam] = useState(false);
+  const inputRef = useRef(null);
+  const seq = useRef(0);
   const fields = [
     ["auto", "Auto"],
     ["tk", "TK"],
     ["order", "Order ID"],
-    ["cust", "Customer ID"],
+    ["customer_id", "Customer ID"],
     ["phone", "Phone"],
+    ["name", "Name"],
   ];
-  const needle = q.trim().toLowerCase();
-  const rows = useMemo(() => {
-    if (!needle) return [];
-    const pick = {
-      tk: (p) => [p.tk],
-      order: (p) => [p.order_no, p.order_id],
-      cust: (p) => [p.customer, p.customer_id],
-      phone: (p) => [p.phone, p.customer_phone],
-      auto: (p) => [
-        p.tk,
-        p.order_no,
-        p.order_id,
-        p.customer,
-        p.customer_id,
-        p.phone,
-        p.customer_phone,
-      ],
-    }[field];
-    return (packages || [])
-      .filter((p) =>
-        pick(p).some((v) =>
-          String(v || "")
-            .toLowerCase()
-            .includes(needle),
-        ),
-      )
-      .slice(0, 50);
-  }, [packages, needle, field]);
+  async function run(text = q, f = field) {
+    const t = String(text || "").trim();
+    if (!t || busy) return;
+    const mine = ++seq.current;
+    setBusy(true);
+    setErr("");
+    try {
+      const r = await mobServerSearch(t, f);
+      if (mine === seq.current) setRes(r);
+    } catch (e) {
+      if (mine === seq.current)
+        setErr(e?.message || "Search failed. Please try again.");
+    } finally {
+      if (mine === seq.current) setBusy(false);
+    }
+    inputRef.current?.blur();
+  }
+  useEffect(() => {
+    if (sp.get("q")) run(sp.get("q"));
+    else inputRef.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const pill = (label) =>
+    `inline-block rounded-full border px-3.5 py-1.5 text-[15px] font-bold ${statusToneClass(label) || TONE_CLASS[toneFor(label)] || "bg-slate-100 text-slate-700"}`;
   return (
     <div className="mob-in">
       <MobTitle>Search</MobTitle>
-      <div className="mob-card h-14 px-4 flex items-center gap-3">
-        <Icons.Search size={22} className="text-slate-500 shrink-0" />
-        <input
-          autoFocus
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="TK, Order ID, Customer ID, phone…"
-          className="flex-1 min-w-0 bg-transparent outline-none font-semibold placeholder:text-slate-400"
-        />
-        {q && (
-          <button
-            type="button"
-            onClick={() => setQ("")}
-            aria-label="Clear"
-            className="text-slate-400"
-          >
-            <Icons.XCircle size={22} />
-          </button>
-        )}
-      </div>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          run();
+        }}
+        className="flex items-center gap-3"
+      >
+        <div
+          className="mob-card h-14 px-4 flex items-center gap-2 flex-1 min-w-0"
+          style={{ borderRadius: 22 }}
+        >
+          <input
+            ref={inputRef}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="TK, Order ID, Customer ID, phone…"
+            className="flex-1 min-w-0 bg-transparent outline-none font-semibold placeholder:text-slate-400"
+            enterKeyHint="search"
+            autoCapitalize="characters"
+            autoCorrect="off"
+          />
+          {q && (
+            <button
+              type="button"
+              onClick={() => {
+                setQ("");
+                setRes(null);
+                setErr("");
+                inputRef.current?.focus();
+              }}
+              aria-label="Clear"
+              className="text-slate-400"
+            >
+              <Icons.XCircle size={22} />
+            </button>
+          )}
+        </div>
+        {typeof navigator !== "undefined" &&
+          !!navigator.mediaDevices?.getUserMedia && (
+            <button
+              type="button"
+              onClick={() => setCam(true)}
+              aria-label="Scan with camera"
+              className="mob-card mob-press h-14 w-14 shrink-0 flex items-center justify-center"
+              style={{ borderRadius: 22 }}
+            >
+              <Icons.Camera size={24} />
+            </button>
+          )}
+      </form>
       <div className="flex gap-2 overflow-x-auto py-3 -mx-4 px-4">
         {fields.map(([k, l]) => (
           <button
@@ -120554,45 +120904,112 @@ function MobSearch() {
           </button>
         ))}
       </div>
-      {!needle ? (
-        <div className="mob-card p-6 text-center text-slate-400">
-          Type to search Tracking Numbers.
-        </div>
-      ) : rows.length === 0 ? (
-        <div className="mob-card p-6 text-center text-slate-400">
-          No results.
-        </div>
-      ) : (
-        <div className="space-y-2.5">
-          {rows.map((p) => {
-            const c = tkCustomerParts(p);
-            return (
-              <button
-                key={p.tk}
-                type="button"
-                onClick={() =>
-                  navigate(`/packages/${encodeURIComponent(p.tk)}`)
-                }
-                className="mob-card mob-press w-full p-4 text-left"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <b className="text-[17px] truncate">{p.tk}</b>
-                  <span className="rounded-full bg-slate-100 text-slate-700 text-xs font-bold px-3 py-1 whitespace-nowrap">
-                    {p.status || "—"}
-                  </span>
+      <button
+        type="button"
+        disabled={busy || !q.trim()}
+        onClick={() => run()}
+        className="mob-press w-full h-14 rounded-full bg-slate-900 text-orange-300 text-[18px] font-extrabold disabled:opacity-40 flex items-center justify-center gap-2"
+      >
+        {busy && <Icons.Loader2 size={20} className="animate-spin" />}
+        {busy ? "Searching…" : "Search"}
+      </button>
+      <div className="mt-4 space-y-2.5">
+        {err && (
+          <div className="mob-card p-4 text-red-600 text-[15px]">{err}</div>
+        )}
+        {busy &&
+          !res &&
+          [0, 1, 2].map((i) => (
+            <div key={i} className="mob-card h-24 animate-pulse bg-slate-100" />
+          ))}
+        {!busy && !err && res === null && (
+          <div className="mob-card p-6 text-center text-slate-400">
+            Type, then tap Search or press Enter.
+          </div>
+        )}
+        {res && (
+          <div
+            style={{ opacity: busy ? 0.5 : 1, transition: "opacity .15s" }}
+            className="space-y-2.5"
+          >
+            {res.customers.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {res.customers.slice(0, 5).map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() =>
+                      navigate(
+                        `/customers/${encodeURIComponent(c.customer_code)}`,
+                      )
+                    }
+                    className="mob-card mob-press px-4 py-3 text-[17px] font-extrabold text-left"
+                    style={{ borderRadius: 999 }}
+                  >
+                    {fmtCustomerId(c.customer_code)} · {c.name}
+                    {c.phone ? ` · ${c.phone}` : ""}
+                  </button>
+                ))}
+              </div>
+            )}
+            {res.rows.length === 0 ? (
+              <div className="mob-card p-6 text-center text-slate-400">
+                No results.
+              </div>
+            ) : (
+              <>
+                <div className="px-1 text-sm font-bold text-slate-500">
+                  {res.rows.length}
+                  {res.rows.length >= 200 ? "+" : ""} Tracking Number
+                  {res.rows.length === 1 ? "" : "s"}
                 </div>
-                <div className="text-sm text-slate-500 mt-1 truncate">
-                  {fmtCustomerId(c.id)} · {c.name}
-                </div>
-                <div className="text-sm text-slate-400 truncate">
-                  {p.order_no || "No order"}
-                  {p.shelf_number ? ` · Shelf ${p.shelf_number}` : ""}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      )}
+                {res.rows.map((p) => {
+                  const c = tkCustomerParts(p);
+                  return (
+                    <button
+                      key={p.id || p.tk}
+                      type="button"
+                      onClick={() =>
+                        navigate(`/packages/${encodeURIComponent(p.tk)}`)
+                      }
+                      className="mob-card mob-press w-full p-4 text-left"
+                    >
+                      <div className="text-[21px] leading-7 font-extrabold truncate">
+                        {p.tk}
+                      </div>
+                      <div className="text-[16px] text-slate-500 truncate">
+                        {fmtCustomerId(c.id)} · {c.name}
+                        {p.order_no ? ` · ${p.order_no}` : ""}
+                      </div>
+                      <div className="mt-2 flex items-center gap-2 flex-wrap">
+                        <span className={pill(p.status)}>
+                          {p.status || "—"}
+                        </span>
+                        {p.shelf_number && (
+                          <span className="rounded-full bg-slate-100 text-slate-700 text-sm font-bold px-3 py-1.5">
+                            Shelf {p.shelf_number}
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </>
+            )}
+          </div>
+        )}
+      </div>
+      <CameraScanModal
+        open={cam}
+        onClose={() => setCam(false)}
+        onDetected={(text) => {
+          setCam(false);
+          const v = String(text || "").trim();
+          if (!v) return;
+          setQ(v);
+          run(v);
+        }}
+      />
     </div>
   );
 }
