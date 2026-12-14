@@ -119916,12 +119916,1520 @@ function ShopReportsPage() {
   );
 }
 
+// ------------------------------------------------------------
+// Staff Mobile app  (/m)  — phone-first version of the admin scan flow.
+// Same login, same roles/permissions, same write paths as the desktop pages
+// (Outbound Origin / W.H Arrived / Shipping To Branch / W.H Received) but
+// laid out for one-thumb use: big targets and 16px inputs so iOS never zooms.
+// ------------------------------------------------------------
+const MOB_CSS = `
+.mob-root{position:fixed;inset:0;display:flex;flex-direction:column;background:#f2f3f5;color:#0f172a;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-tap-highlight-color:transparent}
+.mob-root input,.mob-root select,.mob-root textarea{font-size:16px !important}
+.mob-scroll{flex:1;overflow-y:auto;overflow-x:hidden;padding:calc(env(safe-area-inset-top) + 18px) 16px 120px;-webkit-overflow-scrolling:touch}
+.mob-card{background:#fff;border:1px solid #e5e7eb;border-radius:24px;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+.mob-press{transition:transform .12s ease,background .12s ease}
+.mob-press:active{transform:scale(.975)}
+.mob-nav{position:fixed;left:14px;right:14px;bottom:calc(env(safe-area-inset-bottom) + 12px);height:72px;border-radius:36px;background:rgba(255,255,255,.96);backdrop-filter:blur(14px);box-shadow:0 10px 30px -8px rgba(15,23,42,.28);border:1px solid #e5e7eb;display:flex;align-items:center;padding:0 6px;z-index:30}
+.mob-nav a{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;height:58px;border-radius:30px;font-size:12px;font-weight:700;color:#334155;text-decoration:none}
+.mob-nav a.on{background:#eceef1;color:#c2410c}
+@keyframes mobIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.mob-in{animation:mobIn .28s ease both}
+`;
+
+function MobileGate({ children }) {
+  const { user, loading } = useAuth();
+  const location = useLocation();
+  if (loading) return <AppShellSkeleton />;
+  if (!user)
+    return <Navigate to="/m/login" state={{ from: location }} replace />;
+  if (user.isStaff !== true) return <Navigate to="/m/login" replace />;
+  return children;
+}
+
+const MOB_STEPS = [
+  {
+    key: "inbound",
+    n: 1,
+    title: "Inbound Origin",
+    sub: "China / Indonesia · New TK",
+    icon: "PackagePlus",
+    bg: "#2563eb",
+    perm: "tk.scan",
+  },
+  {
+    key: "outbound",
+    n: 2,
+    title: "Outbound Origin",
+    sub: "China / Indonesia → Cambodia",
+    icon: "Send",
+    bg: "#7c3aed",
+    perm: "tk.scan",
+  },
+  {
+    key: "arrived",
+    n: 3,
+    title: "W.H Arrived",
+    sub: "Outbound Origin → Arrived Destination",
+    icon: "Warehouse",
+    bg: "#0891b2",
+    perm: "wh_arrived.scan",
+  },
+  {
+    key: "branch",
+    n: 4,
+    title: "Shipping To Branch",
+    sub: "Arrived Destination → Shipping To Branch",
+    icon: "Truck",
+    bg: "#ea580c",
+    perm: "ship_branch.scan",
+  },
+  {
+    key: "received",
+    n: 5,
+    title: "W.H Received",
+    sub: "Receive at branch · set shelf",
+    icon: "Archive",
+    bg: "#059669",
+    perm: "wh_received.assign",
+  },
+];
+
+function MobIcon({ name, size = 22, className = "" }) {
+  const C = Icons[name] || Icons.Box;
+  return <C size={size} className={className} strokeWidth={2} />;
+}
+
+function MobTitle({ children, right, back }) {
+  const navigate = useNavigate();
+  return (
+    <div className="flex items-center justify-between gap-3 mb-4">
+      <div className="flex items-center gap-2 min-w-0">
+        {back && (
+          <button
+            type="button"
+            onClick={() => navigate(back)}
+            className="mob-press h-11 w-11 shrink-0 rounded-full bg-white border border-slate-200 flex items-center justify-center"
+            aria-label="Back"
+          >
+            <Icons.ArrowLeft size={20} />
+          </button>
+        )}
+        <h1 className="text-[26px] leading-8 font-extrabold truncate">
+          {children}
+        </h1>
+      </div>
+      {right}
+    </div>
+  );
+}
+
+function MobHome() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const [q, setQ] = useState("");
+  const steps = MOB_STEPS.filter((s) => hasPermission(user, s.perm));
+  const go = () =>
+    navigate(
+      `/m/search${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ""}`,
+    );
+  return (
+    <div className="mob-in space-y-4">
+      <div
+        className="rounded-[28px] p-5 text-white"
+        style={{
+          background: "linear-gradient(135deg,#fb923c,#ea580c)",
+          boxShadow: "0 14px 30px -14px rgba(234,88,12,.7)",
+        }}
+      >
+        <div className="text-sm font-semibold opacity-90">JEN-Z EXPRESS</div>
+        <div className="text-[28px] leading-9 font-extrabold mt-0.5 truncate">
+          Hello, {user?.name || "Staff"}
+        </div>
+        <span className="inline-block mt-3 rounded-full bg-black/85 text-orange-300 text-sm font-bold px-4 py-1.5">
+          {user?.role || "Staff"}
+        </span>
+      </div>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          go();
+        }}
+        className="mob-card h-14 px-4 flex items-center gap-3"
+      >
+        <Icons.Search size={22} className="text-slate-500 shrink-0" />
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Search TK / Order / Customer"
+          className="flex-1 min-w-0 bg-transparent outline-none font-semibold placeholder:text-slate-400"
+          enterKeyHint="search"
+        />
+      </form>
+      <div className="text-[13px] font-extrabold tracking-wide text-slate-500 px-1 pt-1">
+        SCAN
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        {steps.map((s) => (
+          <button
+            key={s.key}
+            type="button"
+            onClick={() => navigate(`/m/scan/${s.key}`)}
+            className="mob-card mob-press p-4 text-left"
+          >
+            <span
+              className="h-14 w-14 rounded-2xl flex items-center justify-center text-white"
+              style={{ background: s.bg }}
+            >
+              <MobIcon name={s.icon} size={26} />
+            </span>
+            <div className="mt-3 text-[19px] leading-6 font-extrabold">
+              {s.title}
+            </div>
+            <div className="text-[14px] leading-5 text-slate-500 mt-0.5">
+              {s.sub}
+            </div>
+          </button>
+        ))}
+      </div>
+      {hasPermission(user, "delivery.view") && (
+        <button
+          type="button"
+          onClick={() => navigate("/m/delivery")}
+          className="mob-card mob-press w-full p-4 flex items-center gap-3 text-left"
+        >
+          <span className="h-12 w-12 rounded-2xl bg-slate-900 text-orange-300 flex items-center justify-center">
+            <Icons.Truck size={22} />
+          </span>
+          <div className="flex-1">
+            <div className="text-[18px] font-extrabold">Delivery</div>
+            <div className="text-sm text-slate-500">
+              Pending, in delivery, delivered
+            </div>
+          </div>
+          <Icons.ChevronRight size={20} className="text-slate-400" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+function MobScanMenu() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  return (
+    <div className="mob-in">
+      <MobTitle>Scan</MobTitle>
+      <p className="text-slate-500 text-[15px] -mt-2 mb-3 px-1">
+        Choose the step you are working on.
+      </p>
+      <div className="space-y-3">
+        {MOB_STEPS.filter((s) => hasPermission(user, s.perm)).map((s) => (
+          <button
+            key={s.key}
+            type="button"
+            onClick={() => navigate(`/m/scan/${s.key}`)}
+            className="mob-card mob-press w-full p-3.5 flex items-center gap-3.5 text-left"
+          >
+            <span
+              className="h-[60px] w-[60px] rounded-2xl flex items-center justify-center text-white shrink-0"
+              style={{ background: s.bg }}
+            >
+              <MobIcon name={s.icon} size={28} />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="text-[19px] font-extrabold">
+                {s.n}. {s.title}
+              </div>
+              <div className="text-[14px] text-slate-500 truncate">{s.sub}</div>
+            </div>
+            <Icons.ChevronRight size={20} className="text-slate-400 shrink-0" />
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// One scan screen for every step. `handle(pkg, ctx)` does the step's work and
+// returns a short success text (or throws / returns {error}).
+function MobScanScreen() {
+  const { step } = useParams();
+  const cfg = MOB_STEPS.find((s) => s.key === step);
+  const { user } = useAuth();
+  const {
+    packages,
+    findPackage,
+    upsertPackage,
+    syncTimelineToStatus,
+    refetch,
+  } = usePackageTracking();
+  const { rows: whRows } = useWarehouses();
+  const scan = useScanFeedback();
+  const [val, setVal] = useState("");
+  const [shelf, setShelf] = useState("");
+  const [branchSel, setBranchSel] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [recent, setRecent] = useState([]);
+  const [verifyTk, setVerifyTk] = useState(null);
+  const [createTk, setCreateTk] = useState(null);
+  const busyRef = useRef(false);
+  const timer = useRef(null);
+  const operator = user?.name || "Admin";
+  const branches = (whRows || [])
+    .filter((w) => w.type === "cambodia" && w.status !== "Inactive")
+    .sort((a, b) => String(a.code).localeCompare(String(b.code)));
+
+  useEffect(() => {
+    refetch?.();
+    scan.focusInput(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  if (!cfg) return <Navigate to="/m/scan" replace />;
+  if (!hasPermission(user, cfg.perm))
+    return (
+      <div className="mob-in">
+        <MobTitle back="/m/scan">{cfg.title}</MobTitle>
+        <div className="mob-card p-5 text-slate-600">
+          You do not have permission to scan this step. Ask an admin to grant
+          access.
+        </div>
+      </div>
+    );
+
+  const note = (ok, text, tk) =>
+    setRecent((l) => [{ ok, text, tk, at: new Date() }, ...l].slice(0, 30));
+
+  async function run(raw) {
+    const t = String(raw || "").trim();
+    if (!t || busyRef.current) return;
+    const pkg = findPackage(t);
+    const fail = (m) => {
+      scan.fail(m);
+      note(false, m, t);
+    };
+    if (cfg.key === "inbound") {
+      if (pkg)
+        return fail(`Tracking Number "${t}" already exists in the system`);
+      setVal("");
+      scan.reset();
+      setCreateTk(t);
+      return;
+    }
+    if (!pkg) return fail(`Tracking Number not found "${t}"`);
+    busyRef.current = true;
+    setBusy(true);
+    scan.begin();
+    try {
+      if (cfg.key === "outbound") {
+        if (pkg.status === "Outbound Origin")
+          throw new Error(`${pkg.tk} is already Outbound Origin`);
+        if (tkCustomerParts(pkg).id === "—")
+          throw new Error(`${pkg.tk} has no valid Customer ID`);
+        if (!String(pkg.order_no || "").trim())
+          throw new Error(`${pkg.tk} has no Order ID`);
+        if (pkg.inbound_status && pkg.inbound_status !== "Ready for Shipment")
+          throw new Error(
+            `${pkg.tk} is not Ready for Shipment yet (Inbound Status: ${pkg.inbound_status})`,
+          );
+        if (pkg.exception)
+          throw new Error(
+            `${pkg.tk} has an Exception that must be resolved first`,
+          );
+        if (pkg.status && pkg.status !== "Inbound Origin")
+          throw new Error(
+            `${pkg.tk} cannot be sent (current Status: ${pkg.status})`,
+          );
+        if (supabase) {
+          const { error } = await supabase
+            .from("outbound_origin")
+            .insert({
+              tk: pkg.tk,
+              method: "Sea",
+              package_id: pkg.id,
+              created_by: operator,
+            });
+          if (error) console.error("[outbound_origin] insert failed", error);
+        }
+        await upsertPackage({
+          tk: pkg.tk,
+          method: "Sea",
+          status: "Outbound Origin",
+          outboundAt: new Date().toISOString(),
+          updated_by: operator,
+          updated_at: new Date().toISOString(),
+        });
+        syncTimelineToStatus(
+          pkg.tk,
+          "Outbound Origin",
+          operator,
+          "Outbound scan",
+        );
+        scan.succeed(`${pkg.tk} → Outbound Origin`);
+        note(true, "Outbound Origin", pkg.tk);
+      } else if (cfg.key === "arrived") {
+        if (pkg.status === "Arrived Destination")
+          throw new Error(`${pkg.tk} has already arrived`);
+        if (pkg.status !== "Outbound Origin")
+          throw new Error(
+            `${pkg.tk} is not Outbound Origin yet (Status: ${pkg.status})`,
+          );
+        scan.succeed(`${pkg.tk} — scanned`);
+        clearTimeout(timer.current);
+        timer.current = setTimeout(() => setVerifyTk(pkg.tk), 350);
+      } else if (cfg.key === "branch") {
+        if (pkg.status === "Shipping To Branch")
+          throw new Error(`${pkg.tk} has already been shipped to branch`);
+        if (pkg.status !== "Arrived Destination")
+          throw new Error(
+            `${pkg.tk} is not Arrived Destination yet (Status: ${pkg.status})`,
+          );
+        await syncTimelineToStatus(pkg.tk, "Shipping To Branch", operator);
+        scan.succeed(`${pkg.tk} — Shipping To Branch`);
+        note(true, "Shipping To Branch", pkg.tk);
+      } else if (cfg.key === "received") {
+        const code = String(shelf || "")
+          .trim()
+          .toUpperCase();
+        if (code && !/^[A-Z0-9][A-Z0-9\-_/]{0,11}$/.test(code))
+          throw new Error(
+            "Shelf must be letters / numbers, up to 12 characters",
+          );
+        if (pkg.status === "Inbound Warehouse") {
+          if (!code)
+            throw new Error(
+              `${pkg.tk} is already received. Enter a shelf number to change its shelf.`,
+            );
+          const { data, error } = await supabase
+            .from("packages")
+            .update({ shelf_number: code, updated_by: operator })
+            .eq("id", pkg.id)
+            .eq("status", "Inbound Warehouse")
+            .select("id");
+          if (error) throw error;
+          if (!data?.length)
+            throw new Error("Could not save the shelf (no access).");
+          await refetch?.();
+          scan.succeed(`${pkg.tk} → shelf ${code}`);
+          note(true, `Shelf ${code}`, pkg.tk);
+        } else {
+          if (pkg.status !== "Shipping To Branch")
+            throw new Error(
+              `${pkg.tk} cannot be received from status: ${pkg.status || "Unknown"}`,
+            );
+          if (!hasPermission(user, "wh_received.process"))
+            throw new Error("You do not have permission to confirm receiving.");
+          const cur = String(
+            pkg.dest_branch_code ||
+              pkg.dest_branch ||
+              pkg.receiving_branch ||
+              "",
+          ).trim();
+          const branch = branchSel || cur;
+          if (!branch)
+            throw new Error(
+              "Select the warehouse (this Tracking Number has no receiving branch).",
+            );
+          if (branch !== cur && !hasPermission(user, "order.change_branch"))
+            throw new Error(
+              "Changing the receiving branch requires the Change Branch permission.",
+            );
+          const br = branches.find((w) => w.code === branch);
+          const { error } = await supabase.rpc("wh_receive_tk", {
+            p_tk: pkg.tk,
+            p_branch: branch,
+            p_branch_name: br?.name || branch,
+            p_shelf: code || null,
+            p_operator: operator,
+          });
+          if (error) throw error;
+          await refetch?.();
+          scan.succeed(`${pkg.tk} received${code ? ` · shelf ${code}` : ""}`);
+          note(true, `${branch}${code ? ` · ${code}` : ""}`, pkg.tk);
+        }
+      }
+      setVal("");
+      if (navigator.vibrate) navigator.vibrate(30);
+    } catch (e) {
+      const m = e?.message || "Unable to update this Tracking Number";
+      scan.fail(m);
+      note(false, m, pkg?.tk || t);
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mob-in">
+      <MobTitle back="/m/scan">
+        {cfg.n}. {cfg.title}
+      </MobTitle>
+      <div className="mob-card p-4 space-y-3">
+        <TkScanField
+          value={val}
+          onChange={(v) => {
+            setVal(v);
+            scan.onInput(v);
+          }}
+          scan={scan}
+          placeholder="e.g. TK202609250041"
+        />
+        {cfg.key === "received" && (
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block">
+              <span className="text-sm font-semibold">Shelf (optional)</span>
+              <input
+                value={shelf}
+                onChange={(e) => setShelf(e.target.value.toUpperCase())}
+                placeholder="A-01"
+                className="mt-1 w-full h-12 rounded-xl border border-slate-300 px-3 outline-none focus:border-orange-500"
+                autoCapitalize="characters"
+              />
+            </label>
+            <label className="block">
+              <span className="text-sm font-semibold">Warehouse</span>
+              <select
+                value={branchSel}
+                onChange={(e) => setBranchSel(e.target.value)}
+                className="mt-1 w-full h-12 rounded-xl border border-slate-300 px-2 bg-white"
+              >
+                <option value="">Use TK branch</option>
+                {branches.map((w) => (
+                  <option key={w.code} value={w.code}>
+                    {w.code}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        )}
+        <button
+          type="button"
+          disabled={busy || !val.trim()}
+          onClick={() => run(val)}
+          className="mob-press w-full h-14 rounded-2xl bg-slate-900 text-orange-300 text-[17px] font-extrabold disabled:opacity-40"
+        >
+          {busy
+            ? "Working…"
+            : cfg.key === "inbound"
+              ? "Open Inbound form"
+              : "Confirm scan"}
+        </button>
+      </div>
+      <div className="flex items-center justify-between mt-5 mb-2 px-1">
+        <div className="text-[13px] font-extrabold tracking-wide text-slate-500">
+          THIS SESSION
+        </div>
+        <div className="text-sm font-bold text-slate-500">
+          {recent.filter((r) => r.ok).length} ok ·{" "}
+          {recent.filter((r) => !r.ok).length} failed
+        </div>
+      </div>
+      {recent.length === 0 ? (
+        <div className="mob-card p-6 text-center text-slate-400 text-[15px]">
+          Scanned Tracking Numbers appear here.
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {recent.map((r, i) => (
+            <div key={i} className="mob-card p-3.5 flex items-start gap-3">
+              <span
+                className={`mt-0.5 h-8 w-8 rounded-full flex items-center justify-center shrink-0 ${r.ok ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-600"}`}
+              >
+                {r.ok ? <Icons.Check size={18} /> : <Icons.X size={18} />}
+              </span>
+              <div className="min-w-0">
+                <div className="font-extrabold truncate">{r.tk}</div>
+                <div
+                  className={`text-sm ${r.ok ? "text-slate-500" : "text-red-600"}`}
+                >
+                  {r.text}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      <VerifyScanModal
+        open={!!verifyTk}
+        tk={verifyTk}
+        title="Verify Scan Arrived"
+        targetStatus="Arrived Destination"
+        allowRemeasure
+        onClose={() => setVerifyTk(null)}
+        onConfirmed={() => {
+          note(true, "Arrived Destination", verifyTk);
+          setVerifyTk(null);
+          scan.focusInput(false);
+        }}
+      />
+      <CreatePackageModal
+        open={!!createTk}
+        initialTk={createTk || ""}
+        onClose={() => setCreateTk(null)}
+        onCreated={(p) => {
+          note(true, "Inbound Origin created", p?.tk || createTk);
+          setCreateTk(null);
+        }}
+      />
+    </div>
+  );
+}
+
+function MobSearch() {
+  const { packages } = usePackageTracking();
+  const navigate = useNavigate();
+  const [sp] = useSearchParams();
+  const [q, setQ] = useState(sp.get("q") || "");
+  const [field, setField] = useState("auto");
+  const fields = [
+    ["auto", "Auto"],
+    ["tk", "TK"],
+    ["order", "Order ID"],
+    ["cust", "Customer ID"],
+    ["phone", "Phone"],
+  ];
+  const needle = q.trim().toLowerCase();
+  const rows = useMemo(() => {
+    if (!needle) return [];
+    const pick = {
+      tk: (p) => [p.tk],
+      order: (p) => [p.order_no, p.order_id],
+      cust: (p) => [p.customer, p.customer_id],
+      phone: (p) => [p.phone, p.customer_phone],
+      auto: (p) => [
+        p.tk,
+        p.order_no,
+        p.order_id,
+        p.customer,
+        p.customer_id,
+        p.phone,
+        p.customer_phone,
+      ],
+    }[field];
+    return (packages || [])
+      .filter((p) =>
+        pick(p).some((v) =>
+          String(v || "")
+            .toLowerCase()
+            .includes(needle),
+        ),
+      )
+      .slice(0, 50);
+  }, [packages, needle, field]);
+  return (
+    <div className="mob-in">
+      <MobTitle>Search</MobTitle>
+      <div className="mob-card h-14 px-4 flex items-center gap-3">
+        <Icons.Search size={22} className="text-slate-500 shrink-0" />
+        <input
+          autoFocus
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="TK, Order ID, Customer ID, phone…"
+          className="flex-1 min-w-0 bg-transparent outline-none font-semibold placeholder:text-slate-400"
+        />
+        {q && (
+          <button
+            type="button"
+            onClick={() => setQ("")}
+            aria-label="Clear"
+            className="text-slate-400"
+          >
+            <Icons.XCircle size={22} />
+          </button>
+        )}
+      </div>
+      <div className="flex gap-2 overflow-x-auto py-3 -mx-4 px-4">
+        {fields.map(([k, l]) => (
+          <button
+            key={k}
+            type="button"
+            onClick={() => setField(k)}
+            className={`shrink-0 h-11 px-5 rounded-full text-[15px] font-bold border ${field === k ? "bg-slate-900 text-orange-300 border-slate-900" : "bg-white text-slate-700 border-slate-200"}`}
+          >
+            {l}
+          </button>
+        ))}
+      </div>
+      {!needle ? (
+        <div className="mob-card p-6 text-center text-slate-400">
+          Type to search Tracking Numbers.
+        </div>
+      ) : rows.length === 0 ? (
+        <div className="mob-card p-6 text-center text-slate-400">
+          No results.
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          {rows.map((p) => {
+            const c = tkCustomerParts(p);
+            return (
+              <button
+                key={p.tk}
+                type="button"
+                onClick={() =>
+                  navigate(`/packages/${encodeURIComponent(p.tk)}`)
+                }
+                className="mob-card mob-press w-full p-4 text-left"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <b className="text-[17px] truncate">{p.tk}</b>
+                  <span className="rounded-full bg-slate-100 text-slate-700 text-xs font-bold px-3 py-1 whitespace-nowrap">
+                    {p.status || "—"}
+                  </span>
+                </div>
+                <div className="text-sm text-slate-500 mt-1 truncate">
+                  {fmtCustomerId(c.id)} · {c.name}
+                </div>
+                <div className="text-sm text-slate-400 truncate">
+                  {p.order_no || "No order"}
+                  {p.shelf_number ? ` · Shelf ${p.shelf_number}` : ""}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MobDelivery() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const { rows, loading, error, reload } = useDeliveries();
+  const [tab, setTab] = useState("Pending");
+  const [q, setQ] = useState("");
+  const [spin, setSpin] = useState(false);
+  if (!hasPermission(user, "delivery.view"))
+    return (
+      <div className="mob-in">
+        <MobTitle>Delivery</MobTitle>
+        <div className="mob-card p-5 text-slate-600">
+          You do not have permission to view deliveries.
+        </div>
+      </div>
+    );
+  const count = (s) => rows.filter((r) => r.status === s).length;
+  const tabs = [
+    ["Pending", `Pending · ${count("Pending")}`],
+    ["In Delivery", `In delivery · ${count("In Delivery")}`],
+    ["Delivered", "Delivered"],
+    ["All", "All"],
+  ];
+  const needle = q.trim().toLowerCase();
+  const list = rows.filter((r) => {
+    if (tab !== "All" && r.status !== tab) return false;
+    if (!needle) return true;
+    return [
+      r.delivery_no,
+      r.customer_name,
+      r.customer_phone,
+      r.customer_code,
+      ...(r.items || []).map((i) => i.tk),
+    ].some((v) =>
+      String(v || "")
+        .toLowerCase()
+        .includes(needle),
+    );
+  });
+  const tone = {
+    Pending: "bg-amber-100 text-amber-800",
+    "In Delivery": "bg-blue-100 text-blue-800",
+    Delivered: "bg-emerald-100 text-emerald-800",
+    Cancelled: "bg-red-100 text-red-700",
+  };
+  return (
+    <div className="mob-in">
+      <MobTitle
+        right={
+          <button
+            type="button"
+            onClick={async () => {
+              setSpin(true);
+              try {
+                await reload();
+              } finally {
+                setSpin(false);
+              }
+            }}
+            className="mob-press h-12 w-12 rounded-2xl bg-white border border-slate-200 flex items-center justify-center"
+            aria-label="Refresh"
+          >
+            <Icons.RefreshCw size={22} className={spin ? "animate-spin" : ""} />
+          </button>
+        }
+      >
+        Delivery
+      </MobTitle>
+      <div className="mob-card h-14 px-4 flex items-center">
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Search delivery, customer, phone, TK"
+          className="w-full bg-transparent outline-none font-semibold placeholder:text-slate-400"
+        />
+      </div>
+      <div className="flex gap-2 overflow-x-auto py-3 -mx-4 px-4">
+        {tabs.map(([k, l]) => (
+          <button
+            key={k}
+            type="button"
+            onClick={() => setTab(k)}
+            className={`shrink-0 h-11 px-5 rounded-full text-[15px] font-bold border ${tab === k ? "bg-slate-900 text-orange-300 border-slate-900" : "bg-white text-slate-700 border-slate-200"}`}
+          >
+            {l}
+          </button>
+        ))}
+      </div>
+      {error && (
+        <div className="mob-card p-4 text-red-600 text-sm mb-3">{error}</div>
+      )}
+      {loading && rows.length === 0 ? (
+        <div className="mob-card p-6 text-center text-slate-400">Loading…</div>
+      ) : list.length === 0 ? (
+        <div className="mob-card p-6 text-center text-slate-400">
+          No deliveries.
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          {list.map((r) => (
+            <div
+              key={r.id}
+              role="button"
+              tabIndex={0}
+              onClick={() => navigate(`/m/delivery/${r.id}`)}
+              onKeyDown={(e) =>
+                e.key === "Enter" && navigate(`/m/delivery/${r.id}`)
+              }
+              className="mob-card mob-press p-4 cursor-pointer"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <b className="text-[19px] truncate">{r.customer_name}</b>
+                <span
+                  className={`rounded-full text-sm font-bold px-3 py-1 whitespace-nowrap ${tone[r.status] || "bg-slate-100 text-slate-700"}`}
+                >
+                  {r.status}
+                </span>
+              </div>
+              <div className="text-[15px] text-slate-500 mt-0.5">
+                {r.delivery_no} · {(r.items || []).length} TK
+                {r.driver ? ` · ${r.driver}` : ""}
+              </div>
+              {r.address_text && (
+                <div className="text-[15px] text-slate-500 mt-1 flex items-start gap-1.5">
+                  <Icons.MapPin size={16} className="mt-0.5 shrink-0" />
+                  <span>{r.address_text}</span>
+                </div>
+              )}
+              <div className="flex items-center gap-2 mt-2.5 flex-wrap">
+                {r.payment_type === "cod" && Number(r.cash_to_collect) > 0 && (
+                  <span className="rounded-full bg-slate-900 text-orange-300 text-sm font-extrabold px-3 py-1">
+                    COD {money(r.cash_to_collect)}
+                  </span>
+                )}
+                {r.customer_phone && (
+                  <a
+                    href={`tel:${r.customer_phone}`}
+                    onClick={(e) => e.stopPropagation()}
+                    className="rounded-full bg-slate-100 text-slate-700 text-sm font-bold px-3 py-1 flex items-center gap-1.5"
+                  >
+                    <Icons.Phone size={14} /> {r.customer_phone}
+                  </a>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MobDeliveryDetail() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const { packages, upsertPackage, logStatus, findPackage } =
+    usePackageTracking();
+  const { rows, loading, reload, patch } = useDeliveries();
+  const { rows: couriers } = useCouriers();
+  const [sheet, setSheet] = useState(null); // "dispatch" | "done" | "fail"
+  const canDispatch = hasPermission(user, "delivery.dispatch");
+  const canComplete = hasPermission(user, "delivery.complete");
+  const operator = user?.name || user?.email || "System";
+  const row = rows.find((r) => String(r.id) === String(id));
+  useEffect(() => {
+    reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+
+  if (!hasPermission(user, "delivery.view"))
+    return (
+      <div className="mob-in">
+        <MobTitle back="/m/delivery">Delivery</MobTitle>
+        <div className="mob-card p-5 text-slate-600">
+          You do not have permission to view deliveries.
+        </div>
+      </div>
+    );
+  if (!row)
+    return (
+      <div className="mob-in">
+        <MobTitle back="/m/delivery">Delivery</MobTitle>
+        <div className="mob-card p-6 text-center text-slate-400">
+          {loading ? "Loading…" : "Delivery not found."}
+        </div>
+      </div>
+    );
+
+  // Same write paths as the desktop Delivery page.
+  async function doDispatch(r, courier) {
+    if (!canDispatch)
+      throw new Error("You do not have permission to dispatch deliveries");
+    await patch(r.id, {
+      status: "In Delivery",
+      driver: (courier?.name || "").trim(),
+      courier_id: courier?.id || null,
+      dispatched_at: new Date().toISOString(),
+    });
+    emitCBToast("ok", "In Delivery", r.delivery_no);
+  }
+  async function doFail(r, v) {
+    if (!(canComplete || canDispatch))
+      throw new Error("You do not have permission to update this delivery");
+    if (!supabase) throw new Error("Not available offline");
+    const { error: e } = await supabase.rpc("delivery_fail_attempt", {
+      p_id: r.id,
+      p_reason: v.reason,
+      p_note: v.note || null,
+      p_reschedule: v.reschedule,
+    });
+    if (e) throw new Error(e.message);
+    await reload();
+    emitCBToast(
+      "ok",
+      "Failed attempt recorded",
+      `${r.delivery_no} is back to Pending`,
+    );
+  }
+  async function doDelivered(r, pod = {}) {
+    if (!canComplete)
+      throw new Error(
+        "You do not have permission to mark deliveries as delivered",
+      );
+    let photoPath = null;
+    if (pod.file && supabase) {
+      const ext = (pod.file.name.split(".").pop() || "jpg")
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, "");
+      photoPath = `${r.id}/${Date.now()}.${ext || "jpg"}`;
+      const { error: ue } = await supabase.storage
+        .from("delivery-proof")
+        .upload(photoPath, pod.file, {
+          contentType: pod.file.type || "image/jpeg",
+        });
+      if (ue) throw new Error(`Photo upload failed: ${ue.message}`);
+    }
+    await patch(r.id, {
+      status: "Delivered",
+      delivered_at: new Date().toISOString(),
+      received_by: pod.received_by ?? null,
+      cash_collected: pod.cash_collected ?? null,
+      pod_note: pod.pod_note ?? null,
+      pod_photo_path: photoPath,
+    });
+    for (const i of r.items || []) {
+      if (isAirDeliveryItem(i.tk)) {
+        try {
+          await completeAirOrderByDelivery(
+            deliveryItemLabel(i.tk),
+            operator,
+            `Delivered ${r.delivery_no}`,
+          );
+        } catch {
+          /* the delivery itself is already recorded */
+        }
+        continue;
+      }
+      const values = { tk: i.tk, status: "Completed" };
+      const p = packages.find((x) => tkKey(x.tk) === tkKey(i.tk));
+      if (p && shippingFeeOf(p).state === "due")
+        values.paid_amount = p.freight_fee;
+      try {
+        await upsertPackage(values);
+        logStatus(i.tk, "Completed", operator, `Delivered ${r.delivery_no}`);
+      } catch {
+        /* the delivery itself is already recorded */
+      }
+    }
+    emitCBToast("ok", "Delivered", r.delivery_no);
+  }
+
+  const tone = {
+    Pending: "bg-amber-100 text-amber-800",
+    "In Delivery": "bg-blue-100 text-blue-800",
+    Delivered: "bg-emerald-100 text-emerald-800",
+    Cancelled: "bg-red-100 text-red-700",
+  };
+  const mapsHref = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(row.address_text || "")}`;
+  const info = [
+    ["Payment", row.payment_type === "cod" ? "COD" : "Wallet"],
+    ["Delivery fee", money(row.delivery_fee)],
+    ...(row.payment_type === "cod"
+      ? [["Cash to collect", money(row.cash_to_collect)]]
+      : []),
+    ...(row.driver ? [["Courier", row.driver]] : []),
+    ...(row.kh_branch_code ? [["Branch", row.kh_branch_code]] : []),
+    ...(row.note ? [["Note", row.note]] : []),
+  ];
+  const active = row.status === "Pending" || row.status === "In Delivery";
+  const btn =
+    "mob-press w-full h-[60px] rounded-full text-[18px] font-extrabold";
+  return (
+    <div className="mob-in space-y-3">
+      <MobTitle back="/m/delivery">{row.delivery_no}</MobTitle>
+      {row.status === "Pending" && row.attempts > 0 && (
+        <div className="rounded-2xl bg-amber-50 text-amber-800 text-[15px] font-semibold px-4 py-3">
+          Failed attempt #{row.attempts}
+          {row.last_fail_reason ? ` · ${row.last_fail_reason}` : ""}
+        </div>
+      )}
+      {row.status === "Cancelled" && (
+        <div className="rounded-2xl bg-red-50 text-red-700 text-[15px] font-semibold px-4 py-3">
+          Cancelled{row.cancel_reason ? ` · ${row.cancel_reason}` : ""}
+        </div>
+      )}
+      <div className="mob-card p-5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[26px] leading-8 font-extrabold truncate">
+              {row.customer_name}
+            </div>
+            <div className="text-[16px] text-slate-500 truncate">
+              {fmtCustomerId(row.customer_code)}
+              {row.receiver_name ? ` · ${row.receiver_name}` : ""}
+            </div>
+          </div>
+          <span
+            className={`rounded-full text-[15px] font-bold px-3.5 py-1.5 whitespace-nowrap ${tone[row.status] || "bg-slate-100 text-slate-700"}`}
+          >
+            {row.status}
+          </span>
+        </div>
+        {row.address_text && (
+          <div className="mt-3 text-[18px] leading-7 font-semibold">
+            {row.address_text}
+          </div>
+        )}
+        <div className="grid grid-cols-2 gap-3 mt-4">
+          {row.customer_phone ? (
+            <a
+              href={`tel:${row.customer_phone}`}
+              className="mob-press h-14 rounded-full border-2 border-slate-200 flex items-center justify-center gap-2 text-[18px] font-extrabold"
+            >
+              <Icons.Phone size={20} /> {row.customer_phone}
+            </a>
+          ) : (
+            <div />
+          )}
+          {row.address_text && (
+            <a
+              href={mapsHref}
+              target="_blank"
+              rel="noreferrer"
+              className="mob-press h-14 rounded-full border-2 border-slate-200 flex items-center justify-center gap-2 text-[18px] font-extrabold"
+            >
+              <Icons.Navigation size={20} /> Map
+            </a>
+          )}
+        </div>
+      </div>
+      <div className="mob-card px-5">
+        {info.map(([k, v], i) => (
+          <div
+            key={k}
+            className={`flex items-center justify-between gap-4 py-4 ${i ? "border-t border-slate-100" : ""}`}
+          >
+            <span className="text-[17px] text-slate-500">{k}</span>
+            <b className="text-[18px] text-right">{v}</b>
+          </div>
+        ))}
+      </div>
+      <div className="mob-card overflow-hidden">
+        <div className="px-5 py-4 text-[20px] font-extrabold">
+          Parcels · {(row.items || []).length}
+        </div>
+        {(row.items || []).map((i) => {
+          const pkg = findPackage ? findPackage(i.tk) : null;
+          const sf = pkg ? shippingFeeOf(pkg) : null;
+          const due =
+            sf && sf.state !== "none" ? sf.due : Number(i.fee_due) || 0;
+          return (
+            <div
+              key={i.id || i.tk}
+              className="border-t border-slate-100 px-5 py-3.5 flex items-center justify-between gap-3"
+            >
+              <div className="min-w-0">
+                <div className="text-[18px] font-extrabold truncate">
+                  {deliveryItemLabel(i.tk)}
+                </div>
+                {pkg?.status && (
+                  <div className="text-sm text-slate-500">{pkg.status}</div>
+                )}
+              </div>
+              {sf?.state === "paid" ? (
+                <span className="rounded-full bg-emerald-100 text-emerald-700 text-sm font-bold px-3 py-1">
+                  Paid
+                </span>
+              ) : due > 0 ? (
+                <span className="rounded-full bg-red-100 text-red-700 text-[16px] font-extrabold px-3 py-1">
+                  {money(due)}
+                </span>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+      {active && (
+        <div className="space-y-3 pt-1">
+          {row.status === "Pending" && canDispatch && (
+            <button
+              type="button"
+              onClick={() => setSheet("dispatch")}
+              className={`${btn} bg-slate-900 text-orange-300`}
+            >
+              Start delivery
+            </button>
+          )}
+          {row.status === "In Delivery" && canComplete && (
+            <>
+              <button
+                type="button"
+                onClick={() => setSheet("done")}
+                className={`${btn} bg-orange-400 text-slate-900`}
+              >
+                Delivered
+              </button>
+              <button
+                type="button"
+                onClick={() => setSheet("fail")}
+                className={`${btn} bg-red-100 text-red-700`}
+              >
+                Could not deliver
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      <DeliveryDispatchModal
+        row={sheet === "dispatch" ? row : null}
+        couriers={couriers}
+        onClose={() => setSheet(null)}
+        onConfirm={doDispatch}
+      />
+      <DeliveredModal
+        row={sheet === "done" ? row : null}
+        onClose={() => setSheet(null)}
+        onConfirm={doDelivered}
+      />
+      <DeliveryFailModal
+        row={sheet === "fail" ? row : null}
+        onClose={() => setSheet(null)}
+        onConfirm={doFail}
+      />
+    </div>
+  );
+}
+
+function MobMe() {
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+  const row = (icon, label, onClick, sub) => (
+    <button
+      type="button"
+      onClick={onClick}
+      className="mob-card mob-press w-full p-4 flex items-center gap-3.5 text-left"
+    >
+      <span className="h-12 w-12 rounded-2xl bg-slate-900 text-orange-300 flex items-center justify-center shrink-0">
+        <MobIcon name={icon} size={22} />
+      </span>
+      <div className="min-w-0">
+        <div className="text-[18px] font-extrabold">{label}</div>
+        {sub && <div className="text-sm text-slate-500">{sub}</div>}
+      </div>
+    </button>
+  );
+  return (
+    <div className="mob-in space-y-3">
+      <MobTitle>Me</MobTitle>
+      <div
+        className="rounded-[28px] p-5 flex items-center gap-4"
+        style={{ background: "linear-gradient(135deg,#fdba74,#f97316)" }}
+      >
+        <span className="h-16 w-16 rounded-2xl bg-black text-orange-300 text-3xl font-extrabold flex items-center justify-center shrink-0">
+          {String(user?.name || "?")
+            .slice(0, 1)
+            .toUpperCase()}
+        </span>
+        <div className="min-w-0">
+          <div className="text-[24px] font-extrabold truncate">
+            {user?.name}
+          </div>
+          <div className="text-[15px] font-semibold truncate opacity-80">
+            {user?.email}
+          </div>
+          <div className="text-sm font-extrabold">{user?.role}</div>
+        </div>
+      </div>
+      <MobInstallRow />
+      {row("Monitor", "Open desktop admin", () => navigate("/"))}
+      <button
+        type="button"
+        onClick={async () => {
+          await logout?.();
+          navigate("/m/login", { replace: true });
+        }}
+        className="mob-card mob-press w-full h-16 flex items-center justify-center gap-2 text-[18px] font-extrabold"
+      >
+        <Icons.LogOut size={22} /> Log out
+      </button>
+    </div>
+  );
+}
+
+// PWA for the Staff app: own manifest / icon / service worker, scope /m/.
+// Files live in public/m/ (manifest.webmanifest, sw.js, icons/).
+function MobPwaSetup() {
+  useEffect(() => {
+    const added = [];
+    const add = (tag, attrs) => {
+      const el = document.createElement(tag);
+      Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v));
+      document.head.appendChild(el);
+      added.push(el);
+      return el;
+    };
+    // The customer PWA's manifest is only added inside /customer, so nothing
+    // else competes with ours here.
+    add("link", { rel: "manifest", href: "/m/manifest.webmanifest" });
+    add("link", {
+      rel: "apple-touch-icon",
+      href: "/m/icons/apple-touch-icon.png",
+    });
+    add("meta", { name: "apple-mobile-web-app-capable", content: "yes" });
+    add("meta", { name: "mobile-web-app-capable", content: "yes" });
+    add("meta", {
+      name: "apple-mobile-web-app-status-bar-style",
+      content: "default",
+    });
+    add("meta", { name: "apple-mobile-web-app-title", content: "Jen-Z Staff" });
+    const theme = add("meta", { name: "theme-color", content: "#f2f3f5" });
+    const oldTitle = document.title;
+    document.title = "Jen-Z Staff";
+    // Never zoom when a field is focused (same approach as the customer app).
+    const vp = document.querySelector('meta[name="viewport"]');
+    const oldVp = vp?.getAttribute("content");
+    if (vp && oldVp) {
+      let c = oldVp;
+      if (!/viewport-fit/.test(c)) c += ", viewport-fit=cover";
+      if (!/maximum-scale/.test(c)) c += ", maximum-scale=1, user-scalable=no";
+      vp.setAttribute("content", c);
+    }
+    const de = document.documentElement;
+    const oldBg = [de.style.background, document.body.style.background];
+    de.style.background = "#f2f3f5";
+    document.body.style.background = "#f2f3f5";
+    if ("serviceWorker" in navigator && import.meta.env?.PROD) {
+      navigator.serviceWorker
+        .register("/m/sw.js", { scope: "/m/" })
+        .catch(() => {});
+    }
+    return () => {
+      added.forEach((el) => el.remove());
+      document.title = oldTitle;
+      if (vp && oldVp) vp.setAttribute("content", oldVp);
+      de.style.background = oldBg[0];
+      document.body.style.background = oldBg[1];
+      void theme;
+    };
+  }, []);
+  return null;
+}
+
+function MobInstallRow() {
+  const [, bump] = useState(0);
+  const [help, setHelp] = useState(false);
+  useEffect(() => {
+    const f = () => bump((n) => n + 1);
+    window.addEventListener("jenz-pwa-ready", f);
+    return () => window.removeEventListener("jenz-pwa-ready", f);
+  }, []);
+  const standalone =
+    window.matchMedia?.("(display-mode: standalone)")?.matches ||
+    window.navigator.standalone === true;
+  if (standalone) return null;
+  const evt = window.__jenzInstallEvt;
+  const ios =
+    /iphone|ipad|ipod/i.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const onClick = async () => {
+    if (evt) {
+      evt.prompt();
+      try {
+        await evt.userChoice;
+      } catch {
+        /* ignore */
+      }
+      window.__jenzInstallEvt = null;
+      bump((n) => n + 1);
+    } else setHelp((v) => !v);
+  };
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={onClick}
+        className="mob-card mob-press w-full p-4 flex items-center gap-3.5 text-left"
+      >
+        <span className="h-12 w-12 rounded-2xl bg-slate-900 text-orange-300 flex items-center justify-center shrink-0">
+          <Icons.Smartphone size={22} />
+        </span>
+        <div className="min-w-0">
+          <div className="text-[18px] font-extrabold">
+            Install on Home Screen
+          </div>
+          <div className="text-sm text-slate-500">
+            {ios
+              ? "Safari → Share → Add to Home Screen"
+              : evt
+                ? "Tap to install the Staff app"
+                : "Browser menu → Install app"}
+          </div>
+        </div>
+      </button>
+      {help && (
+        <div className="mob-card mt-2 p-4 text-[15px] text-slate-600 leading-6">
+          {ios
+            ? "In Safari tap the Share button, then “Add to Home Screen”. Open the Staff icon from your Home Screen."
+            : "Open the browser menu (⋮) and choose “Install app” or “Add to Home screen”."}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MobLogin() {
+  const { user, login, logout } = useAuth();
+  const systemSettings = useSystemSettings();
+  const company = systemSettings?.company || DEFAULT_SYSTEM_SETTINGS.company;
+  const location = useLocation();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const stray = !!user && user.isStaff !== true;
+  useEffect(() => {
+    if (stray) {
+      logout();
+      setBusy(false);
+      emitCBToast(
+        "err",
+        "Login Failed",
+        "This account is not a staff account.",
+      );
+    }
+  }, [stray]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (user && user.isStaff === true) {
+    const from = location.state?.from?.pathname;
+    return (
+      <Navigate to={from && from.startsWith("/m") ? from : "/m"} replace />
+    );
+  }
+
+  async function submit(e) {
+    e.preventDefault();
+    if (!email.trim() || !password) {
+      emitCBToast(
+        "err",
+        "Login Failed",
+        "Please enter your email and password.",
+      );
+      return;
+    }
+    setBusy(true);
+    const { error } = await login(email.trim(), password);
+    if (error) {
+      setBusy(false);
+      const raw = String(error.message || "");
+      emitCBToast(
+        "err",
+        "Login Failed",
+        !raw ||
+          /invalid login credentials|invalid credentials|incorrect/i.test(raw)
+          ? "The user credentials were incorrect."
+          : raw,
+      );
+    }
+  }
+  const logo = company.logoUrl || company.logoDataUrl;
+  return (
+    <div className="mob-root" style={{ justifyContent: "center" }}>
+      <div
+        className="px-5 w-full max-w-[460px] mx-auto mob-in"
+        style={{
+          paddingTop: "env(safe-area-inset-top)",
+          paddingBottom: "env(safe-area-inset-bottom)",
+        }}
+      >
+        <div className="flex flex-col items-center text-center mb-7">
+          {logo ? (
+            <img
+              src={logo}
+              alt=""
+              className="h-20 w-auto max-w-[240px] object-contain"
+            />
+          ) : (
+            <span className="h-20 w-20 rounded-3xl bg-slate-900 text-orange-300 flex items-center justify-center">
+              <Icons.Truck size={38} />
+            </span>
+          )}
+          <h1 className="mt-4 text-[28px] leading-9 font-extrabold">
+            Staff Login
+          </h1>
+          <p className="text-slate-500 text-[15px]">
+            {company.name || "JEN-Z EXPRESS"}
+          </p>
+        </div>
+        <form onSubmit={submit} className="mob-card p-5 space-y-4">
+          <label className="block">
+            <span className="text-sm font-bold">Email</span>
+            <input
+              type="email"
+              inputMode="email"
+              autoComplete="username"
+              autoCapitalize="none"
+              autoCorrect="off"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="mt-1 w-full h-14 rounded-2xl border border-slate-300 px-4 outline-none focus:border-orange-500 bg-white"
+              placeholder="name@company.com"
+            />
+          </label>
+          <label className="block">
+            <span className="text-sm font-bold">Password</span>
+            <div className="relative mt-1">
+              <input
+                type={show ? "text" : "password"}
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full h-14 rounded-2xl border border-slate-300 pl-4 pr-14 outline-none focus:border-orange-500 bg-white"
+                placeholder="Password"
+              />
+              <button
+                type="button"
+                onClick={() => setShow((v) => !v)}
+                className="absolute right-1 top-1 h-12 w-12 flex items-center justify-center text-slate-500"
+                aria-label={show ? "Hide password" : "Show password"}
+              >
+                {show ? <Icons.EyeOff size={22} /> : <Icons.Eye size={22} />}
+              </button>
+            </div>
+          </label>
+          <button
+            type="submit"
+            disabled={busy}
+            className="mob-press w-full h-14 rounded-2xl bg-slate-900 text-orange-300 text-[17px] font-extrabold disabled:opacity-60 flex items-center justify-center gap-2"
+          >
+            {busy && <Icons.Loader2 size={20} className="animate-spin" />}
+            {busy ? "Signing in…" : "Log in"}
+          </button>
+        </form>
+        <p className="text-center text-xs text-slate-400 mt-5">
+          Staff accounts only
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function StaffMobileApp() {
+  return (
+    <>
+      <MobPwaSetup />
+      <style>{MOB_CSS}</style>
+      <Routes>
+        <Route path="login" element={<MobLogin />} />
+        <Route
+          path="*"
+          element={
+            <MobileGate>
+              <MobShell />
+            </MobileGate>
+          }
+        />
+      </Routes>
+    </>
+  );
+}
+
+function MobShell() {
+  const { pathname } = useLocation();
+  const tabs = [
+    ["/m", "Home", "Home", true],
+    ["/m/scan", "Scan", "ScanLine", false],
+    ["/m/search", "Search", "Search", false],
+    ["/m/delivery", "Delivery", "Truck", false],
+    ["/m/me", "Me", "User", false],
+  ];
+  const active = (p, exact) =>
+    exact
+      ? pathname === p || pathname === `${p}/`
+      : pathname === p || pathname.startsWith(`${p}/`);
+  return (
+    <>
+      <div className="mob-root">
+        <div
+          className="mob-scroll"
+          key={pathname.split("/").slice(0, 4).join("/")}
+        >
+          <Routes>
+            <Route index element={<MobHome />} />
+            <Route path="scan" element={<MobScanMenu />} />
+            <Route path="scan/:step" element={<MobScanScreen />} />
+            <Route path="search" element={<MobSearch />} />
+            <Route path="delivery" element={<MobDelivery />} />
+            <Route path="delivery/:id" element={<MobDeliveryDetail />} />
+            <Route path="me" element={<MobMe />} />
+            <Route path="*" element={<Navigate to="/m" replace />} />
+          </Routes>
+        </div>
+        <nav className="mob-nav" aria-label="Main">
+          {tabs.map(([p, l, ic, exact]) => (
+            <Link key={p} to={p} className={active(p, exact) ? "on" : ""}>
+              <MobIcon name={ic} size={24} />
+              {l}
+            </Link>
+          ))}
+        </nav>
+      </div>
+    </>
+  );
+}
+
 function AdminApp() {
   return (
     <AuthProvider>
       <AdminPrefsProvider>
         <PackageTrackingProvider>
           <Routes>
+            <Route path="/m/*" element={<StaffMobileApp />} />
             <Route path="/login" element={<Login />} />
             <Route
               path="/register"
