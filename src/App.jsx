@@ -12907,6 +12907,63 @@ function playScanBeep() {
   }
 }
 
+// Low double "buzz" for a failed scan (the success beep is high and short).
+function playScanFail() {
+  try {
+    unlockScanBeep();
+    const ctx = _scanAudioCtx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(1, t);
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.setValueAtTime(-24, t);
+    comp.ratio.setValueAtTime(12, t);
+    master.connect(comp).connect(ctx.destination);
+    [0, 0.2].forEach((off) => {
+      [
+        [190, 0.9],
+        [285, 0.4],
+      ].forEach(([freq, vol]) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(freq, t + off);
+        g.gain.setValueAtTime(0.0001, t + off);
+        g.gain.linearRampToValueAtTime(vol, t + off + 0.01);
+        g.gain.setValueAtTime(vol, t + off + 0.14);
+        g.gain.linearRampToValueAtTime(0.0001, t + off + 0.16);
+        osc.connect(g).connect(master);
+        osc.start(t + off);
+        osc.stop(t + off + 0.17);
+      });
+    });
+  } catch {
+    /* ignore */
+  }
+}
+// iPhone: Web Audio is muted by the silent switch and stays "suspended" until
+// a tap. Call from a tap handler: resumes audio and asks iOS to play sound.
+let _mobSilentAudio = null;
+function mobUnlockAudio() {
+  try {
+    unlockScanBeep();
+    if (navigator.audioSession) navigator.audioSession.type = "playback";
+    if (!_mobSilentAudio) {
+      const a = document.createElement("audio");
+      a.src =
+        "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
+      a.loop = true;
+      a.volume = 0.01;
+      a.setAttribute("playsinline", "");
+      _mobSilentAudio = a;
+    }
+    _mobSilentAudio.play().catch(() => {});
+  } catch {
+    /* ignore */
+  }
+}
+
 function CameraScanModal({ open, onClose, onDetected }) {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
@@ -119932,8 +119989,8 @@ const MOB_CSS = `
 .mob-nav{position:fixed;left:14px;right:14px;bottom:calc(env(safe-area-inset-bottom) + 12px);height:72px;border-radius:36px;background:rgba(255,255,255,.96);backdrop-filter:blur(14px);box-shadow:0 10px 30px -8px rgba(15,23,42,.28);border:1px solid #e5e7eb;display:flex;align-items:center;padding:0 6px;z-index:30}
 .mob-nav a{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;height:58px;border-radius:30px;font-size:12px;font-weight:700;color:#334155;text-decoration:none}
 .mob-nav a.on{background:#eceef1;color:#c2410c}
-@keyframes mobIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-.mob-in{animation:mobIn .28s ease both}
+@keyframes mobIn{from{opacity:0}to{opacity:1}}
+.mob-in{animation:mobIn .18s ease both}
 `;
 
 function MobileGate({ children }) {
@@ -120378,6 +120435,24 @@ function MobScanScreen() {
   const busyRef = useRef(false);
   const timer = useRef(null);
   const runRef = useRef(() => {});
+  const autoKey = "cb_scan_auto_Arrived Destination";
+  const [autoOn, setAutoOn] = useState(() => {
+    try {
+      return localStorage.getItem(autoKey) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const canAuto = hasPermission(user, "wh_arrived.auto");
+  const toggleAuto = () =>
+    setAutoOn((v) => {
+      try {
+        localStorage.setItem(autoKey, v ? "0" : "1");
+      } catch {
+        /* ignore */
+      }
+      return !v;
+    });
   const [flash, setFlash] = useState("");
   const [camOn, setCamOnRaw] = useState(() => {
     try {
@@ -120424,6 +120499,7 @@ function MobScanScreen() {
     setFlash(ok ? "ok" : "err");
     setTimeout(() => setFlash(""), 700);
     if (ok) playScanBeep();
+    else playScanFail();
   };
 
   async function run(raw) {
@@ -120500,9 +120576,26 @@ function MobScanScreen() {
           throw new Error(
             `${pkg.tk} is not Outbound Origin yet (Status: ${pkg.status})`,
           );
-        scan.succeed(`${pkg.tk} — scanned`);
-        clearTimeout(timer.current);
-        timer.current = setTimeout(() => setVerifyTk(pkg.tk), 350);
+        const sizeKnown =
+          pkgShippingMethod(pkg) === "Air"
+            ? !(pkg.freight_fee == null || pkg.freight_fee === "")
+            : !!pkg.size_class;
+        if (autoOn && canAuto && sizeKnown) {
+          // Same as the web "Scan Auto": size already known -> arrive as System.
+          await syncTimelineToStatus(pkg.tk, "Arrived Destination", "System");
+          scan.succeed(`${pkg.tk} — Arrived Destination`);
+          note(true, "Arrived Destination (Scan Auto)", pkg.tk);
+          emitCBToast(
+            "ok",
+            "Arrived Destination successful",
+            `Tracking Number ${pkg.tk} has been updated to Arrived Destination.`,
+          );
+        } else {
+          scan.succeed(`${pkg.tk} — scanned`);
+          playScanBeep();
+          clearTimeout(timer.current);
+          timer.current = setTimeout(() => setVerifyTk(pkg.tk), 350);
+        }
       } else if (cfg.key === "branch") {
         if (pkg.status === "Shipping To Branch")
           throw new Error(`${pkg.tk} has already been shipped to branch`);
@@ -120607,6 +120700,34 @@ function MobScanScreen() {
       >
         {cfg.title}
       </MobTitle>
+      {cfg.key === "arrived" && canAuto && (
+        <button
+          type="button"
+          role="switch"
+          aria-checked={autoOn}
+          onClick={toggleAuto}
+          className="mob-card w-full p-4 mb-3 flex items-center justify-between gap-4 text-left"
+        >
+          <div className="min-w-0">
+            <div className="text-[22px] leading-7 font-extrabold">
+              Scan Auto
+            </div>
+            <div className="text-[15px] leading-5 text-slate-500 mt-0.5">
+              Size known → Arrived straight away. Otherwise the Verify form
+              opens.
+            </div>
+          </div>
+          <span
+            className="relative inline-block h-10 w-[68px] shrink-0 rounded-full transition-colors"
+            style={{ background: autoOn ? "#16a34a" : "#cbd5e1" }}
+          >
+            <span
+              className="absolute top-1 h-8 w-8 rounded-full bg-white shadow transition-all"
+              style={{ left: autoOn ? 32 : 4 }}
+            />
+          </span>
+        </button>
+      )}
       {camOn && (
         <MobCameraView
           paused={hold}
@@ -121518,6 +121639,31 @@ function MobMe() {
   );
 }
 
+// Apply the app-like viewport BEFORE React's first paint. Doing it later (in an
+// effect) made iOS re-lay out the page right after launch, which showed as a
+// small zoom-in/zoom-out flash.
+const MOB_VP_ADD = ", viewport-fit=cover, maximum-scale=1, user-scalable=no";
+function mobApplyViewport(on) {
+  try {
+    const vp = document.querySelector('meta[name="viewport"]');
+    if (!vp) return;
+    if (window.__jzOrigVp == null)
+      window.__jzOrigVp = vp.getAttribute("content") || "";
+    const base = window.__jzOrigVp;
+    vp.setAttribute("content", on ? base + MOB_VP_ADD : base);
+  } catch {
+    /* ignore */
+  }
+}
+if (
+  typeof window !== "undefined" &&
+  /^\/m(\/|$)/.test(window.location.pathname)
+) {
+  mobApplyViewport(true);
+  document.documentElement.style.background = "#f2f3f5";
+  if (document.body) document.body.style.background = "#f2f3f5";
+}
+
 // PWA for the Staff app: own manifest / icon / service worker, scope /m/.
 // Files live in public/m/ (manifest.webmanifest, sw.js, icons/).
 function MobPwaSetup() {
@@ -121547,17 +121693,10 @@ function MobPwaSetup() {
     const theme = add("meta", { name: "theme-color", content: "#f2f3f5" });
     const oldTitle = document.title;
     document.title = "Jen-Z Staff";
-    // Never zoom when a field is focused (same approach as the customer app).
-    const vp = document.querySelector('meta[name="viewport"]');
-    const oldVp = vp?.getAttribute("content");
-    if (vp && oldVp) {
-      let c = oldVp;
-      if (!/viewport-fit/.test(c)) c += ", viewport-fit=cover";
-      if (!/maximum-scale/.test(c)) c += ", maximum-scale=1, user-scalable=no";
-      vp.setAttribute("content", c);
-    }
+    // Never zoom when a field is focused (applied early at module load too).
+    mobApplyViewport(true);
     const de = document.documentElement;
-    const oldBg = [de.style.background, document.body.style.background];
+    const oldBg = ["", ""];
     de.style.background = "#f2f3f5";
     document.body.style.background = "#f2f3f5";
     if ("serviceWorker" in navigator && import.meta.env?.PROD) {
@@ -121568,7 +121707,7 @@ function MobPwaSetup() {
     return () => {
       added.forEach((el) => el.remove());
       document.title = oldTitle;
-      if (vp && oldVp) vp.setAttribute("content", oldVp);
+      mobApplyViewport(false);
       de.style.background = oldBg[0];
       document.body.style.background = oldBg[1];
       void theme;
@@ -121798,6 +121937,15 @@ function StaffMobileApp() {
 
 function MobShell() {
   const { pathname } = useLocation();
+  useEffect(() => {
+    const f = () => mobUnlockAudio();
+    document.addEventListener("pointerdown", f, { passive: true });
+    document.addEventListener("touchend", f, { passive: true });
+    return () => {
+      document.removeEventListener("pointerdown", f);
+      document.removeEventListener("touchend", f);
+    };
+  }, []);
   const tabs = [
     ["/m", "Home", "Home", true],
     ["/m/scan", "Scan", "ScanLine", false],
