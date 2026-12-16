@@ -32187,6 +32187,54 @@ function chatLinkify(text, linkCls) {
       ),
     );
 }
+let _chatCtx = null;
+function chatAudioCtx() {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    if (!_chatCtx) _chatCtx = new AC();
+    return _chatCtx;
+  } catch {
+    return null;
+  }
+}
+function chatSoundOn() {
+  try {
+    return localStorage.getItem("jz_chat_sound") !== "off";
+  } catch {
+    return true;
+  }
+}
+// Two-tone "ding" for a new customer message (Admin). Needs one click/keypress on the page first (browser rule).
+function chatPlayDing(force) {
+  if (!force && !chatSoundOn()) return;
+  const c = chatAudioCtx();
+  if (!c) return;
+  const go = () => {
+    const t = c.currentTime;
+    [
+      [880, 0],
+      [1320, 0.16],
+    ].forEach(([f, d]) => {
+      const o = c.createOscillator();
+      const g = c.createGain();
+      o.type = "sine";
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t + d);
+      g.gain.exponentialRampToValueAtTime(0.3, t + d + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.4);
+      o.connect(g);
+      g.connect(c.destination);
+      o.start(t + d);
+      o.stop(t + d + 0.45);
+    });
+  };
+  if (c.state === "suspended")
+    c.resume()
+      .then(go)
+      .catch(() => {});
+  else go();
+}
 function chatSeenLabel(ts, online) {
   if (online) return "Active now";
   if (!ts) return "Never opened the app";
@@ -32255,6 +32303,31 @@ function chatDay(ts) {
 // Unread count for the Admin sidebar + a toast when a new customer message arrives.
 function ChatNavBadge() {
   const [n, setN] = useState(0);
+  // Sound for every new customer message, on any Admin page.
+  useEffect(() => {
+    if (!supabase) return undefined;
+    const unlock = () =>
+      chatAudioCtx()
+        ?.resume?.()
+        .catch(() => {});
+    window.addEventListener("pointerdown", unlock);
+    window.addEventListener("keydown", unlock);
+    const ch = supabase
+      .channel("staff-chat-sound")
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "support_messages" },
+        (e) => {
+          if (e.new?.sender_role === "customer") chatPlayDing();
+        },
+      )
+      .subscribe();
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+      supabase.removeChannel(ch);
+    };
+  }, []);
   // Tell customers a staff member is online (Realtime presence, nothing stored).
   useEffect(() => {
     if (!supabase) return undefined;
@@ -32800,10 +32873,15 @@ function ChatBubble({
           >
             {chatClock(m.created_at)}
             {mine &&
-              React.createElement(Icons.CheckCheck || Icons.Check, {
-                size: 14,
-                className: seen ? "text-white" : "text-orange-200",
-              })}
+              (seen
+                ? React.createElement(Icons.CheckCheck || Icons.Check, {
+                    size: 15,
+                    className: "text-white",
+                  })
+                : React.createElement(Icons.Check, {
+                    size: 15,
+                    className: "text-orange-200",
+                  }))}
           </p>
         </div>
         {onMenu && !deleted && (
@@ -32992,6 +33070,7 @@ function CustomerChatPage() {
     if (error) return emitCBToast("err", "Could not delete", error.message);
     loadCanned();
   }
+  const [soundOn, setSoundOn] = useState(chatSoundOn());
   const [replyTo, setReplyTo] = useState(null);
   const replyRef = useRef(null);
   replyRef.current = replyTo;
@@ -33406,6 +33485,31 @@ function CustomerChatPage() {
             <span className="inline-flex items-center rounded-full bg-blue-600 px-3 py-1 text-xs font-bold text-white">
               {chats.length} {chats.length === 1 ? "chat" : "chats"}
             </span>
+            <button
+              type="button"
+              onClick={() => {
+                const next = !soundOn;
+                setSoundOn(next);
+                try {
+                  localStorage.setItem("jz_chat_sound", next ? "on" : "off");
+                } catch {
+                  /* ignore */
+                }
+                if (next) chatPlayDing(true);
+              }}
+              title={
+                soundOn ? "New-message sound: on" : "New-message sound: off"
+              }
+              aria-label="Toggle new-message sound"
+              className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold ${soundOn ? "border-slate-200 bg-white text-slate-700 hover:bg-slate-50" : "border-slate-200 bg-slate-100 text-slate-400"}`}
+            >
+              {soundOn ? (
+                <Icons.Volume2 size={14} />
+              ) : (
+                <Icons.VolumeX size={14} />
+              )}{" "}
+              Sound
+            </button>
             {user?.role === SUPER_ADMIN && (
               <button
                 type="button"
@@ -33573,7 +33677,7 @@ function CustomerChatPage() {
               placeholder="Search name, ID, phone or message"
               className="h-10 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-slate-400"
             />
-            <div className="mt-2 flex gap-1">
+            <div className="mt-2 flex gap-1 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {[
                 ["all", "All"],
                 ["open", "Open"],
@@ -33585,7 +33689,7 @@ function CustomerChatPage() {
                   key={k}
                   type="button"
                   onClick={() => setFilter(k)}
-                  className={`flex-1 rounded-lg px-2 py-1 text-xs font-semibold ${filter === k ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+                  className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1 text-xs font-semibold ${filter === k ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
                 >
                   {l}
                   {k === "customers" && online.size > 0 && (
@@ -33708,8 +33812,16 @@ function CustomerChatPage() {
                             {c.assigned_name}
                           </span>
                         )}
-                        {c.last_sender === "staff" ? "You: " : ""}
-                        {c.last_preview}
+                        {c.last_preview
+                          ? c.last_sender === "staff"
+                            ? "You: "
+                            : ""
+                          : null}
+                        {c.last_preview || (
+                          <span className="italic text-slate-400">
+                            No messages yet
+                          </span>
+                        )}
                       </span>
                       {c.staff_unread > 0 && (
                         <span className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-red-500 px-1.5 text-[11px] font-bold text-white">
