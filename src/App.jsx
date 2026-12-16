@@ -49524,6 +49524,7 @@ const CustomerApp = (() => {
             </>
           )}
         </div>
+        <SupportFab />
       </>
     );
   }
@@ -56031,6 +56032,148 @@ const CustomerApp = (() => {
     whatsapp: ["bg-[#25D366]", Icons.Phone],
     website: ["bg-slate-600", Icons.Globe],
   };
+  // ---------- Floating "Chat with us" button (Home) ----------
+  // Same contacts as Profile -> Help & Support (Admin -> System Settings ->
+  // Help & Support), shown as a popup so customers can reach us in one tap.
+  function SupportFab() {
+    const { tr } = useApp();
+    const sup = useSystemSettings()?.company?.support || {};
+    const phones = (sup.phones || []).filter((p) => p.number?.trim());
+    const socials = (sup.socials || []).filter((x) => x.url?.trim());
+    const [open, setOpen] = useState(false);
+    const [shown, setShown] = useState(false);
+    useEffect(() => {
+      if (!open) {
+        setShown(false);
+        return undefined;
+      }
+      const t = requestAnimationFrame(() => setShown(true));
+      const onKey = (e) => e.key === "Escape" && setOpen(false);
+      window.addEventListener("keydown", onKey);
+      return () => {
+        cancelAnimationFrame(t);
+        window.removeEventListener("keydown", onKey);
+      };
+    }, [open]);
+    if (!phones.length && !socials.length) return null;
+    const nameOf = (type) =>
+      SUPPORT_SOCIAL_TYPES.find(([k]) => k === type)?.[1] || type;
+    const bottom =
+      "calc(var(--jz-nav-clearance, calc(92px + env(safe-area-inset-bottom))) + 12px)";
+    const items = [
+      ...socials.map((x) => {
+        const [bg, G] = SOCIAL_LOOK[x.type] || SOCIAL_LOOK.website;
+        return {
+          key: x.id,
+          label: nameOf(x.type),
+          href: supportSocialUrl(x.type, x.url),
+          ext: true,
+          bg,
+          icon: G ? (
+            <G
+              size={22}
+              fill={x.type === "youtube" ? "currentColor" : "none"}
+            />
+          ) : (
+            <span className="font-extrabold text-xl leading-none">f</span>
+          ),
+        };
+      }),
+      ...phones.map((x) => ({
+        key: x.id,
+        label: `${x.label || tr("Call us", "ហៅមកយើង")} · ${x.number}`,
+        href: supportTelUrl(x.number),
+        ext: false,
+        bg: "bg-[#22c55e]",
+        icon: <Icons.PhoneCall size={22} />,
+      })),
+    ];
+    const fabCls =
+      "fixed right-4 z-[61] grid h-14 w-14 place-items-center rounded-full shadow-[0_8px_24px_-6px_rgba(234,88,12,.55)] active:scale-95 transition-transform";
+    return (
+      <>
+        {!open && (
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            aria-label={tr("Chat with us", "ជជែកជាមួយយើង")}
+            className={`${fabCls} bg-white text-orange-500 ring-2 ring-orange-400`}
+            style={{ bottom }}
+          >
+            <Icons.MessageCircle size={28} strokeWidth={2} />
+            <span className="absolute right-0.5 top-0.5 h-3.5 w-3.5 rounded-full bg-green-500 ring-2 ring-white" />
+          </button>
+        )}
+        {open && (
+          <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true">
+            <div
+              className="absolute inset-0 bg-slate-900/45 backdrop-blur-[6px] transition-opacity duration-200"
+              style={{ opacity: shown ? 1 : 0 }}
+              onClick={() => setOpen(false)}
+            />
+            <div
+              className="absolute right-4 flex max-w-[calc(100%-2rem)] flex-col items-end gap-3"
+              style={{ bottom: `calc(${bottom} + 68px)` }}
+            >
+              <div
+                className="max-w-[300px] rounded-2xl bg-white px-5 py-3.5 text-right shadow-xl transition-all duration-300"
+                style={{
+                  opacity: shown ? 1 : 0,
+                  transform: shown ? "none" : "translateY(14px)",
+                }}
+              >
+                <p className="text-[17px] font-extrabold text-slate-900">
+                  {tr("Need help? Chat with us", "ត្រូវការជំនួយ? ជជែកជាមួយយើង")}
+                </p>
+                <p className="mt-0.5 text-[13px] text-slate-500">
+                  {sup.serviceText ||
+                    tr(
+                      "Chat or call to our customer support.",
+                      "ទាក់ទង ឬហៅមកក្រុមការងាររបស់យើង។",
+                    )}
+                </p>
+              </div>
+              {items.map((it, i) => (
+                <a
+                  key={it.key}
+                  href={it.href}
+                  {...(it.ext
+                    ? { target: "_blank", rel: "noopener noreferrer" }
+                    : {})}
+                  onClick={() => setTimeout(() => setOpen(false), 150)}
+                  className="flex items-center gap-3 transition-all duration-300"
+                  style={{
+                    opacity: shown ? 1 : 0,
+                    transform: shown ? "none" : "translateY(14px)",
+                    transitionDelay: `${(i + 1) * 40}ms`,
+                  }}
+                >
+                  <span className="rounded-full bg-white px-4 py-2 text-[15px] font-semibold text-slate-900 shadow-lg">
+                    {it.label}
+                  </span>
+                  <span
+                    className={`grid h-12 w-12 shrink-0 place-items-center rounded-full text-white shadow-lg ${it.bg}`}
+                  >
+                    {it.icon}
+                  </span>
+                </a>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              aria-label={tr("Close", "បិទ")}
+              className={`${fabCls} bg-orange-500 text-white`}
+              style={{ bottom }}
+            >
+              <Icons.X size={26} strokeWidth={2.4} />
+            </button>
+          </div>
+        )}
+      </>
+    );
+  }
+
   function CustomerHelp() {
     const { tr } = useApp();
     const sup = useSystemSettings()?.company?.support || {};
