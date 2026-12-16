@@ -32187,6 +32187,46 @@ function chatLinkify(text, linkCls) {
       ),
     );
 }
+function chatSeenLabel(ts, online) {
+  if (online) return "Active now";
+  if (!ts) return "Never opened the app";
+  const m = Math.max(
+    0,
+    Math.floor((Date.now() - new Date(ts).getTime()) / 60000),
+  );
+  if (m < 1) return "Active just now";
+  if (m < 60) return `Active ${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `Active ${h}h ago`;
+  return `Active ${Math.floor(h / 24)}d ago`;
+}
+function useCustomersOnline() {
+  const [ids, setIds] = useState(() => new Set());
+  useEffect(() => {
+    if (!supabase) return undefined;
+    const ch = supabase
+      .channel("customers-online")
+      .on("presence", { event: "sync" }, () =>
+        setIds(new Set(Object.keys(ch.presenceState()))),
+      )
+      .subscribe();
+    return () => supabase.removeChannel(ch);
+  }, []);
+  return ids;
+}
+function OnlineDot({ on }) {
+  return on ? (
+    <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-green-500 ring-2 ring-white" />
+  ) : null;
+}
+function chatWaitLabel(ms) {
+  const m = Math.max(0, Math.floor(ms / 60000));
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return m % 60 ? `${h}h ${m % 60}m` : `${h}h`;
+  const d = Math.floor(h / 24);
+  return h % 24 ? `${d}d ${h % 24}h` : `${d}d`;
+}
 function chatClock(ts) {
   try {
     return new Date(ts).toLocaleTimeString([], {
@@ -32215,6 +32255,15 @@ function chatDay(ts) {
 // Unread count for the Admin sidebar + a toast when a new customer message arrives.
 function ChatNavBadge() {
   const [n, setN] = useState(0);
+  // Tell customers a staff member is online (Realtime presence, nothing stored).
+  useEffect(() => {
+    if (!supabase) return undefined;
+    const ch = supabase.channel("support-staff-presence");
+    ch.subscribe((status) => {
+      if (status === "SUBSCRIBED") ch.track({ role: "staff", at: Date.now() });
+    });
+    return () => supabase.removeChannel(ch);
+  }, []);
   useEffect(() => {
     if (!supabase) return undefined;
     let alive = true;
@@ -32290,6 +32339,110 @@ async function chatUploadMedia(chatId, blob, type, ext) {
     .upload(path, blob, { contentType: type, upsert: false });
   if (error) throw error;
   return path;
+}
+const CHAT_FILE_TYPES = [
+  "application/pdf",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "text/plain",
+  "application/zip",
+];
+function chatFileInfo(file) {
+  if (!file) return null;
+  if (file.size > 10 * 1024 * 1024)
+    return { error: "File is too large (max 10 MB)." };
+  if (!CHAT_FILE_TYPES.includes(file.type))
+    return { error: "Only PDF, Word, Excel, TXT or ZIP files are allowed." };
+  const ext =
+    (file.name.split(".").pop() || "bin")
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, "")
+      .slice(0, 8) || "bin";
+  return {
+    ext,
+    meta: { name: file.name.slice(0, 120), size: file.size, mime: file.type },
+  };
+}
+async function chatRemoveStored(path) {
+  if (!path || !supabase) return;
+  try {
+    await supabase.storage.from(CHAT_BUCKET).remove([path]);
+  } catch {
+    /* ignore: the message is still removed */
+  }
+}
+const fmtBytes = (n) =>
+  n > 1048576
+    ? `${(n / 1048576).toFixed(1)} MB`
+    : `${Math.max(1, Math.round(n / 1024))} KB`;
+// "typing…" via Realtime broadcast (no database writes).
+function useChatTyping(chatId, selfRole) {
+  const [typing, setTyping] = useState(false);
+  const chRef = useRef(null);
+  const lastRef = useRef(0);
+  useEffect(() => {
+    if (!supabase || !chatId) return undefined;
+    let timer;
+    const ch = supabase
+      .channel(`chat-typing-${chatId}`, {
+        config: { broadcast: { self: false } },
+      })
+      .on("broadcast", { event: "typing" }, ({ payload }) => {
+        if (payload?.role === selfRole) return;
+        setTyping(true);
+        clearTimeout(timer);
+        timer = setTimeout(() => setTyping(false), 4000);
+      })
+      .subscribe();
+    chRef.current = ch;
+    return () => {
+      clearTimeout(timer);
+      setTyping(false);
+      chRef.current = null;
+      supabase.removeChannel(ch);
+    };
+  }, [chatId, selfRole]);
+  const ping = React.useCallback(() => {
+    const now = Date.now();
+    if (!chRef.current || now - lastRef.current < 2000) return;
+    lastRef.current = now;
+    chRef.current.send({
+      type: "broadcast",
+      event: "typing",
+      payload: { role: selfRole },
+    });
+  }, [selfRole]);
+  return { typing, ping };
+}
+// Customer side: is any staff member online (Admin signed in)?
+function useStaffOnline() {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    if (!supabase) return undefined;
+    const ch = supabase
+      .channel("support-staff-presence")
+      .on("presence", { event: "sync" }, () =>
+        setOn(Object.keys(ch.presenceState()).length > 0),
+      )
+      .subscribe();
+    return () => supabase.removeChannel(ch);
+  }, []);
+  return on;
+}
+function TypingDots() {
+  return (
+    <div className="flex items-center gap-1 rounded-2xl rounded-bl-md bg-white px-3.5 py-3 shadow-sm w-fit">
+      {[0, 150, 300].map((d) => (
+        <span
+          key={d}
+          className="h-2 w-2 animate-bounce rounded-full bg-slate-400"
+          style={{ animationDelay: `${d}ms` }}
+        />
+      ))}
+    </div>
+  );
 }
 const chatUrlCache = new Map(); // path -> { url, exp }
 function useChatMediaUrl(path) {
@@ -32418,43 +32571,251 @@ function ChatMedia({ m }) {
           )}
       </>
     );
+  if (m.kind === "file")
+    return (
+      <a
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        download={m.meta?.name || true}
+        className="flex w-56 max-w-full items-center gap-3 rounded-xl bg-white/95 p-2.5 text-slate-900 shadow-sm"
+      >
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-blue-100 text-blue-600">
+          <Icons.FileText size={20} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13px] font-semibold">
+            {m.meta?.name || "File"}
+          </span>
+          <span className="block text-[11px] text-slate-500">
+            {m.meta?.size ? fmtBytes(m.meta.size) : "Download"}
+          </span>
+        </span>
+        <Icons.Download size={16} className="shrink-0 text-slate-400" />
+      </a>
+    );
   return <ChatVoice url={url} secs={m.media_secs} />;
 }
-// One chat bubble. mine = sent by the viewer (yellow, right); otherwise white, left.
-function ChatBubble({ m, mine, seen, showName, fallbackName }) {
-  const media = m.kind && m.kind !== "text" && m.media_path;
+function chatSnippet(m) {
+  if (!m) return "";
+  if (m.deleted_at) return "Message deleted";
+  if (m.kind === "image") return "📷 Photo";
+  if (m.kind === "voice") return "🎤 Voice message";
+  if (m.kind === "file") return `📎 ${m.meta?.name || "File"}`;
+  if (m.kind === "tracking") return `📦 ${m.meta?.tk || ""}`;
+  if (m.kind === "order") return `🛍 ${m.meta?.order_no || ""}`;
+  return m.body || "";
+}
+function ChatReplyBar({ m, onClose, label }) {
+  if (!m) return null;
   return (
-    <div className={`flex flex-col ${mine ? "items-end" : "items-start"}`}>
+    <div className="flex items-center gap-2 border-l-4 border-orange-500 bg-slate-50 px-3 py-2">
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-xs font-bold text-orange-600">{label}</p>
+        <p className="truncate text-[13px] text-slate-600">{chatSnippet(m)}</p>
+      </div>
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="Cancel reply"
+        className="grid h-8 w-8 place-items-center rounded-full text-slate-500 hover:bg-slate-200"
+      >
+        <Icons.X size={16} />
+      </button>
+    </div>
+  );
+}
+function ChatMsgMenu({ m, canDelete, onReply, onDelete, onClose }) {
+  if (!m) return null;
+  const copyable = (!m.kind || m.kind === "text") && !m.deleted_at;
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[300] flex items-end justify-center bg-slate-900/40 sm:items-center"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-xs overflow-hidden rounded-t-3xl bg-white pb-[env(safe-area-inset-bottom)] sm:rounded-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <p className="truncate border-b border-slate-100 px-5 py-3 text-sm text-slate-500">
+          {chatSnippet(m)}
+        </p>
+        {!m.deleted_at && (
+          <button
+            type="button"
+            onClick={onReply}
+            className="flex w-full items-center gap-3 px-5 py-3.5 text-left text-[15px] font-semibold text-slate-800 active:bg-slate-50"
+          >
+            <Icons.Reply size={18} /> Reply
+          </button>
+        )}
+        {copyable && (
+          <button
+            type="button"
+            onClick={() => {
+              navigator.clipboard?.writeText(m.body || "").catch(() => {});
+              onClose();
+            }}
+            className="flex w-full items-center gap-3 px-5 py-3.5 text-left text-[15px] font-semibold text-slate-800 active:bg-slate-50"
+          >
+            <Icons.Copy size={18} /> Copy
+          </button>
+        )}
+        {canDelete && !m.deleted_at && (
+          <button
+            type="button"
+            onClick={onDelete}
+            className="flex w-full items-center gap-3 px-5 py-3.5 text-left text-[15px] font-semibold text-red-600 active:bg-red-50"
+          >
+            <Icons.Trash2 size={18} /> Delete
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onClose}
+          className="w-full border-t border-slate-100 px-5 py-3.5 text-center text-[15px] font-semibold text-slate-500"
+        >
+          Cancel
+        </button>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+// One chat bubble. mine = sent by the viewer (yellow, right); otherwise white, left.
+function ChatBubble({
+  m,
+  mine,
+  seen,
+  showName,
+  fallbackName,
+  onOpenTk,
+  onOpenOrder,
+  replyMsg,
+  onMenu,
+}) {
+  const media = m.kind && m.kind !== "text" && m.media_path;
+  const tk = m.kind === "tracking" ? m.meta?.tk : null;
+  const deleted = !!m.deleted_at;
+  return (
+    <div
+      className={`group flex flex-col ${mine ? "items-end" : "items-start"}`}
+    >
       {!mine && showName && (
         <span className="mb-0.5 ml-1 text-[12px] font-medium text-slate-500">
           {m.sender_name || fallbackName}
         </span>
       )}
       <div
-        className={`max-w-[80%] rounded-[18px] px-3.5 py-2 text-[15px] leading-snug shadow-sm ${media && m.kind === "image" ? "p-1.5" : ""} ${mine ? "rounded-br-md bg-orange-500 text-white" : "rounded-bl-md bg-white text-slate-900"}`}
+        className={`flex max-w-[86%] items-center gap-1 ${mine ? "flex-row-reverse" : ""}`}
       >
-        {media ? (
-          <ChatMedia m={m} />
-        ) : (
-          <p className="whitespace-pre-wrap break-words">
-            {chatLinkify(
-              m.body,
-              mine
-                ? "underline break-all text-white"
-                : "underline break-all text-blue-600",
-            )}
-          </p>
-        )}
-        <p
-          className={`mt-0.5 flex items-center justify-end gap-1 text-[11px] ${mine ? "text-orange-100" : "text-slate-400"} ${media && m.kind === "image" ? "px-1.5 pb-0.5" : ""}`}
+        <div
+          className={`min-w-0 rounded-[18px] px-3.5 py-2 text-[15px] leading-snug shadow-sm ${media && m.kind === "image" ? "p-1.5" : ""} ${mine ? "rounded-br-md bg-orange-500 text-white" : "rounded-bl-md bg-white text-slate-900"}`}
         >
-          {chatClock(m.created_at)}
-          {mine &&
-            React.createElement(Icons.CheckCheck || Icons.Check, {
-              size: 14,
-              className: seen ? "text-white" : "text-orange-200",
-            })}
-        </p>
+          {!deleted && replyMsg && (
+            <div
+              className={`mb-1.5 rounded-lg border-l-4 px-2.5 py-1.5 text-[12px] ${mine ? "border-white/70 bg-black/10 text-white/90" : "border-orange-400 bg-slate-100 text-slate-600"}`}
+            >
+              <p className="font-bold">
+                {replyMsg.sender_role === "customer"
+                  ? replyMsg.sender_name || "Customer"
+                  : replyMsg.sender_name || "Support"}
+              </p>
+              <p className="line-clamp-2">{chatSnippet(replyMsg)}</p>
+            </div>
+          )}
+          {deleted ? (
+            <p className="flex items-center gap-1.5 text-[14px] italic opacity-75">
+              <Icons.Ban size={14} /> Message deleted
+            </p>
+          ) : m.kind === "order" && m.meta?.id ? (
+            <button
+              type="button"
+              onClick={() => onOpenOrder?.(m.meta.id)}
+              className="flex w-56 max-w-full items-center gap-3 rounded-xl bg-white/95 p-2.5 text-left text-slate-900 shadow-sm active:scale-[.98]"
+            >
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-emerald-100 text-emerald-600">
+                <Icons.ShoppingBag size={20} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[11px] font-medium text-slate-500">
+                  Shop order
+                </span>
+                <span className="block truncate font-mono text-[13px] font-bold">
+                  {m.meta.order_no}
+                </span>
+                <span className="mt-0.5 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                  {m.meta.status}
+                  {m.meta.total != null
+                    ? ` · ${m.meta.currency === "KHR" ? "៛" : "$"}${m.meta.total}`
+                    : ""}
+                </span>
+              </span>
+              <Icons.ChevronRight
+                size={16}
+                className="shrink-0 text-slate-400"
+              />
+            </button>
+          ) : tk ? (
+            <button
+              type="button"
+              onClick={() => onOpenTk?.(tk)}
+              className="flex w-56 max-w-full items-center gap-3 rounded-xl bg-white/95 p-2.5 text-left text-slate-900 shadow-sm active:scale-[.98]"
+            >
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-orange-100 text-orange-600">
+                <Icons.Package size={20} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[11px] font-medium text-slate-500">
+                  Tracking number
+                </span>
+                <span className="block truncate font-mono text-[13px] font-bold">
+                  {tk}
+                </span>
+                {m.meta?.status && (
+                  <span className="mt-0.5 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                    {m.meta.status}
+                  </span>
+                )}
+              </span>
+              <Icons.ChevronRight
+                size={16}
+                className="shrink-0 text-slate-400"
+              />
+            </button>
+          ) : media ? (
+            <ChatMedia m={m} />
+          ) : (
+            <p className="whitespace-pre-wrap break-words">
+              {chatLinkify(
+                m.body,
+                mine
+                  ? "underline break-all text-white"
+                  : "underline break-all text-blue-600",
+              )}
+            </p>
+          )}
+          <p
+            className={`mt-0.5 flex items-center justify-end gap-1 text-[11px] ${mine ? "text-orange-100" : "text-slate-400"} ${media && m.kind === "image" ? "px-1.5 pb-0.5" : ""}`}
+          >
+            {chatClock(m.created_at)}
+            {mine &&
+              React.createElement(Icons.CheckCheck || Icons.Check, {
+                size: 14,
+                className: seen ? "text-white" : "text-orange-200",
+              })}
+          </p>
+        </div>
+        {onMenu && !deleted && (
+          <button
+            type="button"
+            onClick={() => onMenu(m)}
+            aria-label="Message options"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-400 opacity-60 hover:bg-black/5 sm:opacity-0 sm:group-hover:opacity-100"
+          >
+            <Icons.MoreVertical size={16} />
+          </button>
+        )}
       </div>
     </div>
   );
@@ -32592,7 +32953,231 @@ function CustomerChatPage() {
   const [sending, setSending] = useState(false);
   const [recording, setRecording] = useState(false);
   const fileRef = useRef(null);
+  const [canned, setCanned] = useState([]);
+  const [cannedOpen, setCannedOpen] = useState(false);
+  const [cTitle, setCTitle] = useState("");
+  const [cBody, setCBody] = useState("");
+  const isSA = user?.role === SUPER_ADMIN;
+  const loadCanned = React.useCallback(async () => {
+    if (!supabase) return;
+    const { data } = await supabase
+      .from("support_canned")
+      .select("id,title,body")
+      .order("sort")
+      .order("created_at");
+    setCanned(data || []);
+  }, []);
+  useEffect(() => {
+    loadCanned();
+  }, [loadCanned]);
+  async function addCanned() {
+    if (!cTitle.trim() || !cBody.trim()) return;
+    const { error } = await supabase
+      .from("support_canned")
+      .insert({
+        title: cTitle.trim(),
+        body: cBody.trim(),
+        sort: canned.length + 10,
+      });
+    if (error) return emitCBToast("err", "Could not save", error.message);
+    setCTitle("");
+    setCBody("");
+    loadCanned();
+  }
+  async function delCanned(id) {
+    const { error } = await supabase
+      .from("support_canned")
+      .delete()
+      .eq("id", id);
+    if (error) return emitCBToast("err", "Could not delete", error.message);
+    loadCanned();
+  }
+  const [replyTo, setReplyTo] = useState(null);
+  const replyRef = useRef(null);
+  replyRef.current = replyTo;
+  const [menuMsg, setMenuMsg] = useState(null);
+  const [nowTick, setNowTick] = useState(Date.now());
+  const [slaMin, setSlaMin] = useState(15);
+  const [hits, setHits] = useState([]);
+  const [audit, setAudit] = useState([]);
+  useEffect(() => {
+    const t = setInterval(() => setNowTick(Date.now()), 30000);
+    return () => clearInterval(t);
+  }, []);
+  useEffect(() => {
+    if (!supabase) return;
+    supabase
+      .from("support_settings")
+      .select("sla_minutes")
+      .eq("id", 1)
+      .maybeSingle()
+      .then(({ data }) => data?.sla_minutes && setSlaMin(data.sla_minutes));
+  }, []);
+  // Remove attachments older than 90 days (storage can only be cleaned through the API).
+  useEffect(() => {
+    if (!supabase || !canReply) return;
+    (async () => {
+      const { data } = await supabase.rpc("chat_expired_media");
+      const paths = (data || []).map((r) => r.path).filter(Boolean);
+      if (!paths.length) return;
+      await supabase.storage.from(CHAT_BUCKET).remove(paths);
+      await supabase.rpc("chat_expire_media", { p_paths: paths });
+    })();
+  }, [canReply]);
+  const docRef = useRef(null);
+  const [info, setInfo] = useState(null);
+  const { typing, ping } = useChatTyping(sel, "staff");
   const [q, setQ] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [staffList, setStaffList] = useState([]);
+  const [setOpen, setSetOpen] = useState(false);
+  const [cfg, setCfg] = useState(null);
+  useEffect(() => {
+    if (!supabase) return;
+    supabase
+      .from("users")
+      .select("auth_user_id,name,status")
+      .not("auth_user_id", "is", null)
+      .order("name")
+      .limit(200)
+      .then(({ data }) =>
+        setStaffList(
+          (data || []).filter(
+            (u) => !u.status || String(u.status).toLowerCase() === "active",
+          ),
+        ),
+      );
+  }, []);
+  useEffect(() => {
+    const t = q.trim();
+    if (t.length < 2 || !supabase) {
+      setHits([]);
+      return undefined;
+    }
+    const h = setTimeout(async () => {
+      const { data } = await supabase.rpc("chat_staff_search", { p_q: t });
+      setHits(data || []);
+    }, 350);
+    return () => clearTimeout(h);
+  }, [q]);
+  const online = useCustomersOnline();
+  const [dir, setDir] = useState([]);
+  useEffect(() => {
+    if (filter !== "customers" || !supabase) return undefined;
+    let alive = true;
+    const run = async () => {
+      const t = q.trim().replace(/[,%()]/g, "");
+      let qb = supabase
+        .from("customers")
+        .select("id,name,customer_code,phone,avatar_url,last_seen_at")
+        .is("archived_at", null)
+        .order("last_seen_at", { ascending: false, nullsFirst: false })
+        .limit(150);
+      if (t.length >= 2)
+        qb = qb.or(
+          `name.ilike.%${t}%,customer_code.ilike.%${t}%,phone.ilike.%${t}%`,
+        );
+      const { data } = await qb;
+      if (alive) setDir(data || []);
+    };
+    const h = setTimeout(run, q ? 300 : 0);
+    const iv = setInterval(run, 20000);
+    return () => {
+      alive = false;
+      clearTimeout(h);
+      clearInterval(iv);
+    };
+  }, [filter, q]);
+  async function openCustomer(c) {
+    const ex = chats.find((x) => x.customer_id === c.id);
+    if (ex) {
+      setFilter("all");
+      setSel(ex.id);
+      return;
+    }
+    if (!canReply)
+      return emitCBToast("err", "No permission", "You cannot start a chat.");
+    const { data, error } = await supabase.rpc("chat_staff_open", {
+      p_customer: c.id,
+    });
+    if (error) return emitCBToast("err", "Could not open chat", error.message);
+    await loadChats();
+    setFilter("all");
+    setSel(data);
+  }
+  async function openSettings() {
+    const { data } = await supabase
+      .from("support_settings")
+      .select("*")
+      .eq("id", 1)
+      .maybeSingle();
+    setCfg(data || null);
+    setSetOpen(true);
+    const { data: a } = await supabase
+      .from("support_audit")
+      .select("id,at,actor_name,action,detail")
+      .order("id", { ascending: false })
+      .limit(30);
+    setAudit(a || []);
+  }
+  function exportCsv() {
+    if (!cur || !msgs.length) return;
+    const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const rows = [["Time", "From", "Name", "Type", "Message"]].concat(
+      msgs.map((m) => [
+        new Date(m.created_at).toLocaleString(),
+        m.sender_role,
+        m.sender_name || "",
+        m.kind || "text",
+        chatSnippet(m),
+      ]),
+    );
+    const blob = new Blob(
+      ["\ufeff" + rows.map((r) => r.map(esc).join(",")).join("\r\n")],
+      { type: "text/csv;charset=utf-8" },
+    );
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `chat-${cur.customers?.customer_code || "customer"}-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+  async function saveSettings() {
+    const { error } = await supabase
+      .from("support_settings")
+      .update({
+        auto_enabled: cfg.auto_enabled,
+        work_start: cfg.work_start,
+        work_end: cfg.work_end,
+        work_days: cfg.work_days,
+        auto_text: cfg.auto_text,
+        tg_alert: cfg.tg_alert,
+        sla_minutes: Math.max(1, Number(cfg.sla_minutes) || 15),
+      })
+      .eq("id", 1);
+    if (error) return emitCBToast("err", "Could not save", error.message);
+    emitCBToast("ok", "Saved", "Chat settings updated.");
+    setSlaMin(Math.max(1, Number(cfg.sla_minutes) || 15));
+    setSetOpen(false);
+  }
+  async function setStatus(id, status) {
+    const { error } = await supabase.rpc("chat_staff_set_status", {
+      p_chat: id,
+      p_status: status,
+    });
+    if (error) return emitCBToast("err", "Could not update", error.message);
+    setChats((c) => c.map((x) => (x.id === id ? { ...x, status } : x)));
+  }
+  async function assign(id, uid) {
+    const { error } = await supabase.rpc("chat_staff_assign", {
+      p_chat: id,
+      p_user: uid || null,
+    });
+    if (error) return emitCBToast("err", "Could not assign", error.message);
+    loadChats();
+  }
   const [err, setErr] = useState("");
   const selRef = useRef(null);
   selRef.current = sel;
@@ -32603,7 +33188,7 @@ function CustomerChatPage() {
     const { data, error } = await supabase
       .from("support_chats")
       .select(
-        "id,customer_id,last_message_at,last_preview,last_sender,staff_unread,customer_unread,customers(name,customer_code,phone,avatar_url)",
+        "id,customer_id,last_message_at,last_preview,last_sender,staff_unread,customer_unread,customer_read_at,status,assigned_to,assigned_name,rating,customers(name,customer_code,phone,avatar_url,balance,last_seen_at)",
       )
       .order("last_message_at", { ascending: false })
       .limit(300);
@@ -32618,7 +33203,7 @@ function CustomerChatPage() {
     const { data } = await supabase
       .from("support_messages")
       .select(
-        "id,sender_role,sender_name,body,created_at,kind,media_path,media_secs",
+        "id,sender_role,sender_name,body,created_at,kind,media_path,media_secs,meta,reply_to,deleted_at",
       )
       .eq("chat_id", id)
       .order("created_at", { ascending: true })
@@ -32658,6 +33243,16 @@ function CustomerChatPage() {
           }
         },
       )
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "support_messages" },
+        (e) => {
+          if (e.new?.id && e.new.chat_id === selRef.current)
+            setMsgs((m) =>
+              m.map((x) => (x.id === e.new.id ? { ...x, ...e.new } : x)),
+            );
+        },
+      )
       .subscribe();
     return () => {
       clearInterval(t);
@@ -32678,6 +33273,10 @@ function CustomerChatPage() {
 
   const cur = chats.find((c) => c.id === sel);
   const shown = chats.filter((c) => {
+    if (filter === "customers") return false;
+    if (filter === "open" && c.status === "resolved") return false;
+    if (filter === "resolved" && c.status !== "resolved") return false;
+    if (filter === "mine" && c.assigned_to !== user?.id) return false;
     const t = q.trim().toLowerCase();
     if (!t) return true;
     const cu = c.customers || {};
@@ -32688,41 +33287,45 @@ function CustomerChatPage() {
     );
   });
 
-  async function send() {
-    const body = text.trim();
-    if (!body || sending || !sel) return;
-    setSending(true);
-    const { data, error } = await supabase.rpc("chat_staff_send", {
-      p_chat: sel,
-      p_body: body,
-    });
-    setSending(false);
-    if (error) return emitCBToast("err", "Could not send", error.message);
-    setText("");
-    if (data?.id)
-      setMsgs((m) => (m.some((x) => x.id === data.id) ? m : [...m, data]));
-    loadChats();
-  }
-
-  async function sendMedia(kind, blob, type, ext, secs) {
+  async function sendAny(args) {
     if (!sel) return;
     setSending(true);
     try {
-      const path = await chatUploadMedia(sel, blob, type, ext);
-      const { data, error } = await supabase.rpc("chat_staff_send_media", {
+      const { data, error } = await supabase.rpc("chat_staff_send_ex", {
         p_chat: sel,
-        p_kind: kind,
-        p_path: path,
-        p_secs: secs ?? null,
+        p_kind: args.kind || "text",
+        p_body: args.body ?? null,
+        p_path: args.path ?? null,
+        p_secs: args.secs ?? null,
+        p_reply: replyRef.current?.id || null,
+        p_meta: args.meta ?? null,
       });
       if (error) throw error;
+      setReplyTo(null);
       if (data?.id)
         setMsgs((m) => (m.some((x) => x.id === data.id) ? m : [...m, data]));
       loadChats();
+      return true;
+    } catch (e) {
+      emitCBToast("err", "Could not send", e?.message || "Upload failed.");
+      return false;
+    } finally {
+      setSending(false);
+    }
+  }
+  async function send() {
+    const body = text.trim();
+    if (!body || sending || !sel) return;
+    if (await sendAny({ kind: "text", body })) setText("");
+  }
+  async function sendMedia(kind, blob, type, ext, secs) {
+    if (!sel) return;
+    try {
+      const path = await chatUploadMedia(sel, blob, type, ext);
+      await sendAny({ kind, path, secs });
     } catch (e) {
       emitCBToast("err", "Could not send", e?.message || "Upload failed.");
     }
-    setSending(false);
   }
   async function pickImage(e) {
     const f = e.target.files?.[0];
@@ -32731,6 +33334,67 @@ function CustomerChatPage() {
     const r = await chatPrepareImage(f);
     sendMedia("image", r.blob, r.type, r.ext);
   }
+  async function pickDoc(e) {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    const info = chatFileInfo(f);
+    if (!info) return;
+    if (info.error) return emitCBToast("err", "File not sent", info.error);
+    try {
+      const path = await chatUploadMedia(sel, f, f.type, info.ext);
+      await sendAny({ kind: "file", path, meta: info.meta });
+    } catch (er) {
+      emitCBToast("err", "Could not send", er?.message || "Upload failed.");
+    }
+  }
+  async function deleteMsg(m) {
+    setMenuMsg(null);
+    await chatRemoveStored(m.media_path);
+    const { error } = await supabase.rpc("chat_delete_message", {
+      p_msg: m.id,
+    });
+    if (error) return emitCBToast("err", "Could not delete", error.message);
+    setMsgs((l) =>
+      l.map((x) =>
+        x.id === m.id
+          ? {
+              ...x,
+              deleted_at: new Date().toISOString(),
+              kind: "text",
+              media_path: null,
+              body: "Message deleted",
+            }
+          : x,
+      ),
+    );
+    loadChats();
+  }
+  // Customer info panel (right column)
+  useEffect(() => {
+    setInfo(null);
+    const cid = chats.find((c) => c.id === sel)?.customer_id;
+    if (!cid || !supabase) return;
+    let alive = true;
+    (async () => {
+      const [{ data: pk }, { count }] = await Promise.all([
+        supabase
+          .from("packages")
+          .select("tk,status")
+          .eq("customer_id", cid)
+          .order("created_at", { ascending: false })
+          .limit(6),
+        supabase
+          .from("packages")
+          .select("id", { count: "exact", head: true })
+          .eq("customer_id", cid)
+          .neq("status", "Completed"),
+      ]);
+      if (alive) setInfo({ pk: pk || [], active: count || 0 });
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [sel]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="space-y-4">
@@ -32738,8 +33402,19 @@ function CustomerChatPage() {
         title="Customer Chat"
         subtitle="Messages from customers (Home → Chat with us). Replies also send a push notification."
         actions={
-          <span className="inline-flex items-center rounded-full bg-blue-600 px-3 py-1 text-xs font-bold text-white">
-            {chats.length} {chats.length === 1 ? "chat" : "chats"}
+          <span className="inline-flex items-center gap-2">
+            <span className="inline-flex items-center rounded-full bg-blue-600 px-3 py-1 text-xs font-bold text-white">
+              {chats.length} {chats.length === 1 ? "chat" : "chats"}
+            </span>
+            {user?.role === SUPER_ADMIN && (
+              <button
+                type="button"
+                onClick={openSettings}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <Icons.Settings size={14} /> Chat settings
+              </button>
+            )}
           </span>
         }
       />
@@ -32748,19 +33423,235 @@ function CustomerChatPage() {
           {err}
         </p>
       )}
-      <div className="grid h-[calc(100dvh-230px)] min-h-[420px] overflow-hidden rounded-2xl border border-slate-200 bg-white md:grid-cols-[320px_1fr]">
+      {setOpen && cfg && (
+        <AppModal
+          title="Chat settings"
+          subtitle="Auto-reply, working hours and staff alerts for Customer Chat."
+          maxW="max-w-xl"
+          className="cbx-modal-fin"
+          onClose={() => setSetOpen(false)}
+          onSubmit={(e) => {
+            e.preventDefault();
+            saveSettings();
+          }}
+          submitLabel="Save"
+        >
+          <div className="cbx-fin-form flex flex-col gap-5">
+            <label className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 px-4 py-3 text-[15px] font-semibold text-slate-900">
+              Auto-reply outside working hours
+              <input
+                type="checkbox"
+                checked={!!cfg.auto_enabled}
+                onChange={(e) =>
+                  setCfg({ ...cfg, auto_enabled: e.target.checked })
+                }
+                className="h-5 w-5 accent-blue-600"
+              />
+            </label>
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className={LABEL_CLS}>Work starts</label>
+                <input
+                  type="time"
+                  value={String(cfg.work_start).slice(0, 5)}
+                  onChange={(e) =>
+                    setCfg({ ...cfg, work_start: e.target.value })
+                  }
+                  className={`${INPUT_CLS} border-mist-200`}
+                />
+              </div>
+              <div>
+                <label className={LABEL_CLS}>Work ends</label>
+                <input
+                  type="time"
+                  value={String(cfg.work_end).slice(0, 5)}
+                  onChange={(e) => setCfg({ ...cfg, work_end: e.target.value })}
+                  className={`${INPUT_CLS} border-mist-200`}
+                />
+              </div>
+            </div>
+            <div>
+              <label className={LABEL_CLS}>Working days (Cambodia time)</label>
+              <div className="mt-2 flex gap-1.5">
+                {[
+                  [1, "Mon"],
+                  [2, "Tue"],
+                  [3, "Wed"],
+                  [4, "Thu"],
+                  [5, "Fri"],
+                  [6, "Sat"],
+                  [7, "Sun"],
+                ].map(([d, l]) => {
+                  const on = (cfg.work_days || []).includes(d);
+                  return (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() =>
+                        setCfg({
+                          ...cfg,
+                          work_days: on
+                            ? cfg.work_days.filter((x) => x !== d)
+                            : [...(cfg.work_days || []), d].sort(),
+                        })
+                      }
+                      className={`h-10 flex-1 rounded-lg text-sm font-semibold ${on ? "bg-slate-900 text-white" : "border border-slate-200 bg-white text-slate-500"}`}
+                    >
+                      {l}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div>
+              <label className={LABEL_CLS}>Auto-reply message</label>
+              <textarea
+                value={cfg.auto_text}
+                onChange={(e) => setCfg({ ...cfg, auto_text: e.target.value })}
+                rows={4}
+                maxLength={1000}
+                className={`${INPUT_CLS} border-mist-200`}
+              />
+            </div>
+            <div>
+              <label className={LABEL_CLS}>
+                Remind staff if a customer waits longer than (minutes)
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={240}
+                value={cfg.sla_minutes ?? 15}
+                onChange={(e) =>
+                  setCfg({ ...cfg, sla_minutes: e.target.value })
+                }
+                className={`${INPUT_CLS} border-mist-200`}
+              />
+            </div>
+            <label className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 px-4 py-3 text-[15px] font-semibold text-slate-900">
+              Telegram alert to staff group on new customer message
+              <input
+                type="checkbox"
+                checked={!!cfg.tg_alert}
+                onChange={(e) => setCfg({ ...cfg, tg_alert: e.target.checked })}
+                className="h-5 w-5 shrink-0 accent-blue-600"
+              />
+            </label>
+            <div>
+              <label className={LABEL_CLS}>Recent activity</label>
+              <div className="mt-2 max-h-36 space-y-1.5 overflow-y-auto rounded-lg border border-slate-200 p-3 text-[13px] text-slate-600">
+                {audit.map((a) => (
+                  <p key={a.id}>
+                    <span className="text-slate-400">
+                      {new Date(a.at).toLocaleString()}
+                    </span>{" "}
+                    ·{" "}
+                    <b className="text-slate-800">{a.actor_name || "Staff"}</b>{" "}
+                    {String(a.action).replace(/_/g, " ")}
+                    {a.detail ? ` — ${a.detail}` : ""}
+                  </p>
+                ))}
+                {!audit.length && (
+                  <p className="text-slate-400">No activity yet.</p>
+                )}
+              </div>
+            </div>
+          </div>
+        </AppModal>
+      )}
+      <div
+        className={`grid h-[calc(100dvh-230px)] min-h-[420px] overflow-hidden rounded-2xl border border-slate-200 bg-white md:grid-cols-[320px_1fr] ${cur ? "xl:grid-cols-[320px_1fr_290px]" : ""}`}
+      >
         <div
           className={`${sel ? "hidden md:flex" : "flex"} min-h-0 flex-col border-r border-slate-100`}
         >
           <div className="border-b border-slate-100 p-3">
             <input
+              style={{ outline: "none", boxShadow: "none" }}
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Search name, ID or phone"
-              className="h-10 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-blue-500"
+              placeholder="Search name, ID, phone or message"
+              className="h-10 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-slate-400"
             />
+            <div className="mt-2 flex gap-1">
+              {[
+                ["all", "All"],
+                ["open", "Open"],
+                ["mine", "Mine"],
+                ["resolved", "Resolved"],
+                ["customers", "Customers"],
+              ].map(([k, l]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setFilter(k)}
+                  className={`flex-1 rounded-lg px-2 py-1 text-xs font-semibold ${filter === k ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+                >
+                  {l}
+                  {k === "customers" && online.size > 0 && (
+                    <span className="ml-1 rounded-full bg-green-500 px-1.5 text-[10px] font-bold text-white">
+                      {online.size}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">
+            {filter === "customers" &&
+              [...dir]
+                .sort(
+                  (a, b) =>
+                    (online.has(b.id) ? 1 : 0) - (online.has(a.id) ? 1 : 0) ||
+                    new Date(b.last_seen_at || 0) -
+                      new Date(a.last_seen_at || 0),
+                )
+                .map((c) => {
+                  const on = online.has(c.id);
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => openCustomer(c)}
+                      className="flex w-full items-center gap-3 border-b border-slate-50 px-4 py-2.5 text-left hover:bg-slate-50"
+                    >
+                      <span className="relative shrink-0">
+                        <span className="relative grid h-10 w-10 place-items-center overflow-hidden rounded-full bg-blue-100 text-sm font-bold text-blue-700">
+                          <UserAvatar
+                            url={c.avatar_url}
+                            initials={nameInitials(c.name)}
+                          />
+                        </span>
+                        <OnlineDot on={on} />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold text-slate-900">
+                          {c.name || "Customer"}
+                          {c.customer_code ? (
+                            <span className="font-normal text-slate-400">
+                              {" "}
+                              · {c.customer_code}
+                            </span>
+                          ) : null}
+                        </span>
+                        <span
+                          className={`block truncate text-xs ${on ? "font-semibold text-green-600" : "text-slate-500"}`}
+                        >
+                          {chatSeenLabel(c.last_seen_at, on)}
+                        </span>
+                      </span>
+                      <Icons.MessageCircle
+                        size={16}
+                        className="shrink-0 text-slate-300"
+                      />
+                    </button>
+                  );
+                })}
+            {filter === "customers" && !dir.length && (
+              <p className="px-4 py-10 text-center text-sm text-slate-400">
+                No customers found.
+              </p>
+            )}
             {shown.map((c) => {
               const cu = c.customers || {};
               return (
@@ -32770,11 +33661,14 @@ function CustomerChatPage() {
                   onClick={() => setSel(c.id)}
                   className={`flex w-full items-start gap-3 border-b border-slate-50 px-4 py-3 text-left hover:bg-slate-50 ${sel === c.id ? "bg-blue-50/60" : ""}`}
                 >
-                  <span className="relative grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-full bg-blue-100 text-sm font-bold text-blue-700">
-                    <UserAvatar
-                      url={cu.avatar_url}
-                      initials={nameInitials(cu.name)}
-                    />
+                  <span className="relative shrink-0">
+                    <span className="relative grid h-10 w-10 place-items-center overflow-hidden rounded-full bg-blue-100 text-sm font-bold text-blue-700">
+                      <UserAvatar
+                        url={cu.avatar_url}
+                        initials={nameInitials(cu.name)}
+                      />
+                    </span>
+                    <OnlineDot on={online.has(c.customer_id)} />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center justify-between gap-2">
@@ -32793,6 +33687,27 @@ function CustomerChatPage() {
                     </span>
                     <span className="mt-0.5 flex items-center justify-between gap-2">
                       <span className="truncate text-[13px] text-slate-500">
+                        {c.status === "resolved" && (
+                          <span className="mr-1 rounded bg-green-100 px-1.5 py-0.5 text-[10px] font-bold text-green-700">
+                            Resolved
+                          </span>
+                        )}
+                        {c.status !== "resolved" &&
+                          c.last_sender === "customer" &&
+                          nowTick - new Date(c.last_message_at).getTime() >
+                            slaMin * 60000 && (
+                            <span className="mr-1 rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700">
+                              Waiting{" "}
+                              {chatWaitLabel(
+                                nowTick - new Date(c.last_message_at).getTime(),
+                              )}
+                            </span>
+                          )}
+                        {c.assigned_name && (
+                          <span className="mr-1 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700">
+                            {c.assigned_name}
+                          </span>
+                        )}
                         {c.last_sender === "staff" ? "You: " : ""}
                         {c.last_preview}
                       </span>
@@ -32806,7 +33721,37 @@ function CustomerChatPage() {
                 </button>
               );
             })}
-            {!shown.length && (
+            {hits.length > 0 && (
+              <div className="border-t border-slate-100 bg-slate-50/60 pb-2">
+                <p className="px-4 pb-1 pt-3 text-[11px] font-bold uppercase tracking-wide text-slate-400">
+                  Messages matching "{q.trim()}"
+                </p>
+                {hits.map((h) => {
+                  const ch = chats.find((c) => c.id === h.chat_id);
+                  return (
+                    <button
+                      key={h.msg_id}
+                      type="button"
+                      onClick={() => setSel(h.chat_id)}
+                      className="block w-full px-4 py-2 text-left hover:bg-white"
+                    >
+                      <span className="flex justify-between gap-2 text-xs">
+                        <span className="truncate font-semibold text-slate-700">
+                          {ch?.customers?.name || "Customer"}
+                        </span>
+                        <span className="shrink-0 text-slate-400">
+                          {chatDay(h.created_at)}
+                        </span>
+                      </span>
+                      <span className="line-clamp-2 text-[13px] text-slate-500">
+                        {h.snippet}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {filter !== "customers" && !shown.length && !hits.length && (
               <p className="px-4 py-10 text-center text-sm text-slate-400">
                 No chats yet.
               </p>
@@ -32834,16 +33779,69 @@ function CustomerChatPage() {
                   <p className="truncate font-semibold text-slate-900">
                     {cur.customers?.name || "Customer"}
                   </p>
-                  <p className="truncate text-xs text-slate-500">
-                    {[
-                      cur.customers?.customer_code &&
-                        `ID ${cur.customers.customer_code}`,
-                      cur.customers?.phone,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
+                  <p
+                    className={`truncate text-xs ${typing || online.has(cur.customer_id) ? "font-semibold text-green-600" : "text-slate-500"}`}
+                  >
+                    {typing
+                      ? "typing…"
+                      : `${chatSeenLabel(cur.customers?.last_seen_at, online.has(cur.customer_id))} · ${[cur.customers?.customer_code && `ID ${cur.customers.customer_code}`, cur.customers?.phone].filter(Boolean).join(" · ")}`}
                   </p>
                 </div>
+                {cur.rating ? (
+                  <span
+                    className="shrink-0 text-sm text-amber-500"
+                    title="Customer rating"
+                  >
+                    {"★".repeat(cur.rating)}
+                    <span className="text-slate-300">
+                      {"★".repeat(5 - cur.rating)}
+                    </span>
+                  </span>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={exportCsv}
+                  title="Export chat (CSV)"
+                  aria-label="Export chat"
+                  className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
+                >
+                  <Icons.Download size={15} />
+                </button>
+                {canReply && (
+                  <>
+                    <select
+                      value={cur.assigned_to || ""}
+                      onChange={(e) => assign(cur.id, e.target.value)}
+                      className="h-8 max-w-[140px] rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700 outline-none"
+                      title="Assign to"
+                    >
+                      <option value="">Unassigned</option>
+                      {user?.id &&
+                        !staffList.some((u) => u.auth_user_id === user.id) && (
+                          <option value={user.id}>Me</option>
+                        )}
+                      {staffList.map((u) => (
+                        <option key={u.auth_user_id} value={u.auth_user_id}>
+                          {u.auth_user_id === user?.id
+                            ? `${u.name} (me)`
+                            : u.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setStatus(
+                          cur.id,
+                          cur.status === "resolved" ? "open" : "resolved",
+                        )
+                      }
+                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${cur.status === "resolved" ? "border border-slate-200 text-slate-700 hover:bg-slate-50" : "bg-green-600 text-white hover:bg-green-700"}`}
+                    >
+                      {cur.status === "resolved" ? "Reopen" : "Mark resolved"}
+                    </button>
+                  </>
+                )}
                 {cur.customers?.customer_code && (
                   <button
                     type="button"
@@ -32876,81 +33874,228 @@ function CustomerChatPage() {
                       <ChatBubble
                         m={m}
                         mine={mine}
-                        seen={cur.customer_unread === 0}
+                        seen={
+                          !!cur.customer_read_at &&
+                          new Date(m.created_at) <=
+                            new Date(cur.customer_read_at)
+                        }
                         showName
                         fallbackName="Customer"
+                        onOpenTk={(t) =>
+                          navigate(`/packages/${encodeURIComponent(t)}`)
+                        }
+                        replyMsg={
+                          m.reply_to
+                            ? msgs.find((x) => x.id === m.reply_to)
+                            : null
+                        }
+                        onOpenOrder={(id) => navigate(`/shop/orders/${id}`)}
+                        onMenu={canReply ? setMenuMsg : undefined}
                       />
                     </React.Fragment>
                   );
                 })}
+                {typing && <TypingDots />}
                 <div ref={endRef} />
               </div>
+              <ChatMsgMenu
+                m={menuMsg}
+                canDelete={menuMsg?.sender_role === "staff"}
+                onClose={() => setMenuMsg(null)}
+                onReply={() => {
+                  setReplyTo(menuMsg);
+                  setMenuMsg(null);
+                }}
+                onDelete={() => deleteMsg(menuMsg)}
+              />
               {canReply ? (
-                <div className="flex items-end gap-2 border-t border-slate-100 p-3">
-                  {recording ? (
-                    <ChatRecorder
-                      accent="bg-blue-600"
-                      onCancel={() => setRecording(false)}
-                      onSend={(r) => {
-                        setRecording(false);
-                        sendMedia("voice", r.blob, r.type, r.ext, r.secs);
-                      }}
-                    />
-                  ) : (
-                    <>
-                      <input
-                        ref={fileRef}
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={pickImage}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => fileRef.current?.click()}
-                        disabled={sending}
-                        aria-label="Send photo"
-                        className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-slate-500 hover:bg-slate-100 disabled:opacity-40"
-                      >
-                        <Icons.ImagePlus size={20} />
-                      </button>
-                      <textarea
-                        value={text}
-                        onChange={(e) => setText(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" && !e.shiftKey) {
-                            e.preventDefault();
-                            send();
-                          }
+                <div className="border-t border-slate-100">
+                  <ChatReplyBar
+                    m={replyTo}
+                    label={`Replying to ${replyTo?.sender_role === "customer" ? replyTo?.sender_name || "customer" : "your message"}`}
+                    onClose={() => setReplyTo(null)}
+                  />
+                  <div className="flex items-end gap-2 p-3">
+                    {recording ? (
+                      <ChatRecorder
+                        accent="bg-blue-600"
+                        onCancel={() => setRecording(false)}
+                        onSend={(r) => {
+                          setRecording(false);
+                          sendMedia("voice", r.blob, r.type, r.ext, r.secs);
                         }}
-                        rows={2}
-                        maxLength={2000}
-                        placeholder="Type a reply… (Enter to send, Shift+Enter for a new line)"
-                        className="max-h-32 min-h-[44px] flex-1 resize-none rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-blue-500"
                       />
-                      {text.trim() ? (
+                    ) : (
+                      <>
+                        <input
+                          ref={fileRef}
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={pickImage}
+                        />
                         <button
                           type="button"
-                          onClick={send}
+                          onClick={() => fileRef.current?.click()}
                           disabled={sending}
-                          className="grid h-11 w-11 place-items-center rounded-xl bg-blue-600 text-white disabled:opacity-40"
-                          aria-label="Send"
+                          aria-label="Send photo"
+                          className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-slate-500 hover:bg-slate-100 disabled:opacity-40"
                         >
-                          <Icons.Send size={18} />
+                          <Icons.ImagePlus size={20} />
                         </button>
-                      ) : (
+                        <input
+                          ref={docRef}
+                          type="file"
+                          accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.zip"
+                          className="hidden"
+                          onChange={pickDoc}
+                        />
                         <button
                           type="button"
-                          onClick={() => setRecording(true)}
+                          onClick={() => docRef.current?.click()}
                           disabled={sending}
-                          aria-label="Record voice message"
-                          className="grid h-11 w-11 place-items-center rounded-xl bg-blue-600 text-white disabled:opacity-40"
+                          aria-label="Send file"
+                          title="Send file"
+                          className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-slate-500 hover:bg-slate-100 disabled:opacity-40"
                         >
-                          <Icons.Mic size={18} />
+                          <Icons.Paperclip size={20} />
                         </button>
-                      )}
-                    </>
-                  )}
+                        <div className="relative">
+                          <button
+                            type="button"
+                            onClick={() => setCannedOpen((v) => !v)}
+                            aria-label="Quick replies"
+                            title="Quick replies"
+                            className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl hover:bg-slate-100 ${cannedOpen ? "bg-orange-50 text-orange-600" : "text-slate-500"}`}
+                          >
+                            <Icons.Zap size={20} />
+                          </button>
+                          {cannedOpen && (
+                            <div className="absolute bottom-14 left-0 z-20 w-80 rounded-2xl border border-slate-200 bg-white p-2 shadow-xl">
+                              <p className="px-2 pb-1 pt-0.5 text-xs font-bold uppercase tracking-wide text-slate-400">
+                                Quick replies
+                              </p>
+                              <div className="max-h-56 overflow-y-auto">
+                                {canned.map((c) => (
+                                  <div
+                                    key={c.id}
+                                    className="group flex items-start gap-1 rounded-xl hover:bg-slate-50"
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setText((t) =>
+                                          t ? `${t} ${c.body}` : c.body,
+                                        );
+                                        setCannedOpen(false);
+                                      }}
+                                      className="min-w-0 flex-1 px-2 py-2 text-left"
+                                    >
+                                      <span className="block text-sm font-semibold text-slate-800">
+                                        {c.title}
+                                      </span>
+                                      <span className="line-clamp-2 text-xs text-slate-500">
+                                        {c.body}
+                                      </span>
+                                    </button>
+                                    {isSA && (
+                                      <button
+                                        type="button"
+                                        onClick={() => delCanned(c.id)}
+                                        aria-label="Delete"
+                                        className="mt-2 grid h-7 w-7 place-items-center rounded-lg text-slate-300 hover:bg-red-50 hover:text-red-500"
+                                      >
+                                        <Icons.Trash2 size={14} />
+                                      </button>
+                                    )}
+                                  </div>
+                                ))}
+                                {!canned.length && (
+                                  <p className="px-2 py-3 text-center text-xs text-slate-400">
+                                    No quick replies yet.
+                                  </p>
+                                )}
+                              </div>
+                              {isSA && (
+                                <div className="mt-1 space-y-1.5 border-t border-slate-100 p-2">
+                                  <input
+                                    style={{
+                                      outline: "none",
+                                      boxShadow: "none",
+                                    }}
+                                    value={cTitle}
+                                    onChange={(e) => setCTitle(e.target.value)}
+                                    maxLength={60}
+                                    placeholder="Title"
+                                    className="h-9 w-full rounded-lg border border-slate-200 px-2.5 text-sm outline-none focus:border-slate-400"
+                                  />
+                                  <textarea
+                                    style={{
+                                      outline: "none",
+                                      boxShadow: "none",
+                                    }}
+                                    value={cBody}
+                                    onChange={(e) => setCBody(e.target.value)}
+                                    maxLength={1000}
+                                    rows={2}
+                                    placeholder="Message"
+                                    className="w-full resize-none rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm outline-none focus:border-slate-400"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={addCanned}
+                                    disabled={!cTitle.trim() || !cBody.trim()}
+                                    className="h-9 w-full rounded-lg bg-blue-600 text-sm font-semibold text-white disabled:opacity-40"
+                                  >
+                                    Add quick reply
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                        <textarea
+                          style={{ outline: "none", boxShadow: "none" }}
+                          value={text}
+                          onChange={(e) => {
+                            setText(e.target.value);
+                            ping();
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" && !e.shiftKey) {
+                              e.preventDefault();
+                              send();
+                            }
+                          }}
+                          rows={2}
+                          maxLength={2000}
+                          placeholder="Type a reply… (Enter to send, Shift+Enter for a new line)"
+                          className="max-h-32 min-h-[44px] flex-1 resize-none rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-slate-400"
+                        />
+                        {text.trim() ? (
+                          <button
+                            type="button"
+                            onClick={send}
+                            disabled={sending}
+                            className="grid h-11 w-11 place-items-center rounded-xl bg-blue-600 text-white disabled:opacity-40"
+                            aria-label="Send"
+                          >
+                            <Icons.Send size={18} />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setRecording(true)}
+                            disabled={sending}
+                            aria-label="Record voice message"
+                            className="grid h-11 w-11 place-items-center rounded-xl bg-blue-600 text-white disabled:opacity-40"
+                          >
+                            <Icons.Mic size={18} />
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
                 </div>
               ) : (
                 <p className="border-t border-slate-100 p-3 text-center text-xs text-slate-400">
@@ -32960,6 +34105,96 @@ function CustomerChatPage() {
             </>
           )}
         </div>
+        {cur && (
+          <aside className="hidden min-h-0 flex-col gap-4 overflow-y-auto border-l border-slate-100 p-4 xl:flex">
+            <div className="flex flex-col items-center text-center">
+              <span className="relative grid h-16 w-16 place-items-center overflow-hidden rounded-full bg-blue-100 text-lg font-bold text-blue-700">
+                <UserAvatar
+                  url={cur.customers?.avatar_url}
+                  initials={nameInitials(cur.customers?.name)}
+                />
+              </span>
+              <p className="mt-2 font-bold text-slate-900">
+                {cur.customers?.name || "Customer"}
+              </p>
+              <p className="text-xs text-slate-500">
+                {[
+                  cur.customers?.customer_code &&
+                    `ID ${cur.customers.customer_code}`,
+                  cur.customers?.phone,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+              {cur.customers?.phone && (
+                <a
+                  href={`tel:${cur.customers.phone}`}
+                  className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <Icons.Phone size={13} /> Call
+                </a>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-xl bg-slate-50 p-3 text-center">
+                <p className="text-2xl font-extrabold text-slate-900">
+                  {info ? info.active : "…"}
+                </p>
+                <p className="text-xs font-medium text-slate-500">
+                  Active shipments
+                </p>
+              </div>
+              <div className="rounded-xl bg-slate-50 p-3 text-center">
+                <p className="text-2xl font-extrabold text-slate-900">
+                  ${Number(cur.customers?.balance || 0).toFixed(2)}
+                </p>
+                <p className="text-xs font-medium text-slate-500">
+                  Wallet balance
+                </p>
+              </div>
+            </div>
+            <div>
+              <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-slate-400">
+                Recent parcels
+              </p>
+              <div className="space-y-1">
+                {info?.pk?.map((x) => (
+                  <button
+                    key={x.tk}
+                    type="button"
+                    onClick={() =>
+                      navigate(`/packages/${encodeURIComponent(x.tk)}`)
+                    }
+                    className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-slate-50"
+                  >
+                    <span className="truncate font-mono text-[12px] font-semibold text-slate-800">
+                      {x.tk}
+                    </span>
+                    <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                      {x.status}
+                    </span>
+                  </button>
+                ))}
+                {info && !info.pk.length && (
+                  <p className="text-xs text-slate-400">No parcels yet.</p>
+                )}
+              </div>
+            </div>
+            {cur.customers?.customer_code && (
+              <button
+                type="button"
+                onClick={() =>
+                  navigate(
+                    `/shipment-lookup?q=${encodeURIComponent(cur.customers.customer_code)}`,
+                  )
+                }
+                className="rounded-lg bg-blue-600 py-2 text-xs font-semibold text-white"
+              >
+                All shipments
+              </button>
+            )}
+          </aside>
+        )}
       </div>
     </div>
   );
@@ -49339,6 +50574,43 @@ const CustomerApp = (() => {
   function Shell() {
     const { me, toast, loading, refreshMoney, tr } = useApp();
     const { pathname } = useLocation();
+    // "Last seen" + live online dot for Admin → Customer Chat (Realtime presence).
+    useEffect(() => {
+      if (!supabase || !me) return undefined;
+      let alive = true;
+      let ch = null;
+      let timer = null;
+      let onVis = null;
+      (async () => {
+        const touch = async () => (await supabase.rpc("customer_touch")).data;
+        const id = await touch();
+        if (!alive || !id) return;
+        ch = supabase.channel("customers-online", {
+          config: { presence: { key: id } },
+        });
+        ch.subscribe((st) => {
+          if (st === "SUBSCRIBED" && document.visibilityState === "visible")
+            ch.track({ at: Date.now() });
+        });
+        onVis = () => {
+          if (document.visibilityState === "visible") {
+            touch();
+            ch?.track({ at: Date.now() });
+          } else ch?.untrack();
+        };
+        document.addEventListener("visibilitychange", onVis);
+        timer = setInterval(
+          () => document.visibilityState === "visible" && touch(),
+          120000,
+        );
+      })();
+      return () => {
+        alive = false;
+        clearInterval(timer);
+        if (onVis) document.removeEventListener("visibilitychange", onVis);
+        if (ch) supabase.removeChannel(ch);
+      };
+    }, [!!me]); // eslint-disable-line react-hooks/exhaustive-deps
     const first = useRef(true);
     const shellRef = useRef(null);
     const bottomNavRef = useRef(null);
@@ -56849,10 +58121,27 @@ const CustomerApp = (() => {
     const [ready, setReady] = useState(false);
     const [recording, setRecording] = useState(false);
     const [seen, setSeen] = useState(false);
+    const [pkgOpen, setPkgOpen] = useState(false);
+    const [pkgs, setPkgs] = useState(null);
+    const [plusOpen, setPlusOpen] = useState(false);
+    const [orderOpen, setOrderOpen] = useState(false);
+    const [orders, setOrders] = useState(null);
+    const [crow, setCrow] = useState({
+      status: "open",
+      rating: null,
+      push: true,
+    });
     const company = useSystemSettings()?.company || {};
     const brandLogo = company.logoUrl || company.logoDataUrl || "";
     const nav = useNavigate();
     const fileRef = useRef(null);
+    const docRef = useRef(null);
+    const [replyTo, setReplyTo] = useState(null);
+    const replyRef = useRef(null);
+    replyRef.current = replyTo;
+    const [menuMsg, setMenuMsg] = useState(null);
+    const { typing, ping } = useChatTyping(chatId, "customer");
+    const staffOnline = useStaffOnline();
     const [kb, setKb] = useState(0); // on-screen keyboard height (iOS)
     const idRef = useRef(null);
     const endRef = useRef(null);
@@ -56872,14 +58161,23 @@ const CustomerApp = (() => {
       if (id) {
         supabase
           .from("support_chats")
-          .select("staff_unread")
+          .select("staff_unread,status,rating,customer_push,staff_read_at")
           .eq("id", id)
           .maybeSingle()
-          .then(({ data: r }) => r && setSeen(r.staff_unread === 0));
+          .then(({ data: r }) => {
+            if (!r) return;
+            setSeen(r.staff_unread === 0);
+            setCrow({
+              status: r.status,
+              rating: r.rating,
+              push: r.customer_push !== false,
+              readAt: r.staff_read_at,
+            });
+          });
         const { data } = await supabase
           .from("support_messages")
           .select(
-            "id,sender_role,sender_name,body,created_at,kind,media_path,media_secs",
+            "id,sender_role,sender_name,body,created_at,kind,media_path,media_secs,meta,reply_to,deleted_at",
           )
           .eq("chat_id", id)
           .order("created_at", { ascending: true })
@@ -56900,10 +58198,19 @@ const CustomerApp = (() => {
         .channel("customer-chat")
         .on(
           "postgres_changes",
-          { event: "INSERT", schema: "public", table: "support_messages" },
+          { event: "*", schema: "public", table: "support_messages" },
           (e) => {
-            if (!idRef.current || e.new?.chat_id === idRef.current) load();
+            if (
+              !idRef.current ||
+              (e.new?.chat_id || e.old?.chat_id) === idRef.current
+            )
+              load();
           },
+        )
+        .on(
+          "postgres_changes",
+          { event: "UPDATE", schema: "public", table: "support_chats" },
+          () => load(),
         )
         .subscribe();
       return () => {
@@ -56930,51 +58237,59 @@ const CustomerApp = (() => {
       };
     }, []);
 
-    async function send() {
-      const body = text.trim();
-      if (!body || sending) return;
+    async function sendAny(args) {
       setSending(true);
-      const { data, error } = await supabase.rpc("chat_customer_send", {
-        p_body: body,
-      });
-      setSending(false);
-      if (error) {
+      try {
+        const { data, error } = await supabase.rpc("chat_customer_send_ex", {
+          p_kind: args.kind || "text",
+          p_body: args.body ?? null,
+          p_path: args.path ?? null,
+          p_secs: args.secs ?? null,
+          p_reply: replyRef.current?.id || null,
+          p_meta: args.meta ?? null,
+        });
+        if (error) throw error;
+        setReplyTo(null);
+        if (data?.chat_id && !idRef.current) {
+          idRef.current = data.chat_id;
+          setChatId(data.chat_id);
+        }
+        if (data?.id)
+          setMsgs((m) => (m.some((x) => x.id === data.id) ? m : [...m, data]));
+        setCrow((c) => ({ ...c, status: "open" }));
+        return true;
+      } catch (e) {
         emitCBToast(
           "err",
           tr("Could not send", "មិនអាចផ្ញើបាន"),
-          error.message,
+          e?.message || "Upload failed.",
         );
-        return;
+        return false;
+      } finally {
+        setSending(false);
       }
-      setText("");
-      if (data?.chat_id && !idRef.current) {
-        idRef.current = data.chat_id;
-        setChatId(data.chat_id);
-      }
-      if (data?.id)
-        setMsgs((m) => (m.some((x) => x.id === data.id) ? m : [...m, data]));
     }
-
+    async function ensureChat() {
+      let id = idRef.current;
+      if (!id) {
+        const r = await supabase.rpc("chat_customer_ensure");
+        if (r.error) throw r.error;
+        id = r.data;
+        idRef.current = id;
+        setChatId(id);
+      }
+      return id;
+    }
+    async function send() {
+      const body = text.trim();
+      if (!body || sending) return;
+      if (await sendAny({ kind: "text", body })) setText("");
+    }
     async function sendMedia(kind, blob, type, ext, secs) {
-      setSending(true);
       try {
-        let id = idRef.current;
-        if (!id) {
-          const r = await supabase.rpc("chat_customer_ensure");
-          if (r.error) throw r.error;
-          id = r.data;
-          idRef.current = id;
-          setChatId(id);
-        }
+        const id = await ensureChat();
         const path = await chatUploadMedia(id, blob, type, ext);
-        const { data, error } = await supabase.rpc("chat_customer_send_media", {
-          p_kind: kind,
-          p_path: path,
-          p_secs: secs ?? null,
-        });
-        if (error) throw error;
-        if (data?.id)
-          setMsgs((m) => (m.some((x) => x.id === data.id) ? m : [...m, data]));
+        await sendAny({ kind, path, secs });
       } catch (e) {
         emitCBToast(
           "err",
@@ -56982,7 +58297,6 @@ const CustomerApp = (() => {
           e?.message || "Upload failed.",
         );
       }
-      setSending(false);
     }
     async function pickImage(e) {
       const f = e.target.files?.[0];
@@ -56991,6 +58305,155 @@ const CustomerApp = (() => {
       const r = await chatPrepareImage(f);
       sendMedia("image", r.blob, r.type, r.ext);
     }
+    async function pickDoc(e) {
+      const f = e.target.files?.[0];
+      e.target.value = "";
+      const info = chatFileInfo(f);
+      if (!info) return;
+      if (info.error)
+        return emitCBToast(
+          "err",
+          tr("File not sent", "មិនបានផ្ញើ file"),
+          info.error,
+        );
+      try {
+        const id = await ensureChat();
+        const path = await chatUploadMedia(id, f, f.type, info.ext);
+        await sendAny({ kind: "file", path, meta: info.meta });
+      } catch (er) {
+        emitCBToast(
+          "err",
+          tr("Could not send", "មិនអាចផ្ញើបាន"),
+          er?.message || "Upload failed.",
+        );
+      }
+    }
+    async function deleteMsg(m) {
+      setMenuMsg(null);
+      await chatRemoveStored(m.media_path);
+      const { error } = await supabase.rpc("chat_delete_message", {
+        p_msg: m.id,
+      });
+      if (error)
+        return emitCBToast(
+          "err",
+          tr("Could not delete", "មិនអាចលុបបាន"),
+          error.message,
+        );
+      setMsgs((l) =>
+        l.map((x) =>
+          x.id === m.id
+            ? {
+                ...x,
+                deleted_at: new Date().toISOString(),
+                kind: "text",
+                media_path: null,
+                body: "Message deleted",
+              }
+            : x,
+        ),
+      );
+    }
+    async function openPkgs() {
+      setPkgOpen(true);
+      if (pkgs) return;
+      const { data } = await supabase
+        .from("packages")
+        .select("tk,status")
+        .order("created_at", { ascending: false })
+        .limit(40);
+      setPkgs(data || []);
+    }
+    async function openOrders() {
+      setOrderOpen(true);
+      if (orders) return;
+      const { data } = await supabase
+        .from("shop_orders")
+        .select("id,order_no,status,total_amount,currency")
+        .order("created_at", { ascending: false })
+        .limit(30);
+      setOrders(data || []);
+    }
+    async function sendOrder(id) {
+      setOrderOpen(false);
+      setSending(true);
+      const { data, error } = await supabase.rpc("chat_customer_send_order", {
+        p_order: id,
+      });
+      setSending(false);
+      if (error)
+        return emitCBToast(
+          "err",
+          tr("Could not send", "មិនអាចផ្ញើបាន"),
+          error.message,
+        );
+      if (data?.chat_id && !idRef.current) {
+        idRef.current = data.chat_id;
+        setChatId(data.chat_id);
+      }
+      if (data?.id)
+        setMsgs((m) => (m.some((x) => x.id === data.id) ? m : [...m, data]));
+      setCrow((c) => ({ ...c, status: "open" }));
+    }
+    async function rate(n) {
+      setCrow((c) => ({ ...c, rating: n }));
+      const { error } = await supabase.rpc("chat_customer_rate", {
+        p_stars: n,
+      });
+      if (error)
+        emitCBToast(
+          "err",
+          tr("Could not save", "មិនអាចរក្សាទុកបាន"),
+          error.message,
+        );
+    }
+    async function togglePush() {
+      const next = !crow.push;
+      setCrow((c) => ({ ...c, push: next }));
+      const { error } = await supabase.rpc("chat_customer_set_push", {
+        p_on: next,
+      });
+      if (error) setCrow((c) => ({ ...c, push: !next }));
+      else
+        emitCBToast(
+          "ok",
+          next
+            ? tr("Notifications on", "បានបើកការជូនដំណឹង")
+            : tr("Notifications off", "បានបិទការជូនដំណឹង"),
+          "",
+        );
+    }
+    async function sendTk(tk) {
+      setPkgOpen(false);
+      setSending(true);
+      const { data, error } = await supabase.rpc(
+        "chat_customer_send_tracking",
+        { p_tk: tk },
+      );
+      setSending(false);
+      if (error)
+        return emitCBToast(
+          "err",
+          tr("Could not send", "មិនអាចផ្ញើបាន"),
+          error.message,
+        );
+      if (data?.chat_id && !idRef.current) {
+        idRef.current = data.chat_id;
+        setChatId(data.chat_id);
+      }
+      if (data?.id)
+        setMsgs((m) => (m.some((x) => x.id === data.id) ? m : [...m, data]));
+    }
+    async function sendQuick(body) {
+      if (sending) return;
+      await sendAny({ kind: "text", body });
+    }
+    const quick = [
+      tr("Where is my parcel?", "ទំនិញខ្ញុំនៅឯណា?"),
+      tr("Shipping rates", "តម្លៃដឹកជញ្ជូន"),
+      tr("Delivery time", "រយៈពេលដឹកជញ្ជូន"),
+      tr("Payment help", "ជំនួយការបង់ប្រាក់"),
+    ];
 
     return (
       <>
@@ -57024,14 +58487,36 @@ const CustomerApp = (() => {
               {company.name || "Support"}
             </p>
             <p className="flex items-center gap-1.5 text-[13px] text-slate-500">
-              <span className="h-2 w-2 rounded-full bg-green-500" />
-              {tr("Customer support", "ផ្នែកគាំទ្រអតិថិជន")}
+              <span
+                className={`h-2 w-2 rounded-full ${staffOnline ? "bg-green-500" : "bg-slate-300"}`}
+              />
+              {typing ? (
+                <span className="font-semibold text-green-600">
+                  {tr("typing…", "កំពុងវាយ…")}
+                </span>
+              ) : staffOnline ? (
+                tr("Online", "កំពុងអនឡាញ")
+              ) : (
+                tr("Customer support", "ផ្នែកគាំទ្រអតិថិជន")
+              )}
             </p>
           </div>
+          <button
+            type="button"
+            onClick={togglePush}
+            aria-label={tr("Chat notifications", "ការជូនដំណឹងឆាត")}
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-slate-100 text-slate-600 active:bg-slate-200"
+          >
+            {crow.push ? (
+              <Icons.Bell size={19} />
+            ) : (
+              <Icons.BellOff size={19} className="text-slate-400" />
+            )}
+          </button>
         </header>
         <div
           className="min-h-[calc(100dvh-76px)] space-y-2 bg-slate-100 px-3 pt-3"
-          style={{ paddingBottom: 96 + kb }}
+          style={{ paddingBottom: 150 + kb + (replyTo ? 56 : 0) }}
         >
           {ready && !msgs.length && (
             <div className="mx-auto mt-10 max-w-[260px] text-center text-slate-500">
@@ -57054,6 +58539,8 @@ const CustomerApp = (() => {
             const newDay =
               i === 0 ||
               chatDay(msgs[i - 1].created_at) !== chatDay(m.created_at);
+            const isSeen =
+              !!crow.readAt && new Date(m.created_at) <= new Date(crow.readAt);
             const lastMine =
               mine &&
               !msgs.slice(i + 1).some((x) => x.sender_role === "customer");
@@ -57071,11 +58558,19 @@ const CustomerApp = (() => {
                 <ChatBubble
                   m={m}
                   mine={mine}
-                  seen={seen}
+                  seen={isSeen}
                   showName={!grouped}
                   fallbackName={tr("Support", "ក្រុមការងារ")}
+                  onOpenTk={(t) =>
+                    nav(P(`/shipments/${encodeURIComponent(t)}`))
+                  }
+                  onOpenOrder={(id) => nav(P(`/shop/orders/${id}`))}
+                  replyMsg={
+                    m.reply_to ? msgs.find((x) => x.id === m.reply_to) : null
+                  }
+                  onMenu={setMenuMsg}
                 />
-                {lastMine && seen && (
+                {lastMine && isSeen && (
                   <p className="pr-1 text-right text-[12px] text-slate-400">
                     {tr("Seen", "បានឃើញ")}
                   </p>
@@ -57083,8 +58578,59 @@ const CustomerApp = (() => {
               </React.Fragment>
             );
           })}
+          {crow.status === "resolved" && msgs.length > 0 && (
+            <div className="mx-auto my-3 max-w-[300px] rounded-2xl bg-white p-4 text-center shadow-sm">
+              {crow.rating ? (
+                <>
+                  <p className="text-[15px] font-bold text-slate-800">
+                    {tr(
+                      "Thank you for your feedback!",
+                      "អរគុណសម្រាប់មតិរបស់អ្នក!",
+                    )}
+                  </p>
+                  <p className="mt-1 text-amber-500">
+                    {"★".repeat(crow.rating)}
+                    {"☆".repeat(5 - crow.rating)}
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="text-[15px] font-bold text-slate-800">
+                    {tr(
+                      "This chat was resolved. How was our support?",
+                      "ការជជែកនេះត្រូវបានដោះស្រាយ។ តើសេវារបស់យើងយ៉ាងណា?",
+                    )}
+                  </p>
+                  <div className="mt-2 flex justify-center gap-1">
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        onClick={() => rate(n)}
+                        aria-label={`${n}`}
+                        className="text-3xl leading-none text-amber-400 active:scale-90"
+                      >
+                        ☆
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+          {typing && <TypingDots />}
           <div ref={endRef} />
         </div>
+        <ChatMsgMenu
+          m={menuMsg}
+          canDelete={menuMsg?.sender_role === "customer"}
+          onClose={() => setMenuMsg(null)}
+          onReply={() => {
+            setReplyTo(menuMsg);
+            setMenuMsg(null);
+          }}
+          onDelete={() => deleteMsg(menuMsg)}
+        />
         <div
           className="fixed inset-x-0 z-40 border-t border-slate-100 bg-white"
           style={{
@@ -57092,6 +58638,32 @@ const CustomerApp = (() => {
             paddingBottom: kb ? 0 : "env(safe-area-inset-bottom)",
           }}
         >
+          <div className="mx-auto max-w-md">
+            <ChatReplyBar
+              m={replyTo}
+              label={
+                replyTo?.sender_role === "customer"
+                  ? tr("Replying to yourself", "ឆ្លើយតបសាររបស់អ្នក")
+                  : tr("Replying to Support", "ឆ្លើយតបទៅក្រុមការងារ")
+              }
+              onClose={() => setReplyTo(null)}
+            />
+          </div>
+          {!recording && !text.trim() && !replyTo && (
+            <div className="mx-auto flex max-w-md gap-2 overflow-x-auto px-3 pt-2.5 [scrollbar-width:none]">
+              {quick.map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  onClick={() => sendQuick(q)}
+                  disabled={sending}
+                  className="shrink-0 rounded-full border border-orange-200 bg-orange-50 px-3.5 py-1.5 text-[13px] font-semibold text-orange-700 active:bg-orange-100 disabled:opacity-50"
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="mx-auto flex max-w-md items-center gap-2 px-3 py-2.5">
             {recording ? (
               <ChatRecorder
@@ -57105,24 +58677,89 @@ const CustomerApp = (() => {
             ) : (
               <>
                 <input
+                  ref={docRef}
+                  type="file"
+                  accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.zip"
+                  className="hidden"
+                  onChange={pickDoc}
+                />
+                <input
                   ref={fileRef}
                   type="file"
                   accept="image/*"
                   className="hidden"
                   onChange={pickImage}
                 />
-                <button
-                  type="button"
-                  onClick={() => fileRef.current?.click()}
-                  disabled={sending}
-                  aria-label={tr("Send photo", "ផ្ញើរូបភាព")}
-                  className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-slate-500 active:bg-slate-100 disabled:opacity-40"
-                >
-                  <Icons.Image size={24} />
-                </button>
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setPlusOpen((v) => !v)}
+                    disabled={sending}
+                    aria-label={tr("Attach", "ភ្ជាប់")}
+                    className={`grid h-11 w-11 shrink-0 place-items-center rounded-full transition-transform disabled:opacity-40 ${plusOpen ? "rotate-45 bg-orange-100 text-orange-600" : "bg-slate-100 text-slate-600"}`}
+                  >
+                    <Icons.Plus size={24} />
+                  </button>
+                  {plusOpen && (
+                    <>
+                      <div
+                        className="fixed inset-0 z-40"
+                        onClick={() => setPlusOpen(false)}
+                      />
+                      <div className="absolute bottom-14 left-0 z-50 w-56 overflow-hidden rounded-2xl bg-white py-1 shadow-xl ring-1 ring-slate-100">
+                        {[
+                          [
+                            Icons.Image,
+                            tr("Photo", "រូបភាព"),
+                            "text-sky-600 bg-sky-100",
+                            () => fileRef.current?.click(),
+                          ],
+                          [
+                            Icons.Package,
+                            tr("Tracking number", "លេខ Tracking"),
+                            "text-orange-600 bg-orange-100",
+                            openPkgs,
+                          ],
+                          [
+                            Icons.ShoppingBag,
+                            tr("Shop order", "ការបញ្ជាទិញ Shop"),
+                            "text-emerald-600 bg-emerald-100",
+                            openOrders,
+                          ],
+                          [
+                            Icons.FileText,
+                            tr("File (PDF, Word…)", "File (PDF, Word…)"),
+                            "text-blue-600 bg-blue-100",
+                            () => docRef.current?.click(),
+                          ],
+                        ].map(([Ic, label, cls, fn]) => (
+                          <button
+                            key={label}
+                            type="button"
+                            onClick={() => {
+                              setPlusOpen(false);
+                              fn();
+                            }}
+                            className="flex w-full items-center gap-3 px-3 py-2.5 text-left text-[15px] font-semibold text-slate-800 active:bg-slate-50"
+                          >
+                            <span
+                              className={`grid h-9 w-9 place-items-center rounded-full ${cls}`}
+                            >
+                              <Ic size={18} />
+                            </span>
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
                 <textarea
                   value={text}
-                  onChange={(e) => setText(e.target.value)}
+                  onChange={(e) => {
+                    setText(e.target.value);
+                    ping();
+                  }}
                   rows={1}
                   maxLength={2000}
                   placeholder={tr("Type a message…", "សរសេរសារ…")}
@@ -57149,6 +58786,117 @@ const CustomerApp = (() => {
             )}
           </div>
         </div>
+        {orderOpen && (
+          <div
+            className="fixed inset-0 z-[70] flex items-end bg-slate-900/50"
+            onClick={() => setOrderOpen(false)}
+          >
+            <div
+              className="mx-auto w-full max-w-md rounded-t-3xl bg-white pb-[env(safe-area-inset-bottom)]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between px-5 pb-2 pt-4">
+                <p className="text-[17px] font-extrabold text-slate-900">
+                  {tr("Share a shop order", "ចែករំលែកការបញ្ជាទិញ")}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setOrderOpen(false)}
+                  aria-label="Close"
+                  className="grid h-9 w-9 place-items-center rounded-full bg-slate-100 text-slate-600"
+                >
+                  <Icons.X size={18} />
+                </button>
+              </div>
+              <div className="max-h-[55vh] overflow-y-auto px-3 pb-4">
+                {orders === null && (
+                  <p className="py-8 text-center text-sm text-slate-400">…</p>
+                )}
+                {orders?.length === 0 && (
+                  <p className="py-8 text-center text-sm text-slate-400">
+                    {tr("No orders yet.", "មិនទាន់មានការបញ្ជាទិញទេ។")}
+                  </p>
+                )}
+                {orders?.map((x) => (
+                  <button
+                    key={x.id}
+                    type="button"
+                    onClick={() => sendOrder(x.id)}
+                    className="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left active:bg-slate-50"
+                  >
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-100 text-emerald-600">
+                      <Icons.ShoppingBag size={20} />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-mono text-[14px] font-bold text-slate-900">
+                        {x.order_no}
+                      </span>
+                      <span className="text-xs text-slate-500">
+                        {x.status} · {x.currency === "KHR" ? "៛" : "$"}
+                        {x.total_amount}
+                      </span>
+                    </span>
+                    <Icons.Send size={16} className="text-orange-500" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+        {pkgOpen && (
+          <div
+            className="fixed inset-0 z-[70] flex items-end bg-slate-900/50"
+            onClick={() => setPkgOpen(false)}
+          >
+            <div
+              className="mx-auto w-full max-w-md rounded-t-3xl bg-white pb-[env(safe-area-inset-bottom)]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between px-5 pb-2 pt-4">
+                <p className="text-[17px] font-extrabold text-slate-900">
+                  {tr("Share a tracking number", "ចែករំលែកលេខ Tracking")}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setPkgOpen(false)}
+                  aria-label="Close"
+                  className="grid h-9 w-9 place-items-center rounded-full bg-slate-100 text-slate-600"
+                >
+                  <Icons.X size={18} />
+                </button>
+              </div>
+              <div className="max-h-[55vh] overflow-y-auto px-3 pb-4">
+                {pkgs === null && (
+                  <p className="py-8 text-center text-sm text-slate-400">…</p>
+                )}
+                {pkgs?.length === 0 && (
+                  <p className="py-8 text-center text-sm text-slate-400">
+                    {tr("No parcels yet.", "មិនទាន់មានកញ្ចប់ទេ។")}
+                  </p>
+                )}
+                {pkgs?.map((x) => (
+                  <button
+                    key={x.tk}
+                    type="button"
+                    onClick={() => sendTk(x.tk)}
+                    className="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left active:bg-slate-50"
+                  >
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-orange-100 text-orange-600">
+                      <Icons.Package size={20} />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-mono text-[14px] font-bold text-slate-900">
+                        {x.tk}
+                      </span>
+                      <span className="text-xs text-slate-500">{x.status}</span>
+                    </span>
+                    <Icons.Send size={16} className="text-orange-500" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
       </>
     );
   }
