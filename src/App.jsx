@@ -3255,6 +3255,7 @@ const NAV_SECTIONS = [
     label: "Customers",
     items: [
       { label: "Customers", icon: "Users", path: "/customers" },
+      { label: "Customer Chat", icon: "MessageCircle", path: "/customer-chat" },
       { label: "Devices", icon: "Smartphone", path: "/devices" },
       {
         label: "Customer ID Transfer",
@@ -3522,6 +3523,8 @@ const PERMISSION_GROUPS = [
       ...crudPerms("customer_account", "Customer Account"),
       ...crudPerms("customer_address", "Customer Address"),
       ["customer_transfer.view", "View Customer ID Transfer"],
+      ["chat.view", "Customer Chat: view conversations"],
+      ["chat.reply", "Customer Chat: reply to customers"],
     ],
   },
   {
@@ -3748,6 +3751,7 @@ const PATH_VIEW = {
   "/wh-received": "wh_received.view",
   "/delivery": "delivery.view",
   "/customers": "customer.view",
+  "/customer-chat": "chat.view",
   "/customer-accounts": "customer_account.view",
   "/customer-addresses": "customer_address.view",
   "/customer-transfer": "customer_transfer.view",
@@ -22196,6 +22200,7 @@ function Sidebar({ open, onClose, collapsed = false, onToggleCollapse }) {
                           className="shrink-0"
                         />
                         <span className="cbx-label truncate">{label}</span>
+                        {item.path === "/customer-chat" && <ChatNavBadge />}
                       </NavLink>
                     );
                   })}
@@ -32155,6 +32160,808 @@ function LookupAvatar({ url, name, code }) {
         />
       )}
     </>
+  );
+}
+
+// ------------------------------------------------------------
+// Customer Chat (support chat between customers and staff)
+// Tables: support_chats / support_messages. All writes go through the RPCs
+// chat_customer_send / chat_staff_send (permissions chat.view, chat.reply).
+// ------------------------------------------------------------
+function chatLinkify(text, linkCls) {
+  return String(text || "")
+    .split(/(https?:\/\/[^\s<>"']+)/g)
+    .map((part, i) =>
+      /^https?:\/\//.test(part) ? (
+        <a
+          key={i}
+          href={part}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={linkCls || "underline break-all"}
+        >
+          {part}
+        </a>
+      ) : (
+        <React.Fragment key={i}>{part}</React.Fragment>
+      ),
+    );
+}
+function chatClock(ts) {
+  try {
+    return new Date(ts).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return "";
+  }
+}
+function chatDay(ts) {
+  try {
+    const d = new Date(ts);
+    const t = new Date();
+    if (d.toDateString() === t.toDateString()) return "Today";
+    return d.toLocaleDateString([], {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
+  } catch {
+    return "";
+  }
+}
+
+// Unread count for the Admin sidebar + a toast when a new customer message arrives.
+function ChatNavBadge() {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    if (!supabase) return undefined;
+    let alive = true;
+    let prev = null;
+    const load = async () => {
+      const { data } = await supabase
+        .from("support_chats")
+        .select("staff_unread,last_preview,customers(name)")
+        .gt("staff_unread", 0)
+        .order("last_message_at", { ascending: false });
+      if (!alive) return;
+      const total = (data || []).reduce((a, x) => a + (x.staff_unread || 0), 0);
+      if (prev != null && total > prev && data?.[0]) {
+        emitCBToast(
+          "ok",
+          `New message · ${data[0].customers?.name || "Customer"}`,
+          data[0].last_preview || "",
+        );
+      }
+      prev = total;
+      setN(total);
+    };
+    load();
+    const t = setInterval(load, 20000);
+    const ch = supabase
+      .channel("staff-chat-unread")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "support_chats" },
+        load,
+      )
+      .subscribe();
+    return () => {
+      alive = false;
+      clearInterval(t);
+      supabase.removeChannel(ch);
+    };
+  }, []);
+  if (!n) return null;
+  return (
+    <span className="ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-red-500 px-1.5 text-[11px] font-bold text-white">
+      {n > 99 ? "99+" : n}
+    </span>
+  );
+}
+
+// ---- Chat media (photos + voice) ----
+const CHAT_BUCKET = "customer-chat";
+async function chatPrepareImage(file) {
+  try {
+    const bmp = await createImageBitmap(file);
+    const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(bmp.width * k));
+    c.height = Math.max(1, Math.round(bmp.height * k));
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.82));
+    if (blob) return { blob, type: "image/jpeg", ext: "jpg" };
+  } catch {
+    /* fall back to the original file */
+  }
+  const t = file.type || "image/jpeg";
+  return {
+    blob: file,
+    type: t,
+    ext: (t.split("/")[1] || "jpg").replace("jpeg", "jpg"),
+  };
+}
+async function chatUploadMedia(chatId, blob, type, ext) {
+  const path = `${chatId}/${crypto.randomUUID()}.${ext}`;
+  const { error } = await supabase.storage
+    .from(CHAT_BUCKET)
+    .upload(path, blob, { contentType: type, upsert: false });
+  if (error) throw error;
+  return path;
+}
+const chatUrlCache = new Map(); // path -> { url, exp }
+function useChatMediaUrl(path) {
+  const [url, setUrl] = useState(() => {
+    const c = chatUrlCache.get(path);
+    return c && c.exp > Date.now() ? c.url : "";
+  });
+  useEffect(() => {
+    let alive = true;
+    const c = chatUrlCache.get(path);
+    if (c && c.exp > Date.now()) {
+      setUrl(c.url);
+      return undefined;
+    }
+    supabase.storage
+      .from(CHAT_BUCKET)
+      .createSignedUrl(path, 3600)
+      .then(({ data }) => {
+        if (!alive || !data?.signedUrl) return;
+        chatUrlCache.set(path, {
+          url: data.signedUrl,
+          exp: Date.now() + 3300000,
+        });
+        setUrl(data.signedUrl);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [path]);
+  return url;
+}
+function ChatVoice({ url, secs }) {
+  const ref = useRef(null);
+  const [playing, setPlaying] = useState(false);
+  const [pos, setPos] = useState(0);
+  const [dur, setDur] = useState(secs || 0);
+  const fmt = (n) =>
+    `${Math.floor(n / 60)}:${String(Math.floor(n % 60)).padStart(2, "0")}`;
+  return (
+    <div className="flex w-52 max-w-full items-center gap-3 py-0.5">
+      <audio
+        ref={ref}
+        src={url}
+        preload="metadata"
+        onLoadedMetadata={(e) =>
+          Number.isFinite(e.currentTarget.duration) &&
+          setDur(e.currentTarget.duration)
+        }
+        onTimeUpdate={(e) => setPos(e.currentTarget.currentTime)}
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => {
+          setPlaying(false);
+          setPos(0);
+        }}
+      />
+      <button
+        type="button"
+        onClick={() => {
+          const a = ref.current;
+          if (!a) return;
+          if (a.paused) a.play().catch(() => {});
+          else a.pause();
+        }}
+        aria-label={playing ? "Pause" : "Play"}
+        className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-slate-800 text-white active:scale-95"
+      >
+        {playing ? (
+          <Icons.Pause size={18} fill="currentColor" />
+        ) : (
+          <Icons.Play size={18} fill="currentColor" className="ml-0.5" />
+        )}
+      </button>
+      <div className="min-w-0 flex-1">
+        <div className="h-1.5 overflow-hidden rounded-full bg-black/15">
+          <div
+            className="h-full rounded-full bg-slate-800"
+            style={{ width: `${dur ? Math.min(100, (pos / dur) * 100) : 0}%` }}
+          />
+        </div>
+        <p className="mt-1.5 text-[13px] font-medium opacity-80">
+          {fmt(playing || pos ? pos : dur || 0)}
+        </p>
+      </div>
+    </div>
+  );
+}
+function ChatMedia({ m }) {
+  const url = useChatMediaUrl(m.media_path);
+  const [big, setBig] = useState(false);
+  if (!url)
+    return (
+      <div className="h-24 w-40 animate-pulse rounded-xl bg-slate-200/70" />
+    );
+  if (m.kind === "image")
+    return (
+      <>
+        <button type="button" onClick={() => setBig(true)} className="block">
+          <img
+            src={url}
+            alt="Photo"
+            loading="lazy"
+            className="max-h-64 max-w-full rounded-xl object-cover"
+          />
+        </button>
+        {big &&
+          createPortal(
+            <div
+              className="fixed inset-0 z-[300] grid place-items-center bg-black/85 p-3"
+              onClick={() => setBig(false)}
+            >
+              <img
+                src={url}
+                alt="Photo"
+                className="max-h-full max-w-full rounded-lg object-contain"
+              />
+              <button
+                type="button"
+                aria-label="Close"
+                className="absolute right-4 top-4 grid h-10 w-10 place-items-center rounded-full bg-white/20 text-white"
+              >
+                <Icons.X size={22} />
+              </button>
+            </div>,
+            document.body,
+          )}
+      </>
+    );
+  return <ChatVoice url={url} secs={m.media_secs} />;
+}
+// One chat bubble. mine = sent by the viewer (yellow, right); otherwise white, left.
+function ChatBubble({ m, mine, seen, showName, fallbackName }) {
+  const media = m.kind && m.kind !== "text" && m.media_path;
+  return (
+    <div className={`flex flex-col ${mine ? "items-end" : "items-start"}`}>
+      {!mine && showName && (
+        <span className="mb-0.5 ml-1 text-[12px] font-medium text-slate-500">
+          {m.sender_name || fallbackName}
+        </span>
+      )}
+      <div
+        className={`max-w-[80%] rounded-[18px] px-3.5 py-2 text-[15px] leading-snug shadow-sm ${media && m.kind === "image" ? "p-1.5" : ""} ${mine ? "rounded-br-md bg-orange-500 text-white" : "rounded-bl-md bg-white text-slate-900"}`}
+      >
+        {media ? (
+          <ChatMedia m={m} />
+        ) : (
+          <p className="whitespace-pre-wrap break-words">
+            {chatLinkify(
+              m.body,
+              mine
+                ? "underline break-all text-white"
+                : "underline break-all text-blue-600",
+            )}
+          </p>
+        )}
+        <p
+          className={`mt-0.5 flex items-center justify-end gap-1 text-[11px] ${mine ? "text-orange-100" : "text-slate-400"} ${media && m.kind === "image" ? "px-1.5 pb-0.5" : ""}`}
+        >
+          {chatClock(m.created_at)}
+          {mine &&
+            React.createElement(Icons.CheckCheck || Icons.Check, {
+              size: 14,
+              className: seen ? "text-white" : "text-orange-200",
+            })}
+        </p>
+      </div>
+    </div>
+  );
+}
+// Records a voice message (tap Send to finish, trash to cancel; max 2 minutes).
+function ChatRecorder({ onSend, onCancel, accent = "bg-orange-500" }) {
+  const [secs, setSecs] = useState(0);
+  const st = useRef({
+    rec: null,
+    chunks: [],
+    stream: null,
+    cancelled: false,
+    t0: 0,
+    mime: "",
+  });
+  useEffect(() => {
+    let dead = false;
+    // Fresh state per effect run (React StrictMode mounts twice; a shared
+    // "cancelled" flag from the first cleanup would silently drop the voice note).
+    const S = {
+      rec: null,
+      chunks: [],
+      stream: null,
+      cancelled: false,
+      t0: 0,
+      mime: "",
+    };
+    st.current = S;
+    (async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+        });
+        if (dead) return stream.getTracks().forEach((t) => t.stop());
+        const mime =
+          [
+            "audio/mp4",
+            "audio/webm;codecs=opus",
+            "audio/webm",
+            "audio/ogg;codecs=opus",
+          ].find((m) => window.MediaRecorder?.isTypeSupported?.(m)) || "";
+        const rec = new MediaRecorder(
+          stream,
+          mime ? { mimeType: mime } : undefined,
+        );
+        S.rec = rec;
+        S.stream = stream;
+        S.mime = rec.mimeType || mime || "audio/webm";
+        S.t0 = Date.now();
+        rec.ondataavailable = (e) => e.data?.size && S.chunks.push(e.data);
+        rec.onstop = () => {
+          stream.getTracks().forEach((t) => t.stop());
+          if (S.cancelled) return;
+          if (!S.chunks.length) {
+            emitCBToast("err", "Microphone", "No audio was recorded.");
+            onCancel();
+            return;
+          }
+          const type = (S.mime || "audio/webm").split(";")[0];
+          const ext = type.includes("mp4")
+            ? "m4a"
+            : type.includes("ogg")
+              ? "ogg"
+              : "webm";
+          onSend({
+            blob: new Blob(S.chunks, { type }),
+            type,
+            ext,
+            secs: Math.max(1, Math.round((Date.now() - S.t0) / 1000)),
+          });
+        };
+        rec.start();
+      } catch (e) {
+        emitCBToast(
+          "err",
+          "Microphone",
+          e?.name === "NotAllowedError"
+            ? "Please allow microphone access."
+            : e?.message || "Cannot record.",
+        );
+        onCancel();
+      }
+    })();
+    const tick = setInterval(() => {
+      if (!S.t0) return;
+      const s = Math.round((Date.now() - S.t0) / 1000);
+      setSecs(s);
+      if (s >= 120 && S.rec?.state === "recording") S.rec.stop();
+    }, 500);
+    return () => {
+      dead = true;
+      clearInterval(tick);
+      S.cancelled = true;
+      if (S.rec?.state === "recording") S.rec.stop();
+      S.stream?.getTracks().forEach((t) => t.stop());
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const mmss = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+  return (
+    <div className="flex flex-1 items-center gap-3">
+      <button
+        type="button"
+        onClick={onCancel}
+        aria-label="Cancel"
+        className="grid h-11 w-11 place-items-center rounded-full text-red-500 hover:bg-red-50"
+      >
+        <Icons.Trash2 size={20} />
+      </button>
+      <div className="flex flex-1 items-center gap-2 text-sm font-semibold text-slate-700">
+        <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-500" />
+        Recording… {mmss}
+      </div>
+      <button
+        type="button"
+        onClick={() =>
+          st.current.rec?.state === "recording" && st.current.rec.stop()
+        }
+        aria-label="Send voice message"
+        className={`grid h-11 w-11 place-items-center rounded-full text-white ${accent}`}
+      >
+        <Icons.Send size={20} />
+      </button>
+    </div>
+  );
+}
+
+function CustomerChatPage() {
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const canReply = hasPermission(user, "chat.reply");
+  const [chats, setChats] = useState([]);
+  const [sel, setSel] = useState(null);
+  const [msgs, setMsgs] = useState([]);
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const fileRef = useRef(null);
+  const [q, setQ] = useState("");
+  const [err, setErr] = useState("");
+  const selRef = useRef(null);
+  selRef.current = sel;
+  const endRef = useRef(null);
+
+  const loadChats = React.useCallback(async () => {
+    if (!supabase) return;
+    const { data, error } = await supabase
+      .from("support_chats")
+      .select(
+        "id,customer_id,last_message_at,last_preview,last_sender,staff_unread,customer_unread,customers(name,customer_code,phone,avatar_url)",
+      )
+      .order("last_message_at", { ascending: false })
+      .limit(300);
+    if (error) setErr(error.message);
+    else {
+      setErr("");
+      setChats(data || []);
+    }
+  }, []);
+  const loadMsgs = React.useCallback(async (id) => {
+    if (!supabase || !id) return;
+    const { data } = await supabase
+      .from("support_messages")
+      .select(
+        "id,sender_role,sender_name,body,created_at,kind,media_path,media_secs",
+      )
+      .eq("chat_id", id)
+      .order("created_at", { ascending: true })
+      .limit(500);
+    if (selRef.current === id) setMsgs(data || []);
+  }, []);
+  const markRead = React.useCallback(
+    async (id) => {
+      if (!supabase || !id || !hasPermission(user, "chat.view")) return;
+      await supabase.rpc("chat_staff_read", { p_chat: id });
+      setChats((c) =>
+        c.map((x) => (x.id === id ? { ...x, staff_unread: 0 } : x)),
+      );
+    },
+    [user],
+  );
+
+  useEffect(() => {
+    loadChats();
+    if (!supabase) return undefined;
+    const t = setInterval(() => {
+      loadChats();
+      if (selRef.current) loadMsgs(selRef.current);
+    }, 10000);
+    const ch = supabase
+      .channel("staff-chat-page")
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "support_messages" },
+        (e) => {
+          loadChats();
+          if (e.new?.chat_id && e.new.chat_id === selRef.current) {
+            setMsgs((m) =>
+              m.some((x) => x.id === e.new.id) ? m : [...m, e.new],
+            );
+            if (e.new.sender_role === "customer") markRead(e.new.chat_id);
+          }
+        },
+      )
+      .subscribe();
+    return () => {
+      clearInterval(t);
+      supabase.removeChannel(ch);
+    };
+  }, [loadChats, loadMsgs, markRead]);
+
+  useEffect(() => {
+    setMsgs([]);
+    if (sel) {
+      loadMsgs(sel);
+      markRead(sel);
+    }
+  }, [sel]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: "end" });
+  }, [msgs.length, sel]);
+
+  const cur = chats.find((c) => c.id === sel);
+  const shown = chats.filter((c) => {
+    const t = q.trim().toLowerCase();
+    if (!t) return true;
+    const cu = c.customers || {};
+    return [cu.name, cu.customer_code, cu.phone].some((v) =>
+      String(v || "")
+        .toLowerCase()
+        .includes(t),
+    );
+  });
+
+  async function send() {
+    const body = text.trim();
+    if (!body || sending || !sel) return;
+    setSending(true);
+    const { data, error } = await supabase.rpc("chat_staff_send", {
+      p_chat: sel,
+      p_body: body,
+    });
+    setSending(false);
+    if (error) return emitCBToast("err", "Could not send", error.message);
+    setText("");
+    if (data?.id)
+      setMsgs((m) => (m.some((x) => x.id === data.id) ? m : [...m, data]));
+    loadChats();
+  }
+
+  async function sendMedia(kind, blob, type, ext, secs) {
+    if (!sel) return;
+    setSending(true);
+    try {
+      const path = await chatUploadMedia(sel, blob, type, ext);
+      const { data, error } = await supabase.rpc("chat_staff_send_media", {
+        p_chat: sel,
+        p_kind: kind,
+        p_path: path,
+        p_secs: secs ?? null,
+      });
+      if (error) throw error;
+      if (data?.id)
+        setMsgs((m) => (m.some((x) => x.id === data.id) ? m : [...m, data]));
+      loadChats();
+    } catch (e) {
+      emitCBToast("err", "Could not send", e?.message || "Upload failed.");
+    }
+    setSending(false);
+  }
+  async function pickImage(e) {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (!f) return;
+    const r = await chatPrepareImage(f);
+    sendMedia("image", r.blob, r.type, r.ext);
+  }
+
+  return (
+    <div className="space-y-4">
+      <PageHeader
+        title="Customer Chat"
+        subtitle="Messages from customers (Home → Chat with us). Replies also send a push notification."
+        actions={
+          <span className="inline-flex items-center rounded-full bg-blue-600 px-3 py-1 text-xs font-bold text-white">
+            {chats.length} {chats.length === 1 ? "chat" : "chats"}
+          </span>
+        }
+      />
+      {err && (
+        <p className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
+          {err}
+        </p>
+      )}
+      <div className="grid h-[calc(100dvh-230px)] min-h-[420px] overflow-hidden rounded-2xl border border-slate-200 bg-white md:grid-cols-[320px_1fr]">
+        <div
+          className={`${sel ? "hidden md:flex" : "flex"} min-h-0 flex-col border-r border-slate-100`}
+        >
+          <div className="border-b border-slate-100 p-3">
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search name, ID or phone"
+              className="h-10 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-blue-500"
+            />
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {shown.map((c) => {
+              const cu = c.customers || {};
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setSel(c.id)}
+                  className={`flex w-full items-start gap-3 border-b border-slate-50 px-4 py-3 text-left hover:bg-slate-50 ${sel === c.id ? "bg-blue-50/60" : ""}`}
+                >
+                  <span className="relative grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-full bg-blue-100 text-sm font-bold text-blue-700">
+                    <UserAvatar
+                      url={cu.avatar_url}
+                      initials={nameInitials(cu.name)}
+                    />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="truncate text-sm font-semibold text-slate-900">
+                        {cu.name || "Customer"}
+                        {cu.customer_code ? (
+                          <span className="font-normal text-slate-400">
+                            {" "}
+                            · {cu.customer_code}
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="shrink-0 text-[11px] text-slate-400">
+                        {chatClock(c.last_message_at)}
+                      </span>
+                    </span>
+                    <span className="mt-0.5 flex items-center justify-between gap-2">
+                      <span className="truncate text-[13px] text-slate-500">
+                        {c.last_sender === "staff" ? "You: " : ""}
+                        {c.last_preview}
+                      </span>
+                      {c.staff_unread > 0 && (
+                        <span className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-red-500 px-1.5 text-[11px] font-bold text-white">
+                          {c.staff_unread}
+                        </span>
+                      )}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+            {!shown.length && (
+              <p className="px-4 py-10 text-center text-sm text-slate-400">
+                No chats yet.
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className={`${sel ? "flex" : "hidden md:flex"} min-h-0 flex-col`}>
+          {!cur ? (
+            <div className="grid flex-1 place-items-center text-sm text-slate-400">
+              Select a chat
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center gap-3 border-b border-slate-100 px-4 py-3">
+                <button
+                  type="button"
+                  onClick={() => setSel(null)}
+                  className="md:hidden text-slate-500"
+                  aria-label="Back"
+                >
+                  <Icons.ChevronLeft size={22} />
+                </button>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-semibold text-slate-900">
+                    {cur.customers?.name || "Customer"}
+                  </p>
+                  <p className="truncate text-xs text-slate-500">
+                    {[
+                      cur.customers?.customer_code &&
+                        `ID ${cur.customers.customer_code}`,
+                      cur.customers?.phone,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                </div>
+                {cur.customers?.customer_code && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigate(
+                        `/shipment-lookup?q=${encodeURIComponent(cur.customers.customer_code)}`,
+                      )
+                    }
+                    className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    View shipments
+                  </button>
+                )}
+              </div>
+              <div className="min-h-0 flex-1 space-y-2 overflow-y-auto bg-slate-100 px-4 py-4">
+                {msgs.map((m, i) => {
+                  const mine = m.sender_role === "staff";
+                  const newDay =
+                    i === 0 ||
+                    chatDay(msgs[i - 1].created_at) !== chatDay(m.created_at);
+                  return (
+                    <React.Fragment key={m.id}>
+                      {newDay && (
+                        <div className="py-2 text-center">
+                          <span className="rounded-full bg-white px-3 py-1 text-[11px] font-medium text-slate-500 shadow-sm">
+                            {chatDay(m.created_at)}
+                          </span>
+                        </div>
+                      )}
+                      <ChatBubble
+                        m={m}
+                        mine={mine}
+                        seen={cur.customer_unread === 0}
+                        showName
+                        fallbackName="Customer"
+                      />
+                    </React.Fragment>
+                  );
+                })}
+                <div ref={endRef} />
+              </div>
+              {canReply ? (
+                <div className="flex items-end gap-2 border-t border-slate-100 p-3">
+                  {recording ? (
+                    <ChatRecorder
+                      accent="bg-blue-600"
+                      onCancel={() => setRecording(false)}
+                      onSend={(r) => {
+                        setRecording(false);
+                        sendMedia("voice", r.blob, r.type, r.ext, r.secs);
+                      }}
+                    />
+                  ) : (
+                    <>
+                      <input
+                        ref={fileRef}
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={pickImage}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => fileRef.current?.click()}
+                        disabled={sending}
+                        aria-label="Send photo"
+                        className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-slate-500 hover:bg-slate-100 disabled:opacity-40"
+                      >
+                        <Icons.ImagePlus size={20} />
+                      </button>
+                      <textarea
+                        value={text}
+                        onChange={(e) => setText(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && !e.shiftKey) {
+                            e.preventDefault();
+                            send();
+                          }
+                        }}
+                        rows={2}
+                        maxLength={2000}
+                        placeholder="Type a reply… (Enter to send, Shift+Enter for a new line)"
+                        className="max-h-32 min-h-[44px] flex-1 resize-none rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-blue-500"
+                      />
+                      {text.trim() ? (
+                        <button
+                          type="button"
+                          onClick={send}
+                          disabled={sending}
+                          className="grid h-11 w-11 place-items-center rounded-xl bg-blue-600 text-white disabled:opacity-40"
+                          aria-label="Send"
+                        >
+                          <Icons.Send size={18} />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setRecording(true)}
+                          disabled={sending}
+                          aria-label="Record voice message"
+                          className="grid h-11 w-11 place-items-center rounded-xl bg-blue-600 text-white disabled:opacity-40"
+                        >
+                          <Icons.Mic size={18} />
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+              ) : (
+                <p className="border-t border-slate-100 p-3 text-center text-xs text-slate-400">
+                  You can read this chat but do not have permission to reply.
+                </p>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -48562,7 +49369,7 @@ const CustomerApp = (() => {
     const hideNav =
       /\/shop\/(p\/[^/]+|cart|checkout|orders\/[^/]+)\/?$/.test(pathname) ||
       /\/(shipments|cn-orders)\/[^/]+\/?$/.test(pathname) ||
-      /\/(wallet(\/[^/]+)?|points|addresses|notifications(\/[^/]+){0,2}|warehouse|change-password|change-pin|search-tracking|profile\/(settings|help))\/?$/.test(
+      /\/(wallet(\/[^/]+)?|points|addresses|notifications(\/[^/]+){0,2}|warehouse|chat|change-password|change-pin|search-tracking|profile\/(settings|help))\/?$/.test(
         pathname,
       );
     // Use the actual dock height: language, enabled tabs and screen size can
@@ -56032,6 +56839,320 @@ const CustomerApp = (() => {
     whatsapp: ["bg-[#25D366]", Icons.Phone],
     website: ["bg-slate-600", Icons.Globe],
   };
+  // ---------- Chat with support (customer) ----------
+  function CustomerChat() {
+    const { tr } = useApp();
+    const [chatId, setChatId] = useState(null);
+    const [msgs, setMsgs] = useState([]);
+    const [text, setText] = useState("");
+    const [sending, setSending] = useState(false);
+    const [ready, setReady] = useState(false);
+    const [recording, setRecording] = useState(false);
+    const [seen, setSeen] = useState(false);
+    const company = useSystemSettings()?.company || {};
+    const brandLogo = company.logoUrl || company.logoDataUrl || "";
+    const nav = useNavigate();
+    const fileRef = useRef(null);
+    const [kb, setKb] = useState(0); // on-screen keyboard height (iOS)
+    const idRef = useRef(null);
+    const endRef = useRef(null);
+
+    const load = React.useCallback(async () => {
+      if (!supabase) return;
+      let id = idRef.current;
+      if (!id) {
+        const { data: c } = await supabase
+          .from("support_chats")
+          .select("id")
+          .maybeSingle();
+        id = c?.id || null;
+        idRef.current = id;
+        setChatId(id);
+      }
+      if (id) {
+        supabase
+          .from("support_chats")
+          .select("staff_unread")
+          .eq("id", id)
+          .maybeSingle()
+          .then(({ data: r }) => r && setSeen(r.staff_unread === 0));
+        const { data } = await supabase
+          .from("support_messages")
+          .select(
+            "id,sender_role,sender_name,body,created_at,kind,media_path,media_secs",
+          )
+          .eq("chat_id", id)
+          .order("created_at", { ascending: true })
+          .limit(300);
+        setMsgs(data || []);
+        // supabase-js calls are lazy: they only run once awaited / .then()-ed.
+        await supabase.rpc("chat_customer_read");
+        window.dispatchEvent(new Event("jz-chat-read"));
+      }
+      setReady(true);
+    }, []);
+
+    useEffect(() => {
+      load();
+      if (!supabase) return undefined;
+      const t = setInterval(load, 8000);
+      const ch = supabase
+        .channel("customer-chat")
+        .on(
+          "postgres_changes",
+          { event: "INSERT", schema: "public", table: "support_messages" },
+          (e) => {
+            if (!idRef.current || e.new?.chat_id === idRef.current) load();
+          },
+        )
+        .subscribe();
+      return () => {
+        clearInterval(t);
+        supabase.removeChannel(ch);
+      };
+    }, [load]);
+
+    useEffect(() => {
+      endRef.current?.scrollIntoView({ block: "end" });
+    }, [msgs.length, ready]);
+
+    useEffect(() => {
+      const vv = window.visualViewport;
+      if (!vv) return undefined;
+      const f = () =>
+        setKb(Math.max(0, window.innerHeight - vv.height - vv.offsetTop));
+      vv.addEventListener("resize", f);
+      vv.addEventListener("scroll", f);
+      f();
+      return () => {
+        vv.removeEventListener("resize", f);
+        vv.removeEventListener("scroll", f);
+      };
+    }, []);
+
+    async function send() {
+      const body = text.trim();
+      if (!body || sending) return;
+      setSending(true);
+      const { data, error } = await supabase.rpc("chat_customer_send", {
+        p_body: body,
+      });
+      setSending(false);
+      if (error) {
+        emitCBToast(
+          "err",
+          tr("Could not send", "មិនអាចផ្ញើបាន"),
+          error.message,
+        );
+        return;
+      }
+      setText("");
+      if (data?.chat_id && !idRef.current) {
+        idRef.current = data.chat_id;
+        setChatId(data.chat_id);
+      }
+      if (data?.id)
+        setMsgs((m) => (m.some((x) => x.id === data.id) ? m : [...m, data]));
+    }
+
+    async function sendMedia(kind, blob, type, ext, secs) {
+      setSending(true);
+      try {
+        let id = idRef.current;
+        if (!id) {
+          const r = await supabase.rpc("chat_customer_ensure");
+          if (r.error) throw r.error;
+          id = r.data;
+          idRef.current = id;
+          setChatId(id);
+        }
+        const path = await chatUploadMedia(id, blob, type, ext);
+        const { data, error } = await supabase.rpc("chat_customer_send_media", {
+          p_kind: kind,
+          p_path: path,
+          p_secs: secs ?? null,
+        });
+        if (error) throw error;
+        if (data?.id)
+          setMsgs((m) => (m.some((x) => x.id === data.id) ? m : [...m, data]));
+      } catch (e) {
+        emitCBToast(
+          "err",
+          tr("Could not send", "មិនអាចផ្ញើបាន"),
+          e?.message || "Upload failed.",
+        );
+      }
+      setSending(false);
+    }
+    async function pickImage(e) {
+      const f = e.target.files?.[0];
+      e.target.value = "";
+      if (!f) return;
+      const r = await chatPrepareImage(f);
+      sendMedia("image", r.blob, r.type, r.ext);
+    }
+
+    return (
+      <>
+        <header
+          className="sticky top-0 z-30 flex items-center gap-3 bg-white px-4 pb-3 shadow-[0_2px_10px_rgba(15,23,42,.06)]"
+          style={{ paddingTop: "max(0.75rem, env(safe-area-inset-top))" }}
+        >
+          <button
+            type="button"
+            onClick={() => nav(-1)}
+            aria-label="Back"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-slate-100 text-slate-800 active:bg-slate-200"
+          >
+            <ArrowLeft size={20} />
+          </button>
+          <span className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-full bg-orange-500 text-white">
+            {brandLogo ? (
+              <img
+                src={brandLogo}
+                alt=""
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              React.createElement(Icons.Headset || Icons.MessageCircle, {
+                size: 22,
+              })
+            )}
+          </span>
+          <div className="min-w-0 flex-1 leading-tight">
+            <p className="truncate text-[17px] font-extrabold text-slate-900">
+              {company.name || "Support"}
+            </p>
+            <p className="flex items-center gap-1.5 text-[13px] text-slate-500">
+              <span className="h-2 w-2 rounded-full bg-green-500" />
+              {tr("Customer support", "ផ្នែកគាំទ្រអតិថិជន")}
+            </p>
+          </div>
+        </header>
+        <div
+          className="min-h-[calc(100dvh-76px)] space-y-2 bg-slate-100 px-3 pt-3"
+          style={{ paddingBottom: 96 + kb }}
+        >
+          {ready && !msgs.length && (
+            <div className="mx-auto mt-10 max-w-[260px] text-center text-slate-500">
+              <span className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-full bg-orange-50 text-orange-500">
+                <Icons.MessageCircle size={28} />
+              </span>
+              <p className="font-bold text-slate-800">
+                {tr("How can we help?", "តើយើងអាចជួយអ្វីបាន?")}
+              </p>
+              <p className="mt-1 text-sm">
+                {tr(
+                  "Send us a message or a link. We will reply here.",
+                  "ផ្ញើសារ ឬ link មកយើង។ យើងនឹងឆ្លើយតបនៅទីនេះ។",
+                )}
+              </p>
+            </div>
+          )}
+          {msgs.map((m, i) => {
+            const mine = m.sender_role === "customer";
+            const newDay =
+              i === 0 ||
+              chatDay(msgs[i - 1].created_at) !== chatDay(m.created_at);
+            const lastMine =
+              mine &&
+              !msgs.slice(i + 1).some((x) => x.sender_role === "customer");
+            const grouped =
+              !newDay && i > 0 && msgs[i - 1].sender_role === m.sender_role;
+            return (
+              <React.Fragment key={m.id}>
+                {newDay && (
+                  <div className="py-2 text-center">
+                    <span className="rounded-full bg-white px-3 py-1 text-[11px] font-medium text-slate-500 shadow-sm">
+                      {chatDay(m.created_at)}
+                    </span>
+                  </div>
+                )}
+                <ChatBubble
+                  m={m}
+                  mine={mine}
+                  seen={seen}
+                  showName={!grouped}
+                  fallbackName={tr("Support", "ក្រុមការងារ")}
+                />
+                {lastMine && seen && (
+                  <p className="pr-1 text-right text-[12px] text-slate-400">
+                    {tr("Seen", "បានឃើញ")}
+                  </p>
+                )}
+              </React.Fragment>
+            );
+          })}
+          <div ref={endRef} />
+        </div>
+        <div
+          className="fixed inset-x-0 z-40 border-t border-slate-100 bg-white"
+          style={{
+            bottom: kb,
+            paddingBottom: kb ? 0 : "env(safe-area-inset-bottom)",
+          }}
+        >
+          <div className="mx-auto flex max-w-md items-center gap-2 px-3 py-2.5">
+            {recording ? (
+              <ChatRecorder
+                accent="bg-orange-500"
+                onCancel={() => setRecording(false)}
+                onSend={(r) => {
+                  setRecording(false);
+                  sendMedia("voice", r.blob, r.type, r.ext, r.secs);
+                }}
+              />
+            ) : (
+              <>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={pickImage}
+                />
+                <button
+                  type="button"
+                  onClick={() => fileRef.current?.click()}
+                  disabled={sending}
+                  aria-label={tr("Send photo", "ផ្ញើរូបភាព")}
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-slate-500 active:bg-slate-100 disabled:opacity-40"
+                >
+                  <Icons.Image size={24} />
+                </button>
+                <textarea
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                  rows={1}
+                  maxLength={2000}
+                  placeholder={tr("Type a message…", "សរសេរសារ…")}
+                  className="max-h-28 min-h-[46px] flex-1 resize-none rounded-3xl bg-slate-100 px-4 py-3 text-[16px] outline-none placeholder:text-slate-400"
+                />
+                <button
+                  type="button"
+                  onClick={text.trim() ? send : () => setRecording(true)}
+                  disabled={sending}
+                  aria-label={
+                    text.trim()
+                      ? tr("Send", "ផ្ញើ")
+                      : tr("Record voice message", "ថតសំឡេង")
+                  }
+                  className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-orange-500 text-white shadow-md active:scale-95 disabled:opacity-40"
+                >
+                  {text.trim() ? (
+                    <Icons.Send size={20} />
+                  ) : (
+                    <Icons.Mic size={22} />
+                  )}
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      </>
+    );
+  }
+
   // ---------- Floating "Chat with us" button (Home) ----------
   // Same contacts as Profile -> Help & Support (Admin -> System Settings ->
   // Help & Support), shown as a popup so customers can reach us in one tap.
@@ -56040,8 +57161,38 @@ const CustomerApp = (() => {
     const sup = useSystemSettings()?.company?.support || {};
     const phones = (sup.phones || []).filter((p) => p.number?.trim());
     const socials = (sup.socials || []).filter((x) => x.url?.trim());
+    const nav = useNavigate();
     const [open, setOpen] = useState(false);
     const [shown, setShown] = useState(false);
+    const [unread, setUnread] = useState(0);
+    useEffect(() => {
+      if (!supabase) return undefined;
+      let alive = true;
+      const load = async () => {
+        const { data } = await supabase
+          .from("support_chats")
+          .select("customer_unread")
+          .maybeSingle();
+        if (alive) setUnread(data?.customer_unread || 0);
+      };
+      load();
+      const t = setInterval(load, 20000);
+      window.addEventListener("jz-chat-read", load);
+      const ch = supabase
+        .channel("customer-chat-unread")
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "support_chats" },
+          load,
+        )
+        .subscribe();
+      return () => {
+        alive = false;
+        clearInterval(t);
+        window.removeEventListener("jz-chat-read", load);
+        supabase.removeChannel(ch);
+      };
+    }, []);
     useEffect(() => {
       if (!open) {
         setShown(false);
@@ -56055,12 +57206,19 @@ const CustomerApp = (() => {
         window.removeEventListener("keydown", onKey);
       };
     }, [open]);
-    if (!phones.length && !socials.length) return null;
     const nameOf = (type) =>
       SUPPORT_SOCIAL_TYPES.find(([k]) => k === type)?.[1] || type;
     const bottom =
       "calc(var(--jz-nav-clearance, calc(92px + env(safe-area-inset-bottom))) + 12px)";
     const items = [
+      {
+        key: "inapp",
+        label: tr("Chat in App", "ជជែកក្នុង App"),
+        to: P("/chat"),
+        bg: "bg-orange-500",
+        badge: unread,
+        icon: <Icons.MessageCircle size={22} />,
+      },
       ...socials.map((x) => {
         const [bg, G] = SOCIAL_LOOK[x.type] || SOCIAL_LOOK.website;
         return {
@@ -56089,19 +57247,45 @@ const CustomerApp = (() => {
       })),
     ];
     const fabCls =
-      "fixed right-4 z-[61] grid h-14 w-14 place-items-center rounded-full shadow-[0_8px_24px_-6px_rgba(234,88,12,.55)] active:scale-95 transition-transform";
+      "fixed right-4 z-[61] grid h-[62px] w-[62px] place-items-center rounded-full";
     return (
       <>
+        <style>{`
+          @keyframes jzFabPop{0%{transform:scale(0) rotate(-25deg);opacity:0}55%{transform:scale(1.18) rotate(8deg);opacity:1}78%{transform:scale(.94) rotate(-3deg)}100%{transform:scale(1) rotate(0)}}
+          @keyframes jzFabRing{0%{transform:scale(1);opacity:.55}100%{transform:scale(1.9);opacity:0}}
+          @keyframes jzFabWiggle{0%,86%,100%{transform:translateY(0) rotate(0)}90%{transform:translateY(-7px) rotate(-8deg)}94%{transform:translateY(0) rotate(7deg)}97%{transform:translateY(-3px) rotate(-3deg)}}
+          @media (prefers-reduced-motion:reduce){.jz-fab-a,.jz-fab-r{animation:none!important}}
+        `}</style>
         {!open && (
           <button
             type="button"
             onClick={() => setOpen(true)}
             aria-label={tr("Chat with us", "ជជែកជាមួយយើង")}
-            className={`${fabCls} bg-white text-orange-500 ring-2 ring-orange-400`}
-            style={{ bottom }}
+            className={`${fabCls} jz-fab-a active:scale-95`}
+            style={{
+              bottom,
+              animation:
+                "jzFabPop .7s cubic-bezier(.2,.9,.3,1.2) .4s both, jzFabWiggle 6s ease-in-out 3s infinite",
+            }}
           >
-            <Icons.MessageCircle size={28} strokeWidth={2} />
-            <span className="absolute right-0.5 top-0.5 h-3.5 w-3.5 rounded-full bg-green-500 ring-2 ring-white" />
+            <span
+              className="jz-fab-r pointer-events-none absolute inset-0 rounded-full bg-orange-400"
+              style={{ animation: "jzFabRing 2.4s ease-out 1.2s infinite" }}
+            />
+            <span className="pointer-events-none absolute -inset-2 rounded-full bg-orange-200/50" />
+            <span className="relative grid h-full w-full place-items-center rounded-full bg-gradient-to-br from-orange-400 to-orange-600 text-white shadow-[0_10px_26px_-6px_rgba(234,88,12,.65)] ring-[3px] ring-orange-100">
+              {React.createElement(
+                Icons.MessageCircleMore || Icons.MessageCircle,
+                { size: 30, strokeWidth: 2.2 },
+              )}
+            </span>
+            {unread > 0 ? (
+              <span className="absolute -right-1 -top-1 grid h-6 min-w-6 place-items-center rounded-full bg-red-500 px-1.5 text-[12px] font-bold text-white ring-[3px] ring-white">
+                {unread > 9 ? "9+" : unread}
+              </span>
+            ) : (
+              <span className="absolute -right-0.5 -top-0.5 h-4 w-4 rounded-full bg-green-500 ring-[3px] ring-white" />
+            )}
           </button>
         )}
         {open && (
@@ -56133,37 +57317,65 @@ const CustomerApp = (() => {
                     )}
                 </p>
               </div>
-              {items.map((it, i) => (
-                <a
-                  key={it.key}
-                  href={it.href}
-                  {...(it.ext
-                    ? { target: "_blank", rel: "noopener noreferrer" }
-                    : {})}
-                  onClick={() => setTimeout(() => setOpen(false), 150)}
-                  className="flex items-center gap-3 transition-all duration-300"
-                  style={{
+              {items.map((it, i) => {
+                const common = {
+                  className:
+                    "flex items-center gap-3 transition-all duration-300",
+                  style: {
                     opacity: shown ? 1 : 0,
                     transform: shown ? "none" : "translateY(14px)",
                     transitionDelay: `${(i + 1) * 40}ms`,
-                  }}
-                >
-                  <span className="rounded-full bg-white px-4 py-2 text-[15px] font-semibold text-slate-900 shadow-lg">
-                    {it.label}
-                  </span>
-                  <span
-                    className={`grid h-12 w-12 shrink-0 place-items-center rounded-full text-white shadow-lg ${it.bg}`}
+                  },
+                };
+                const inner = (
+                  <>
+                    <span className="rounded-full bg-white px-4 py-2 text-[15px] font-semibold text-slate-900 shadow-lg">
+                      {it.label}
+                    </span>
+                    <span
+                      className={`relative grid h-12 w-12 shrink-0 place-items-center rounded-full text-white shadow-lg ${it.bg}`}
+                    >
+                      {it.icon}
+                      {it.badge > 0 && (
+                        <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-red-500 px-1 text-[11px] font-bold text-white ring-2 ring-white">
+                          {it.badge > 9 ? "9+" : it.badge}
+                        </span>
+                      )}
+                    </span>
+                  </>
+                );
+                return it.to ? (
+                  <button
+                    key={it.key}
+                    type="button"
+                    onClick={() => {
+                      setOpen(false);
+                      nav(it.to);
+                    }}
+                    {...common}
                   >
-                    {it.icon}
-                  </span>
-                </a>
-              ))}
+                    {inner}
+                  </button>
+                ) : (
+                  <a
+                    key={it.key}
+                    href={it.href}
+                    {...(it.ext
+                      ? { target: "_blank", rel: "noopener noreferrer" }
+                      : {})}
+                    onClick={() => setTimeout(() => setOpen(false), 150)}
+                    {...common}
+                  >
+                    {inner}
+                  </a>
+                );
+              })}
             </div>
             <button
               type="button"
               onClick={() => setOpen(false)}
               aria-label={tr("Close", "បិទ")}
-              className={`${fabCls} bg-orange-500 text-white`}
+              className={`${fabCls} bg-gradient-to-br from-orange-400 to-orange-600 text-white shadow-xl ring-[3px] ring-orange-100`}
               style={{ bottom }}
             >
               <Icons.X size={26} strokeWidth={2.4} />
@@ -61454,6 +62666,7 @@ const CustomerApp = (() => {
             <Route path="change-pin" element={<ChangePin />} />
             <Route path="profile" element={<Profile />} />
             <Route path="profile/settings" element={<CustomerSettings />} />
+            <Route path="chat" element={<CustomerChat />} />
             <Route
               path="profile/help"
               element={
@@ -122305,6 +123518,7 @@ function AdminApp() {
               <Route path="/cn-orders/:id" element={<CnOrderDetailPage />} />
               <Route path="/packages/:tk" element={<PackageDetail />} />
               <Route path="/shipment-lookup" element={<ShipmentLookup />} />
+              <Route path="/customer-chat" element={<CustomerChatPage />} />
               <Route
                 path="/order-completed"
                 element={<Navigate to="/overview" replace />}
@@ -122446,6 +123660,7 @@ function AdminApp() {
                     "/payment-gateway", // custom page above
                     "/cash-handover", // custom page above
                     "/deleted-shipments", // custom page above
+                    "/customer-chat", // custom page above
                     "/loyalty", // custom page above
                     "/shop/dashboard", // custom pages above
                     "/shop/reports",
