@@ -32022,6 +32022,17 @@ function normalizeCnOrderLookupRow(o) {
     total_value: Number.isFinite(Number(o.total_due_usd))
       ? Number(o.total_due_usd)
       : null,
+    due_value:
+      /^(unpaid|partial)/i.test(String(o.payment_status || "")) &&
+      Number.isFinite(Number(o.total_due_usd))
+        ? Math.max(
+            Math.round(
+              (Number(o.total_due_usd) - (Number(o.amount_paid_usd) || 0)) *
+                100,
+            ) / 100,
+            0,
+          )
+        : 0,
     customer_display: customerLabel || "—",
     customer_code_display: String(customerLabel).split(" · ")[0].trim() || "—",
   };
@@ -32107,12 +32118,26 @@ function groupLookupRows(chinaRows) {
 
 // Search-by options for the Shipment Lookup dropdown.
 const LOOKUP_FIELDS = [
+  { key: "auto", label: "Auto detect" },
   { key: "customer_id", label: "Customer ID" },
   { key: "customer_name", label: "Customer Name" },
   { key: "phone", label: "Phone Number" },
   { key: "tk", label: "Tracking Number" },
   { key: "order_id", label: "Order ID" },
 ];
+// "Auto detect": pick the search field from what was typed / pasted.
+function detectLookupField(raw) {
+  const v = String(raw || "").trim();
+  if (!v) return "tk";
+  if (/^(THN|CN|JZE|AIR|SO)[-\w]*\d/i.test(v)) return "order_id";
+  if (/^KH-?\d+$/i.test(v)) return "customer_id";
+  const compact = v.replace(/[\s\-().]/g, "");
+  if (/^\+?855\d{8,9}$/.test(compact) || /^0\d{8,10}$/.test(compact))
+    return "phone";
+  if (/^\d{1,6}$/.test(v)) return "customer_id";
+  if (/\d/.test(v) && !/\s/.test(v)) return "tk";
+  return "customer_name";
+}
 // Only used for old links like /shipment-lookup?q=... that carry no field.
 function inferLookupField(q) {
   const v = String(q || "").trim();
@@ -33139,6 +33164,36 @@ function CustomerChatPage() {
     }, 350);
     return () => clearTimeout(h);
   }, [q]);
+  const [chatParams, setChatParams] = useSearchParams();
+  const wantCode = chatParams.get("customer");
+  useEffect(() => {
+    if (!wantCode || !supabase || !canReply) return undefined;
+    let alive = true;
+    (async () => {
+      const n = Number(wantCode);
+      if (!Number.isFinite(n)) return;
+      const { data } = await supabase
+        .from("customers")
+        .select("id")
+        .or(
+          `customer_code.eq.${n},customer_code.eq.KH-${String(n).padStart(6, "0")}`,
+        )
+        .limit(1);
+      const c = data?.[0];
+      if (!c || !alive) return;
+      const r = await supabase.rpc("chat_staff_open", { p_customer: c.id });
+      if (r.error)
+        return emitCBToast("err", "Could not open chat", r.error.message);
+      await loadChats();
+      if (!alive) return;
+      setFilter("all");
+      setSel(r.data);
+      setChatParams({}, { replace: true });
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [wantCode, canReply]); // eslint-disable-line react-hooks/exhaustive-deps
   const online = useCustomersOnline();
   const [dir, setDir] = useState([]);
   useEffect(() => {
@@ -34333,8 +34388,13 @@ function ShipmentLookup() {
   const [lastSearch, setLastSearch] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [searchField, setSearchField] = useState("customer_id");
+  const [searchField, setSearchField] = useState("auto");
   const [fieldOpen, setFieldOpen] = useState(false);
+  const [bulkMissing, setBulkMissing] = useState([]);
+  const [statusFilter, setStatusFilter] = useState("");
+  const [methodFilter, setMethodFilter] = useState("");
+  const [sortKey, setSortKey] = useState("updated");
+  const [sortDir, setSortDir] = useState("desc");
   const [statusTab, setStatusTab] = useState("processing"); // processing | completed
   const [whFilter, setWhFilter] = useState(""); // "" = all branches
   const activeField =
@@ -34382,6 +34442,7 @@ function ShipmentLookup() {
         completed: pkg.status === "Completed",
         parcels: 1,
         total_value: shippingFeeOf(pkg).total,
+        due_value: shippingFeeOf(pkg).due,
         customer_display: pkg.customer || order?.customer || "—",
         // Human-readable customer code only. Never render the database UUID.
         customer_code_display:
@@ -34405,9 +34466,22 @@ function ShipmentLookup() {
 
   // Each search field only searches its own data, so picking
   // "Customer Name" can never be confused with a Customer ID / TK / Order ID.
-  async function runSearch(rawValue, fieldKey = searchField) {
+  async function runSearch(rawValue, fieldIn = searchField) {
     const query = String(rawValue || "").trim();
     if (!query) return;
+    // Several tracking numbers pasted together → one bulk lookup.
+    const bulkTokens = query.split(/[\s,;]+/).filter(Boolean);
+    const bulk =
+      (fieldIn === "tk" || fieldIn === "auto") &&
+      bulkTokens.length >= 2 &&
+      bulkTokens.every((t) => /^[A-Za-z0-9-]{6,}$/.test(t));
+    const fieldKey = bulk
+      ? "tk"
+      : fieldIn === "auto"
+        ? detectLookupField(query)
+        : fieldIn;
+    setStatusFilter("");
+    setMethodFilter("");
 
     // Same search seen before → show it instantly; only re-read the database
     // when the package data changed since (or after 10 minutes).
@@ -34416,7 +34490,14 @@ function ShipmentLookup() {
     const fresh =
       hit && hit.ver === lookupVer.current && Date.now() - hit.at < 600000;
     setSearched(true);
-    setLastSearch({ q: query, field: fieldKey, n: Date.now() });
+    setLastSearch({
+      q: query,
+      field: fieldKey,
+      n: Date.now(),
+      bulk,
+      auto: fieldIn === "auto",
+    });
+    if (!hit) setBulkMissing([]);
     setError("");
     setWhFilter("");
     if (hit) {
@@ -34426,6 +34507,7 @@ function ShipmentLookup() {
       await new Promise((r) => setTimeout(r, 380));
       setFoundCustomers(hit.customers || []);
       setRows(hit.rows);
+      setBulkMissing(hit.missing || []);
       setLoading(false);
       if (fresh) return;
     } else {
@@ -34496,10 +34578,11 @@ function ShipmentLookup() {
           }
         } else {
           const col = fieldKey === "tk" ? "tk" : "order_no";
-          const { data, error: e } = await supabase
-            .from("packages")
-            .select("*")
-            .ilike(col, `%${qa}%`)
+          let pq = supabase.from("packages").select("*");
+          pq = bulk
+            ? pq.in("tk", bulkTokens.slice(0, 300))
+            : pq.ilike(col, `%${qa}%`);
+          const { data, error: e } = await pq
             .order("created_at", { ascending: false })
             .limit(500);
           if (e) throw e;
@@ -34530,7 +34613,7 @@ function ShipmentLookup() {
                 .order("created_at", { ascending: false })
                 .limit(500),
             );
-          } else if (fieldKey === "tk") {
+          } else if (fieldKey === "tk" && !bulk) {
             // a Parse Link order not yet linked to a TK is found by its domestic
             // tracking number (cn_order_parcels)
             const { data: parcels } = await supabase
@@ -34671,14 +34754,24 @@ function ShipmentLookup() {
           .map(normalizeCnOrderLookupRow);
 
         const outRows = [...chinaRows, ...cnOnlyRows];
+        const missing = bulk
+          ? bulkTokens.filter(
+              (t) =>
+                !matchedPackages.some(
+                  (p) => String(p.tk).toLowerCase() === t.toLowerCase(),
+                ),
+            )
+          : [];
         LOOKUP_CACHE.set(cacheKey, {
           customers: customersFound,
           rows: outRows,
+          missing,
           ver: verAtStart,
           at: Date.now(),
         });
         setFoundCustomers(customersFound);
         setRows(outRows);
+        setBulkMissing(missing);
       } else {
         // UI-only fallback: same per-field rule over the local registry.
         const upper = query.toUpperCase();
@@ -34805,15 +34898,108 @@ function ShipmentLookup() {
     );
     return [...m.values()].sort((a, b) => b.orders - a.orders);
   })();
+  const rowStatusLabel = (r) =>
+    r.cn_row
+      ? String(cnStaffTableStatus(r.cn_row) || "")
+      : lookupIsCompleted(r)
+        ? "Completed"
+        : String(pkgDisplayStatus({ status: r.status_display }) || "");
+  const statusOptions = [
+    ...new Set(statusRows.map(rowStatusLabel).filter(Boolean)),
+  ];
+  const methodOptions = [
+    ...new Set(
+      statusRows
+        .map((r) => r.shipping_method_display)
+        .filter((x) => x && x !== "—"),
+    ),
+  ];
+  const sortVal = (r) => {
+    switch (sortKey) {
+      case "order":
+        return String(r.order_display || "");
+      case "tk":
+        return String(r.tk_display || "");
+      case "method":
+        return String(r.shipping_method_display || "");
+      case "warehouse":
+        return String(
+          lookupWarehouses(r)[0]?.name || lookupWarehouses(r)[0]?.code || "",
+        );
+      case "parcels":
+        return Number(r.parcels) || 0;
+      case "total":
+        return Number(r.total_value) || 0;
+      case "status":
+        return rowStatusLabel(r);
+      default:
+        return new Date(lookupUpdatedAt(r)).getTime() || 0;
+    }
+  };
   const visibleRows = statusRows
     .filter(
       (r) => !whFilter || lookupWarehouses(r).some((w) => w.code === whFilter),
     )
-    .sort(
-      (a, b) =>
-        (new Date(lookupUpdatedAt(b)).getTime() || 0) -
-        (new Date(lookupUpdatedAt(a)).getTime() || 0),
+    .filter((r) => !statusFilter || rowStatusLabel(r) === statusFilter)
+    .filter((r) => !methodFilter || r.shipping_method_display === methodFilter)
+    .sort((a, b) => {
+      const x = sortVal(a);
+      const y = sortVal(b);
+      const c =
+        typeof x === "number"
+          ? x - y
+          : String(x).localeCompare(String(y), undefined, { numeric: true });
+      return sortDir === "asc" ? c : -c;
+    });
+  function exportLookupCsv() {
+    if (!visibleRows.length) return;
+    const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const head = [
+      "Customer",
+      "Shelf",
+      "Updated At",
+      "Order ID",
+      "Type",
+      "Tracking Number(s)",
+      "Shipping Method",
+      "Warehouse",
+      "Parcels",
+      "Total",
+      "Unpaid",
+      "Status",
+    ];
+    const lines = visibleRows.map((r) => [
+      r.customer_display,
+      (r.shelf_list || []).join(" | "),
+      lookupUpdatedAt(r) ? new Date(lookupUpdatedAt(r)).toLocaleString() : "",
+      r.order_display !== "—" ? r.order_display : "",
+      r.type_display || "Shipment",
+      r.tk_list && r.tk_list.length
+        ? r.tk_list.join(" | ")
+        : r.tk_display !== "—"
+          ? r.tk_display
+          : "",
+      r.shipping_method_display || "",
+      lookupWarehouses(r)
+        .map((w) => w.name || w.code)
+        .join(" | "),
+      r.parcels ?? "",
+      r.total_value ?? "",
+      Number(r.due_value) > 0 ? r.due_value : 0,
+      rowStatusLabel(r),
+    ]);
+    const csv =
+      "\ufeff" + [head, ...lines].map((l) => l.map(esc).join(",")).join("\r\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(
+      new Blob([csv], { type: "text/csv;charset=utf-8" }),
     );
+    a.download = `shipment-lookup-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
   // One customer in the results → show the customer header (name, ID, copy).
   const codes = new Set(
     rows.map((r) => r.customer_code_display).filter((c) => c && c !== "—"),
@@ -34825,20 +35011,24 @@ function ShipmentLookup() {
   const headerCode = headerRow?.customer_code_display || headerParts[0] || "";
   const headerName = headerParts.slice(1).join(" · ") || headerCode;
   const [headerAvatar, setHeaderAvatar] = useState(null);
+  const [headerPhone, setHeaderPhone] = useState("");
   useEffect(() => {
     setHeaderAvatar(null);
+    setHeaderPhone("");
     const code = String(headerCode || "").trim();
     if (!supabase || !headerRow || !/^\d+$/.test(code)) return undefined;
     let alive = true;
     supabase
       .from("customers")
-      .select("avatar_url")
+      .select("avatar_url,phone")
       .or(
         `customer_code.eq.${Number(code)},customer_code.eq.KH-${code.padStart(6, "0")}`,
       )
       .limit(1)
       .then(({ data }) => {
-        if (alive) setHeaderAvatar(data?.[0]?.avatar_url || null);
+        if (!alive) return;
+        setHeaderAvatar(data?.[0]?.avatar_url || null);
+        setHeaderPhone(data?.[0]?.phone || "");
       });
     return () => {
       alive = false;
@@ -34922,7 +35112,24 @@ function ShipmentLookup() {
                 )
               }
               onKeyDown={(e) => e.key === "Enter" && handleSearch()}
-              placeholder={`Search ${activeField.label}`}
+              placeholder={
+                searchField === "auto"
+                  ? "Paste or type a Customer ID, name, phone, TK or Order ID"
+                  : `Search ${activeField.label}`
+              }
+              onPaste={(e) => {
+                const t = e.clipboardData?.getData("text") || "";
+                if (/[\n\r]/.test(t.trim())) {
+                  e.preventDefault();
+                  setSearchValue(
+                    t
+                      .trim()
+                      .split(/[\s,;]+/)
+                      .filter(Boolean)
+                      .join(", "),
+                  );
+                }
+              }}
               className="cb-lookup-input min-w-0 flex-1 bg-transparent px-3 py-2 text-sm outline-none"
             />
             <button
@@ -34935,6 +35142,13 @@ function ShipmentLookup() {
               <Search size={16} />
             </button>
           </div>
+          {searched && lastSearch?.auto && (
+            <span className="rounded-full bg-mist-100 px-2.5 py-1 text-xs font-semibold text-ink-700">
+              {lastSearch.bulk
+                ? `Bulk · ${bulkMissing.length ? "some not found" : "all found"}`
+                : `Searched as ${LOOKUP_FIELDS.find((f) => f.key === lastSearch.field)?.label || ""}`}
+            </span>
+          )}
           {(searched || searchValue) && (
             <button
               type="button"
@@ -35156,6 +35370,28 @@ function ShipmentLookup() {
                   >
                     Copy
                   </button>
+                  {hasPermission(user, "chat.view") &&
+                    /^\d+$/.test(String(headerCode).trim()) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigate(
+                            `/customer-chat?customer=${encodeURIComponent(String(headerCode).trim())}`,
+                          )
+                        }
+                        className="inline-flex items-center gap-1 font-semibold text-signal-blue hover:underline"
+                      >
+                        <Icons.MessageCircle size={12} /> Chat
+                      </button>
+                    )}
+                  {headerPhone && (
+                    <a
+                      href={`tel:${headerPhone}`}
+                      className="inline-flex items-center gap-1 font-semibold text-signal-blue hover:underline"
+                    >
+                      <Icons.Phone size={12} /> {headerPhone}
+                    </a>
+                  )}
                 </div>
               </div>
               {branchSummary.length > 0 && (
@@ -35188,6 +35424,73 @@ function ShipmentLookup() {
             </div>
           )}
 
+          {bulkMissing.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              <Icons.TriangleAlert size={14} />
+              <b>{bulkMissing.length} not found:</b>
+              <span className="min-w-0 break-all font-mono">
+                {bulkMissing.slice(0, 12).join(", ")}
+                {bulkMissing.length > 12 ? " …" : ""}
+              </span>
+              <button
+                type="button"
+                onClick={async () => {
+                  const ok = await cnCopyText(bulkMissing.join("\n"));
+                  if (ok)
+                    emitCBToast(
+                      "success",
+                      "Copied",
+                      `${bulkMissing.length} tracking numbers`,
+                    );
+                }}
+                className="ml-auto font-semibold underline"
+              >
+                Copy list
+              </button>
+            </div>
+          )}
+          {(() => {
+            const owing = visibleRows.filter((r) => Number(r.due_value) > 0);
+            const dueSum = owing.reduce((n, r) => n + Number(r.due_value), 0);
+            const totalSum = visibleRows.reduce(
+              (n, r) => n + (Number(r.total_value) || 0),
+              0,
+            );
+            if (!visibleRows.length) return null;
+            return (
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {[
+                  ["Orders", visibleRows.length, "text-ink-900"],
+                  [
+                    "Parcels",
+                    visibleRows.reduce(
+                      (n, r) => n + (Number(r.parcels) || 0),
+                      0,
+                    ),
+                    "text-ink-900",
+                  ],
+                  ["Total fees", money(totalSum), "text-ink-900"],
+                  [
+                    `Unpaid (${owing.length})`,
+                    money(dueSum),
+                    dueSum > 0 ? "text-red-600" : "text-emerald-600",
+                  ],
+                ].map(([k, v, c]) => (
+                  <div
+                    key={k}
+                    className="rounded-xl border border-mist-200 bg-white px-4 py-2.5"
+                  >
+                    <div className="text-[11px] font-bold uppercase tracking-wide text-ink-600/50">
+                      {k}
+                    </div>
+                    <div className={`font-display text-lg font-bold ${c}`}>
+                      {v}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <div className="flex items-center gap-2">
               <h2 className="font-display font-bold text-base text-ink-900">
@@ -35197,6 +35500,44 @@ function ShipmentLookup() {
                 {visibleRows.length}
               </span>
             </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {statusOptions.length > 1 && (
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="h-8 rounded-lg border border-mist-300 bg-white px-2 text-xs font-medium text-ink-800"
+                >
+                  <option value="">All statuses</option>
+                  {statusOptions.map((o) => (
+                    <option key={o} value={o}>
+                      {o}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {methodOptions.length > 1 && (
+                <select
+                  value={methodFilter}
+                  onChange={(e) => setMethodFilter(e.target.value)}
+                  className="h-8 rounded-lg border border-mist-300 bg-white px-2 text-xs font-medium text-ink-800"
+                >
+                  <option value="">All methods</option>
+                  {methodOptions.map((o) => (
+                    <option key={o} value={o}>
+                      {o}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button
+                type="button"
+                onClick={exportLookupCsv}
+                disabled={!visibleRows.length}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-mist-300 bg-white px-3 text-xs font-semibold text-ink-800 hover:bg-mist-50 disabled:opacity-40"
+              >
+                <Icons.Download size={13} /> Export
+              </button>
+            </div>
           </div>
 
           {visibleRows.length === 0 ? (
@@ -35204,6 +35545,22 @@ function ShipmentLookup() {
               {statusTab === "completed"
                 ? "No completed orders for this search."
                 : "No processing orders for this search."}
+              {(statusTab === "completed" ? processingCount : completedCount) >
+                0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setStatusTab(
+                      statusTab === "completed" ? "processing" : "completed",
+                    )
+                  }
+                  className="mt-3 block w-full font-semibold text-signal-blue hover:underline"
+                >
+                  {statusTab === "completed"
+                    ? `View ${processingCount} processing order${processingCount === 1 ? "" : "s"} →`
+                    : `View ${completedCount} completed order${completedCount === 1 ? "" : "s"} →`}
+                </button>
+              )}
             </div>
           ) : (
             <div className="overflow-hidden rounded-xl border border-mist-200">
@@ -35212,21 +35569,46 @@ function ShipmentLookup() {
                   <thead>
                     <tr className="bg-mist-50 border-b border-mist-200 text-left">
                       {[
-                        "Shelf Number",
-                        "Updated At",
-                        "Order ID",
-                        "Tracking Number",
-                        "Shipping Method",
-                        "Warehouse",
-                        "Parcels",
-                        "Total",
-                        "Status",
-                      ].map((label) => (
+                        ["Shelf Number", null],
+                        ["Updated At", "updated"],
+                        ["Order ID", "order"],
+                        ["Tracking Number", "tk"],
+                        ["Shipping Method", "method"],
+                        ["Warehouse", "warehouse"],
+                        ["Parcels", "parcels"],
+                        ["Total", "total"],
+                        ["Status", "status"],
+                      ].map(([label, key]) => (
                         <th
                           key={label}
-                          className="px-5 py-3 text-[11px] font-bold uppercase tracking-wide text-ink-600/50 whitespace-nowrap"
+                          onClick={
+                            key
+                              ? () => {
+                                  if (sortKey === key)
+                                    setSortDir((d) =>
+                                      d === "asc" ? "desc" : "asc",
+                                    );
+                                  else {
+                                    setSortKey(key);
+                                    setSortDir(
+                                      key === "updated" ||
+                                        key === "total" ||
+                                        key === "parcels"
+                                        ? "desc"
+                                        : "asc",
+                                    );
+                                  }
+                                }
+                              : undefined
+                          }
+                          className={`px-5 py-3 text-[11px] font-bold uppercase tracking-wide whitespace-nowrap ${key ? "cursor-pointer select-none hover:text-ink-900" : ""} ${sortKey === key ? "text-ink-900" : "text-ink-600/50"}`}
                         >
                           {label}
+                          {sortKey === key && (
+                            <span className="ml-1">
+                              {sortDir === "asc" ? "↑" : "↓"}
+                            </span>
+                          )}
                         </th>
                       ))}
                     </tr>
@@ -35346,6 +35728,15 @@ function ShipmentLookup() {
                             row.total_value !== undefined
                               ? money(row.total_value)
                               : "—"}
+                            {Number(row.due_value) > 0 ? (
+                              <div className="text-[11px] font-semibold text-red-600">
+                                Due {money(row.due_value)}
+                              </div>
+                            ) : row.total_value > 0 && row.due_value === 0 ? (
+                              <div className="text-[11px] font-semibold text-emerald-600">
+                                Paid
+                              </div>
+                            ) : null}
                           </td>
                           <td className="px-5 py-3.5 whitespace-nowrap">
                             {row.cn_row ? (
@@ -35391,6 +35782,17 @@ function ShipmentLookup() {
                       (n, r) => n + (Number(r.total_value) || 0),
                       0,
                     ),
+                  )}
+                  {visibleRows.some((r) => Number(r.due_value) > 0) && (
+                    <span className="ml-3 text-red-600">
+                      Unpaid{" "}
+                      {money(
+                        visibleRows.reduce(
+                          (n, r) => n + (Number(r.due_value) || 0),
+                          0,
+                        ),
+                      )}
+                    </span>
                   )}
                 </span>
               </div>
