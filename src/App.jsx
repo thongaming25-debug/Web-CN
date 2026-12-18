@@ -48639,21 +48639,86 @@ const CustomerApp = (() => {
         return;
       }
       const list = data || [];
-      // keep already-loaded covers while the fresh rows arrive (no flicker)
+      // keep already-loaded covers / shipping fees while the fresh rows arrive (no flicker)
+      const keepOld = (r, o) => ({
+        ...r,
+        ...(o?.cover_url
+          ? { cover_url: o.cover_url, image_count: o.image_count }
+          : {}),
+        ...(o?.ship_total != null
+          ? {
+              ship_total: o.ship_total,
+              ship_paid: o.ship_paid,
+              ship_due: o.ship_due,
+            }
+          : {}),
+      });
       setCnOrders((prev) => {
         const old = new Map(prev.map((r) => [r.id, r]));
-        return list.map((r) => {
-          const o = old.get(r.id);
-          return o?.cover_url
-            ? { ...r, cover_url: o.cover_url, image_count: o.image_count }
-            : r;
-        });
+        return list.map((r) => keepOld(r, old.get(r.id)));
       });
       setCnReady(true);
       attachCnCovers(list).then(
-        (withCovers) => setCnOrders(withCovers),
+        (withCovers) =>
+          setCnOrders((prev) => {
+            const old = new Map(prev.map((r) => [r.id, r]));
+            return withCovers.map((r) => ({
+              ...r,
+              ...(old.get(r.id)?.ship_total != null
+                ? {
+                    ship_total: old.get(r.id).ship_total,
+                    ship_paid: old.get(r.id).ship_paid,
+                    ship_due: old.get(r.id).ship_due,
+                  }
+                : {}),
+            }));
+          }),
         () => {},
       );
+      // Cambodia shipping fee per order (sum of its TKs), same source as the
+      // Parse Link detail page. Silent: the list never waits for it.
+      (async () => {
+        try {
+          const ids = list.map((r) => r.id);
+          if (!ids.length) return;
+          const [{ data: pk }, { data: feeRows }] = await Promise.all([
+            supabase
+              .from("packages")
+              .select("tk,cn_order_id")
+              .in("cn_order_id", ids),
+            supabase.rpc("customer_shipping_fees"),
+          ]);
+          const feeByTk = new Map((feeRows || []).map((r) => [r.tk, r]));
+          const agg = new Map();
+          (pk || []).forEach((x) => {
+            const f = shippingFeeOf({
+              freight_fee: feeByTk.get(x.tk)?.freight_fee,
+              paid_amount: feeByTk.get(x.tk)?.paid_amount,
+            });
+            if (f.state === "none" || !(f.total > 0)) return;
+            const a = agg.get(x.cn_order_id) || { total: 0, paid: 0, due: 0 };
+            a.total += f.total;
+            a.paid += Math.min(f.paid, f.total);
+            a.due += f.due;
+            agg.set(x.cn_order_id, a);
+          });
+          setCnOrders((prev) =>
+            prev.map((r) => {
+              const a = agg.get(r.id);
+              return a
+                ? {
+                    ...r,
+                    ship_total: a.total,
+                    ship_paid: a.paid,
+                    ship_due: a.due,
+                  }
+                : r;
+            }),
+          );
+        } catch (_e) {
+          /* optional */
+        }
+      })();
     };
 
     const loadShips = async () => {
@@ -60673,6 +60738,28 @@ const CustomerApp = (() => {
                         </span>
                       )}
                     </div>
+                    {r.ship_total > 0 && (
+                      <div className="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-slate-100 text-xs">
+                        <span className="text-slate-500">
+                          {tr(
+                            "Shipping Fee (Cambodia)",
+                            "ថ្លៃដឹកជញ្ជូន (កម្ពុជា)",
+                          )}{" "}
+                          <b className="text-slate-800">
+                            {money(r.ship_total)}
+                          </b>
+                        </span>
+                        {r.ship_due > 0 ? (
+                          <span className="font-semibold text-red-600">
+                            {tr("Due", "ជំពាក់")} {money(r.ship_due)}
+                          </span>
+                        ) : (
+                          <span className="font-semibold text-emerald-600">
+                            {tr("Paid", "បានបង់")}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </Card>
                 </div>
               ))}
@@ -77372,7 +77459,7 @@ function CnStatusTimeline({
           @keyframes cbStepIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
           @keyframes cbLineGrow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
           @keyframes cbPop{0%{transform:scale(.4);opacity:0}65%{transform:scale(1.15);opacity:1}100%{transform:scale(1);opacity:1}}
-          @keyframes cbPulse{0%{box-shadow:0 0 0 0 rgba(37,99,235,.35)}70%{box-shadow:0 0 0 10px rgba(37,99,235,0)}100%{box-shadow:0 0 0 0 rgba(37,99,235,0)}}
+          @keyframes cbPulse{0%{box-shadow:0 0 0 0 ${customerView ? "rgba(244,124,32,.4)" : "rgba(37,99,235,.35)"}}70%{box-shadow:0 0 0 10px ${customerView ? "rgba(244,124,32,0)" : "rgba(37,99,235,0)"}}100%{box-shadow:0 0 0 0 ${customerView ? "rgba(244,124,32,0)" : "rgba(37,99,235,0)"}}}
           @media (prefers-reduced-motion: reduce){.cb-anim{animation:none!important;opacity:1!important;transform:none!important}}
         `}</style>
       )}
@@ -77404,14 +77491,14 @@ function CnStatusTimeline({
                         done
                           ? "bg-green-500 text-white"
                           : active
-                            ? "bg-white border-[6px] border-blue-600"
+                            ? `bg-white border-[6px] ${customerView ? "border-orange-500" : "border-blue-600"}`
                             : "bg-slate-200"
                       }`
                     : `w-6 h-6 rounded-full grid place-items-center shrink-0 ${
                         done
                           ? "bg-emerald-500 text-white"
                           : active
-                            ? "bg-blue-600 text-white ring-4 ring-blue-100"
+                            ? `${customerView ? "bg-orange-500 ring-orange-100" : "bg-blue-600 ring-blue-100"} text-white ring-4`
                             : "bg-white border-2 border-slate-200 text-transparent"
                       }`
                 }
@@ -77457,8 +77544,8 @@ function CnStatusTimeline({
               <p
                 className={
                   cv
-                    ? `font-semibold text-[15px] ${active ? "text-blue-700" : done ? "text-slate-900" : "text-slate-400"}`
-                    : `text-[15px] font-medium leading-6 ${active ? "text-blue-700" : done ? "text-slate-900" : "text-slate-400"}`
+                    ? `font-semibold text-[15px] ${active ? (customerView ? "text-orange-600" : "text-blue-700") : done ? "text-slate-900" : "text-slate-400"}`
+                    : `text-[15px] font-medium leading-6 ${active ? (customerView ? "text-orange-600" : "text-blue-700") : done ? "text-slate-900" : "text-slate-400"}`
                 }
               >
                 {cnStageLabel(s)}
