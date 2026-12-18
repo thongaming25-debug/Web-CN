@@ -51674,6 +51674,80 @@ const CustomerApp = (() => {
     );
   }
 
+  // Thin step bar: `n` of `total` steps reached (orange), the rest grey.
+  function OrderProgress({ n, total = 5, className = "" }) {
+    return (
+      <div className={`flex gap-1 ${className}`} aria-hidden="true">
+        {Array.from({ length: total }).map((_, i) => (
+          <span
+            key={i}
+            className={`h-1 flex-1 rounded-full ${i <= n ? "bg-orange-500" : "bg-slate-200"}`}
+          />
+        ))}
+      </div>
+    );
+  }
+  function ListSearch({ value, onChange, placeholder }) {
+    return (
+      <div className="relative">
+        <Icons.Search
+          size={17}
+          className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+        />
+        <input
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={placeholder}
+          enterKeyHint="search"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          className="w-full h-11 rounded-2xl bg-white border border-slate-100 pl-10 pr-10 text-base text-slate-900 placeholder:text-slate-400 shadow-sm"
+          style={{ outline: "none" }}
+        />
+        {value && (
+          <button
+            type="button"
+            onClick={() => onChange("")}
+            aria-label="Clear"
+            className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 grid place-items-center rounded-full bg-slate-100 text-slate-500"
+          >
+            <Icons.X size={14} />
+          </button>
+        )}
+      </div>
+    );
+  }
+  function ListEmptyActions({ hint, onHint, onRefresh, refreshing, tr }) {
+    return (
+      <div className="mt-5 space-y-2.5">
+        {hint && (
+          <button
+            type="button"
+            onClick={onHint}
+            className="w-full h-12 rounded-xl text-white font-semibold bg-orange-500 active:scale-[.98] transition-transform"
+          >
+            {hint}
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onRefresh}
+          disabled={refreshing}
+          aria-busy={refreshing}
+          className="w-full h-11 rounded-xl border border-orange-300 bg-white text-orange-600 font-semibold flex items-center justify-center gap-2 active:scale-[.98] transition-transform disabled:opacity-70"
+        >
+          <Icons.RefreshCw
+            size={17}
+            className={refreshing ? "animate-spin" : ""}
+          />
+          {refreshing
+            ? tr("Refreshing…", "កំពុងផ្ទុក…")
+            : tr("Refresh", "ផ្ទុកឡើងវិញ")}
+        </button>
+      </div>
+    );
+  }
   function Row({ s, cover, coverLoading = false }) {
     const nav = useNavigate();
     const { tr } = useApp();
@@ -51717,7 +51791,13 @@ const CustomerApp = (() => {
           </p>
           <p className="text-xs text-slate-400">
             {tr("Shipped", "ថ្ងៃផ្ញើ")}: {fmtDate(s.createdAt)}
+            {s.fee?.state === "due" && s.fee.total > 0 && (
+              <span className="ml-2 font-semibold text-red-600">
+                {tr("Due", "ជំពាក់")} {money(s.fee.due)}
+              </span>
+            )}
           </p>
+          <OrderProgress n={s.step} className="mt-2" />
         </div>
         <ChevronRight size={18} className="text-slate-300" />
       </Card>
@@ -52195,7 +52275,16 @@ const CustomerApp = (() => {
         (n === 3 || !!s.fee.payable),
       Completed: (n) => n === 4,
     };
-    const list = ships.filter((s) => tabs[t](s.step, s));
+    const [q, setQ] = useState("");
+    const ql = q.trim().toLowerCase();
+    const matchQ = (s) =>
+      !ql ||
+      [s.tk, s.orderNo, s.shop, s.desc].join(" ").toLowerCase().includes(ql);
+    // Searching looks through every shipment, whatever tab is selected.
+    const list = ql
+      ? ships.filter(matchQ)
+      : ships.filter((s) => tabs[t](s.step, s));
+    const tabN = (k) => ships.filter((s) => tabs[k](s.step, s)).length;
     const toPayN = ships.filter((s) => tabs["To Pay"](s.step, s)).length;
     const [covers, setCovers] = useState(() =>
       peekCustomerTkCovers(list.map((x) => x.tk)),
@@ -52232,6 +52321,14 @@ const CustomerApp = (() => {
       <>
         <Top title={tr("My Shipments", "ការដឹកជញ្ជូនរបស់ខ្ញុំ")} />
         <div className="px-4 pt-4 space-y-3">
+          <ListSearch
+            value={q}
+            onChange={setQ}
+            placeholder={tr(
+              "Search TK, Order ID or product",
+              "ស្វែងរក TK, លេខ Order ឬទំនិញ",
+            )}
+          />
           <div
             ref={shipChipRef}
             data-haptic-tabs
@@ -52242,9 +52339,13 @@ const CustomerApp = (() => {
                 key={k}
                 onClick={() => setT(k)}
                 aria-pressed={t === k}
-                className={`shrink-0 px-4 h-9 rounded-full text-[13px] font-semibold whitespace-nowrap ${t === k ? "bg-blue-600 text-white" : "bg-white text-slate-600"}`}
+                className={`shrink-0 px-4 h-9 rounded-full text-[13px] font-semibold whitespace-nowrap ${t === k && !ql ? "bg-blue-600 text-white" : "bg-white text-slate-600"} ${tabN(k) === 0 && t !== k ? "opacity-50" : ""}`}
               >
                 {tr(...TAB_TX[k])}
+                {k !== "To Pay" &&
+                  k !== "All" &&
+                  tabN(k) > 0 &&
+                  ` (${tabN(k)})`}
                 {k === "To Pay" && toPayN > 0 && (
                   <span className="ml-2 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[11px] font-bold leading-none align-middle">
                     {toPayN}
@@ -52264,29 +52365,57 @@ const CustomerApp = (() => {
             ))}
           {shipsReady && !shipRefreshing && !tabBusy && !list.length && (
             <Card className="p-6 text-center cb-fade-in">
-              <CnEmptyIllustration />
-              <p className="font-semibold mt-4 text-slate-900">
-                {tr("No Data Available", "មិនមានទិន្នន័យទេ")}
+              <div className="scale-90 -mb-2">
+                <CnEmptyIllustration />
+              </div>
+              <p className="font-semibold mt-3 text-slate-900">
+                {ql
+                  ? tr("No match found", "រកមិនឃើញលទ្ធផលទេ")
+                  : tr("No Data Available", "មិនមានទិន្នន័យទេ")}
               </p>
               <p className="text-sm text-slate-400 mt-1">
-                {!ships.length
+                {ql
                   ? tr(
-                      "Your shipments will appear here.",
-                      "ការដឹកជញ្ជូនរបស់អ្នកនឹងបង្ហាញនៅទីនេះ",
+                      `Nothing matches "${q.trim()}".`,
+                      `គ្មានអ្វីត្រូវនឹង "${q.trim()}" ទេ។`,
                     )
-                  : t === "All"
+                  : !ships.length
                     ? tr(
-                        "No active shipments. Completed ones are under the Completed tab.",
-                        "គ្មានការដឹកជញ្ជូនកំពុងដំណើរការទេ។ ការដឹកជញ្ជូនដែលបានបញ្ចប់នៅក្នុង Tab Completed។",
+                        "Your shipments will appear here.",
+                        "ការដឹកជញ្ជូនរបស់អ្នកនឹងបង្ហាញនៅទីនេះ",
                       )
-                    : tr(
-                        "No shipments in this status.",
-                        "គ្មានការដឹកជញ្ជូនក្នុងស្ថានភាពនេះទេ។",
-                      )}
+                    : t === "All"
+                      ? tr(
+                          "No active shipments. Completed ones are under the Completed tab.",
+                          "គ្មានការដឹកជញ្ជូនកំពុងដំណើរការទេ។ ការដឹកជញ្ជូនដែលបានបញ្ចប់នៅក្នុង Tab Completed។",
+                        )
+                      : tr(
+                          "No shipments in this status.",
+                          "គ្មានការដឹកជញ្ជូនក្នុងស្ថានភាពនេះទេ។",
+                        )}
               </p>
-              <button
-                type="button"
-                onClick={async () => {
+              <ListEmptyActions
+                tr={tr}
+                refreshing={shipRefreshing}
+                hint={
+                  ql
+                    ? tr("Clear search", "លុបការស្វែងរក")
+                    : t !== "Completed" && tabN("Completed") > 0 && t === "All"
+                      ? tr(
+                          `View Completed (${tabN("Completed")})`,
+                          `មើលដែលបានប្រគល់ (${tabN("Completed")})`,
+                        )
+                      : t !== "All" && tabN("All") > 0
+                        ? tr(
+                            `View all (${tabN("All")})`,
+                            `មើលទាំងអស់ (${tabN("All")})`,
+                          )
+                        : ""
+                }
+                onHint={() =>
+                  ql ? setQ("") : setT(t === "All" ? "Completed" : "All")
+                }
+                onRefresh={async () => {
                   if (shipRefreshing) return;
                   setShipRefreshing(true);
                   await Promise.all([
@@ -52295,18 +52424,7 @@ const CustomerApp = (() => {
                   ]);
                   setShipRefreshing(false);
                 }}
-                disabled={shipRefreshing}
-                aria-busy={shipRefreshing}
-                className="mt-6 w-full h-12 rounded-xl text-white font-semibold flex items-center justify-center gap-2 bg-gradient-to-b from-blue-500 to-blue-700 shadow-[0_8px_20px_-8px_rgba(37,99,235,.7)] disabled:opacity-80"
-              >
-                <Icons.RefreshCw
-                  size={18}
-                  className={shipRefreshing ? "animate-spin" : ""}
-                />
-                {shipRefreshing
-                  ? tr("Refreshing…", "កំពុងផ្ទុក…")
-                  : tr("Refresh", "ផ្ទុកឡើងវិញ")}
-              </button>
+              />
             </Card>
           )}
         </div>
@@ -53138,6 +53256,7 @@ const CustomerApp = (() => {
   function Detail() {
     const { tk } = useParams();
     const { ships, wallet, payShipping, say, tr, branches } = useApp();
+    const nav = useNavigate();
     const feat = useCustomerFeatures();
     const s = ships.find((x) => x.tk === tk);
     const [khBranch, setKhBranch] = useState("");
@@ -53197,20 +53316,55 @@ const CustomerApp = (() => {
             Card={Card}
             shipMethod={s.shipMethod}
           />
-          <Card className="p-4 flex items-center gap-3">
-            <Icon i={Package} />
-            <div className="flex-1 min-w-0">
-              <b>{s.tk}</b>
-              {s.orderNo && (
-                <p className="text-xs font-semibold text-blue-600">
-                  {tr("Order ID", "លេខ Order")}: {s.orderNo}
+          <Card className="p-4">
+            <div className="flex items-center gap-3">
+              <Icon i={Package} />
+              <div className="flex-1 min-w-0">
+                <b className="break-all">{s.tk}</b>
+                {s.orderNo && (
+                  <p className="text-xs font-semibold text-blue-600">
+                    {tr("Order ID", "លេខ Order")}: {s.orderNo}
+                  </p>
+                )}
+                <p className="text-[13px] text-slate-500">
+                  {tr("Shop", "ហាង")}: {s.shop} · {s.desc}
                 </p>
-              )}
-              <p className="text-[13px] text-slate-500">
-                {tr("Shop", "ហាង")}: {s.shop} · {s.desc}
-              </p>
+              </div>
+              <Badge n={s.step} />
             </div>
-            <Badge n={s.step} />
+            <OrderProgress n={s.step} className="mt-3" />
+            {(() => {
+              const last = reached
+                ? Object.values(reached).filter(Boolean).sort().pop()
+                : null;
+              return last ? (
+                <p className="text-[11px] text-slate-400 mt-1.5">
+                  {tr("Last update", "ធ្វើបច្ចុប្បន្នភាពចុងក្រោយ")}:{" "}
+                  {fmtStamp(last)}
+                </p>
+              ) : null;
+            })()}
+            <div className="grid grid-cols-2 gap-2 mt-3">
+              <button
+                type="button"
+                onClick={async () => {
+                  const ok = await cnCopyText(s.tk);
+                  if (ok)
+                    say(tr("Tracking number copied", "បានចម្លងលេខតាមដាន"));
+                }}
+                className="h-10 rounded-xl border border-slate-200 bg-white text-slate-700 text-[13px] font-semibold flex items-center justify-center gap-1.5 active:bg-slate-50"
+              >
+                <Icons.Copy size={15} /> {tr("Copy TK", "ចម្លង TK")}
+              </button>
+              <button
+                type="button"
+                onClick={() => nav(P("/chat?tk=" + encodeURIComponent(s.tk)))}
+                className="h-10 rounded-xl bg-orange-500 text-white text-[13px] font-semibold flex items-center justify-center gap-1.5 active:scale-[.98]"
+              >
+                <Icons.MessageCircle size={15} />{" "}
+                {tr("Ask about this", "សួរអំពីកញ្ចប់នេះ")}
+              </button>
+            </div>
           </Card>
           <ShipmentPhotosCard tk={s.tk} tr={tr} Card={Card} />
           <Card className="p-5">
@@ -53314,7 +53468,7 @@ const CustomerApp = (() => {
               @keyframes cbStepIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
               @keyframes cbLineGrow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
               @keyframes cbPop{0%{transform:scale(.4);opacity:0}65%{transform:scale(1.15);opacity:1}100%{transform:scale(1);opacity:1}}
-              @keyframes cbPulse{0%{box-shadow:0 0 0 0 rgba(37,99,235,.35)}70%{box-shadow:0 0 0 10px rgba(37,99,235,0)}100%{box-shadow:0 0 0 0 rgba(37,99,235,0)}}
+              @keyframes cbPulse{0%{box-shadow:0 0 0 0 rgba(244,124,32,.4)}70%{box-shadow:0 0 0 10px rgba(244,124,32,0)}100%{box-shadow:0 0 0 0 rgba(244,124,32,0)}}
               @media (prefers-reduced-motion: reduce){.cb-anim{animation:none!important;opacity:1!important;transform:none!important}}
             `}</style>
             <h2 className="font-bold mb-4">
@@ -53335,7 +53489,7 @@ const CustomerApp = (() => {
                 >
                   <div className="flex flex-col items-center">
                     <span
-                      className={`cb-anim w-7 h-7 rounded-full grid place-items-center shrink-0 ${done ? "bg-green-500 text-white" : cur ? "bg-white border-[6px] border-blue-600" : "bg-slate-200"}`}
+                      className={`cb-anim w-7 h-7 rounded-full grid place-items-center shrink-0 ${done ? "bg-green-500 text-white" : cur ? "bg-white border-[6px] border-orange-500" : "bg-slate-200"}`}
                       style={{
                         animation: cur
                           ? `cbPop .45s ease-out ${i * 110 + 120}ms both, cbPulse 2.2s ease-out ${i * 110 + 700}ms infinite`
@@ -53356,7 +53510,7 @@ const CustomerApp = (() => {
                   </div>
                   <div className="pb-5">
                     <p
-                      className={`font-semibold text-[15px] ${cur ? "text-blue-700" : done ? "text-slate-900" : "text-slate-400"}`}
+                      className={`font-semibold text-[15px] ${cur ? "text-orange-600" : done ? "text-slate-900" : "text-slate-400"}`}
                     >
                       {tr(en, km)}
                     </p>
@@ -58962,6 +59116,19 @@ const CustomerApp = (() => {
       if (sending) return;
       await sendAny({ kind: "text", body });
     }
+    // Arriving from an order page ("Ask about this"): post that order into the chat once.
+    const [askParams, setAskParams] = useSearchParams();
+    const askTk = askParams.get("tk");
+    const askCn = askParams.get("cn");
+    const askDone = useRef("");
+    useEffect(() => {
+      const key = askTk ? "tk:" + askTk : askCn ? "cn:" + askCn : "";
+      if (!key || !ready || askDone.current === key) return;
+      askDone.current = key;
+      setAskParams({}, { replace: true });
+      if (askTk) sendTk(askTk);
+      else sendAny({ kind: "text", body: `Order ${askCn}` });
+    }); // eslint-disable-line react-hooks/exhaustive-deps
     const quick = [
       tr("Where is my parcel?", "ទំនិញខ្ញុំនៅឯណា?"),
       tr("Shipping rates", "តម្លៃដឹកជញ្ជូន"),
@@ -60301,12 +60468,41 @@ const CustomerApp = (() => {
       return Array.isArray(names) && names.includes(tableStatus);
     };
     const curTab = CN_TABS.find((x) => x[0] === tab) || CN_TABS[0];
-    const list = rows.filter((r) => inTab(r, curTab[3]));
+    const [q, setQ] = useState("");
+    const ql = q.trim().toLowerCase();
+    const matchQ = (r) =>
+      !ql ||
+      [r.order_id, r.product_name, r.shop_name, r.platform, r.product_url]
+        .join(" ")
+        .toLowerCase()
+        .includes(ql);
+    // Searching looks through every order, whatever tab is selected.
+    const list = ql
+      ? rows.filter(matchQ)
+      : rows.filter((r) => inTab(r, curTab[3]));
+    const CN_FLOW = [
+      "Purchased",
+      "Intransit",
+      "Inbound Origin",
+      "Outbound Origin",
+      "Arrive Destination",
+      "Delivery",
+      "Completed",
+    ];
+    const cnTabN = (names) => rows.filter((r) => inTab(r, names)).length;
 
     return (
       <>
         <Top title={tr("My Parse Link Orders", "ការបញ្ជាទិញពីចិនរបស់ខ្ញុំ")} />
         <div className="px-4 pt-4 space-y-3">
+          <ListSearch
+            value={q}
+            onChange={setQ}
+            placeholder={tr(
+              "Search Order ID, product or shop",
+              "ស្វែងរកលេខ Order ទំនិញ ឬហាង",
+            )}
+          />
           {
             <div
               ref={cnTabsScroller}
@@ -60322,7 +60518,7 @@ const CustomerApp = (() => {
                     aria-pressed={tab === k}
                     data-cn-customer-tab={tab === k ? "selected" : undefined}
                     onClick={() => setTab(k)}
-                    className={`shrink-0 px-4 h-9 rounded-full text-[13px] font-semibold whitespace-nowrap ${tab === k ? "bg-blue-600 text-white" : "bg-white text-slate-600"}`}
+                    className={`shrink-0 px-4 h-9 rounded-full text-[13px] font-semibold whitespace-nowrap ${tab === k && !ql ? "bg-blue-600 text-white" : "bg-white text-slate-600"} ${n === 0 && tab !== k ? "opacity-50" : ""}`}
                   >
                     {tr(en, km)}
                     {k === "Waiting Payment"
@@ -60358,41 +60554,55 @@ const CustomerApp = (() => {
             </div>
           ) : !list.length ? (
             <Card className="p-6 text-center cb-fade-in">
-              <CnEmptyIllustration />
-              <p className="font-semibold mt-4 text-slate-900">
-                {tr("No Data Available", "មិនមានទិន្នន័យទេ")}
+              <div className="scale-90 -mb-2">
+                <CnEmptyIllustration />
+              </div>
+              <p className="font-semibold mt-3 text-slate-900">
+                {ql
+                  ? tr("No match found", "រកមិនឃើញលទ្ធផលទេ")
+                  : tr("No Data Available", "មិនមានទិន្នន័យទេ")}
               </p>
               <p className="text-sm text-slate-400 mt-1">
-                {!rows.length
+                {ql
                   ? tr(
-                      "Your China purchase orders will appear here.",
-                      "ការបញ្ជាទិញពីចិនរបស់អ្នកនឹងបង្ហាញនៅទីនេះ",
+                      `Nothing matches "${q.trim()}".`,
+                      `គ្មានអ្វីត្រូវនឹង "${q.trim()}" ទេ។`,
                     )
-                  : tab === "All"
+                  : !rows.length
                     ? tr(
-                        "No active orders. Completed and refunded orders are under their own tabs.",
-                        "គ្មានការបញ្ជាទិញកំពុងដំណើរការទេ។ ការបញ្ជាទិញដែលបានបញ្ចប់ ឬសងប្រាក់ នៅក្នុង Tab របស់វា។",
+                        "Your China purchase orders will appear here.",
+                        "ការបញ្ជាទិញពីចិនរបស់អ្នកនឹងបង្ហាញនៅទីនេះ",
                       )
-                    : tr(
-                        "No orders in this status.",
-                        "គ្មានការបញ្ជាទិញក្នុងស្ថានភាពនេះទេ។",
-                      )}
+                    : tab === "All"
+                      ? tr(
+                          "No active orders. Completed and refunded orders are under their own tabs.",
+                          "គ្មានការបញ្ជាទិញកំពុងដំណើរការទេ។ ការបញ្ជាទិញដែលបានបញ្ចប់ ឬសងប្រាក់ នៅក្នុង Tab របស់វា។",
+                        )
+                      : tr(
+                          "No orders in this status.",
+                          "គ្មានការបញ្ជាទិញក្នុងស្ថានភាពនេះទេ។",
+                        )}
               </p>
-              <button
-                type="button"
-                onClick={refresh}
-                disabled={refreshing}
-                aria-busy={refreshing}
-                className="mt-6 w-full h-12 rounded-xl text-white font-semibold flex items-center justify-center gap-2 bg-gradient-to-b from-blue-500 to-blue-700 shadow-[0_6px_16px_-6px_rgba(37,99,235,.7)] active:scale-[.98] transition-transform disabled:opacity-80"
-              >
-                <Icons.RefreshCw
-                  size={18}
-                  className={refreshing ? "animate-spin" : ""}
-                />
-                {refreshing
-                  ? tr("Refreshing…", "កំពុងផ្ទុក…")
-                  : tr("Refresh", "ផ្ទុកឡើងវិញ")}
-              </button>
+              <ListEmptyActions
+                tr={tr}
+                refreshing={refreshing}
+                onRefresh={refresh}
+                hint={
+                  ql
+                    ? tr("Clear search", "លុបការស្វែងរក")
+                    : tab === "All" && cnTabN(["Completed"]) > 0
+                      ? tr(
+                          `View Completed (${cnTabN(["Completed"])})`,
+                          `មើលដែលបានបញ្ចប់ (${cnTabN(["Completed"])})`,
+                        )
+                      : tab !== "All" && rows.length
+                        ? tr("View all orders", "មើលការបញ្ជាទិញទាំងអស់")
+                        : ""
+                }
+                onHint={() =>
+                  ql ? setQ("") : setTab(tab === "All" ? "Completed" : "All")
+                }
+              />
             </Card>
           ) : (
             <div className="space-y-3">
@@ -60435,13 +60645,30 @@ const CustomerApp = (() => {
                         className="text-slate-300 shrink-0"
                       />
                     </div>
+                    {(() => {
+                      const fi = CN_FLOW.indexOf(cnCustomerDisplayStatus(r));
+                      return fi >= 0 ? (
+                        <OrderProgress
+                          n={fi}
+                          total={CN_FLOW.length}
+                          className="mt-3"
+                        />
+                      ) : null;
+                    })()}
                     <div className="flex items-center justify-between gap-2 mt-3">
-                      <CnCustomerBadge
-                        status={cnCustomerDisplayStatus(r)}
-                        cancelled={cnIsCancelledUnpaid(r)}
-                      />
+                      <div className="flex items-center gap-2 min-w-0">
+                        <CnCustomerBadge
+                          status={cnCustomerDisplayStatus(r)}
+                          cancelled={cnIsCancelledUnpaid(r)}
+                        />
+                        <span className="text-[11px] text-slate-400 truncate">
+                          {fmtDate(r.updated_at || r.created_at)}
+                        </span>
+                      </div>
                       {r.order_type !== "direct" && (
-                        <span className="text-sm font-bold text-slate-900">
+                        <span
+                          className={`text-sm font-bold ${cnNeedsCustomerWalletPayment(r) ? "text-red-600" : "text-slate-900"}`}
+                        >
                           {money(r.total_due_usd)}
                         </span>
                       )}
@@ -60850,6 +61077,87 @@ const CustomerApp = (() => {
               </p>
             </div>
           </div>
+
+          <Card className="p-4">
+            <div className="flex items-center justify-between gap-3">
+              <CnCustomerBadge
+                status={cnCustomerDisplayStatus(row)}
+                cancelled={cnIsCancelledUnpaid(row)}
+              />
+              <span className="text-[11px] text-slate-400">
+                {tr("Updated", "ធ្វើបច្ចុប្បន្នភាព")}:{" "}
+                {fmtDate(row.updated_at || row.created_at)}
+              </span>
+            </div>
+            {(() => {
+              const flow = [
+                "Purchased",
+                "Intransit",
+                "Inbound Origin",
+                "Outbound Origin",
+                "Arrive Destination",
+                "Delivery",
+                "Completed",
+              ];
+              const fi = flow.indexOf(cnCustomerDisplayStatus(row));
+              return fi >= 0 ? (
+                <OrderProgress n={fi} total={flow.length} className="mt-3" />
+              ) : null;
+            })()}
+            {row.order_type !== "direct" && !priceVoid && (
+              <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
+                <div className="rounded-xl bg-slate-50 px-3 py-2">
+                  <p className="text-[11px] text-slate-500">
+                    {tr("Total", "សរុប")}
+                  </p>
+                  <b>{money(priceGrand)}</b>
+                </div>
+                <div
+                  className={`rounded-xl px-3 py-2 ${priceRemain > 0 ? "bg-red-50" : "bg-emerald-50"}`}
+                >
+                  <p className="text-[11px] text-slate-500">
+                    {tr("Remaining", "នៅសល់")}
+                  </p>
+                  <b
+                    className={
+                      priceRemain > 0 ? "text-red-600" : "text-emerald-600"
+                    }
+                  >
+                    {priceRemain > 0
+                      ? money(priceRemain)
+                      : tr("Paid", "បានបង់")}
+                  </b>
+                </div>
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-2 mt-3">
+              <button
+                type="button"
+                onClick={async () => {
+                  const ok = await cnCopyText(row.order_id);
+                  if (ok)
+                    emitCBToast(
+                      "ok",
+                      tr("Order ID copied", "បានចម្លងលេខ Order"),
+                      row.order_id,
+                    );
+                }}
+                className="h-10 rounded-xl border border-slate-200 bg-white text-slate-700 text-[13px] font-semibold flex items-center justify-center gap-1.5 active:bg-slate-50"
+              >
+                <Icons.Copy size={15} /> {tr("Copy ID", "ចម្លងលេខ")}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  nav(P("/chat?cn=" + encodeURIComponent(row.order_id)))
+                }
+                className="h-10 rounded-xl bg-orange-500 text-white text-[13px] font-semibold flex items-center justify-center gap-1.5 active:scale-[.98]"
+              >
+                <Icons.MessageCircle size={15} />{" "}
+                {tr("Ask about this", "សួរអំពី Order នេះ")}
+              </button>
+            </div>
+          </Card>
 
           <CustomerWarehouseCard
             code={khBranch}
