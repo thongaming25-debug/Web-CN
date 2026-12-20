@@ -79308,12 +79308,7 @@ function CnOrdersPage() {
       key: "tk",
       label: "Tracking Number",
       render: (p) => (
-        <Link
-          to={`/packages/${encodeURIComponent(p.tk || "")}`}
-          className="font-bold text-signal-blue hover:underline"
-        >
-          {p.tk || "—"}
-        </Link>
+        <span className="font-bold text-ink-900">{p.tk || "—"}</span>
       ),
     },
     {
@@ -79322,12 +79317,9 @@ function CnOrdersPage() {
       render: (p) => {
         const o = ordersById.get(p.cn_order_id);
         return (
-          <Link
-            to={`/cn-orders/${encodeURIComponent(o?.order_id || "")}`}
-            className="font-semibold text-signal-blue hover:underline"
-          >
+          <span className="font-semibold text-ink-900">
             {o?.order_id || "Parse Link Order not found"}
-          </Link>
+          </span>
         );
       },
     },
@@ -80092,9 +80084,17 @@ function CnOrdersPage() {
             rowKey={(p) => p.id || p.tk}
             loading={tkLoading}
             skeletonRows={5}
-            onRowClick={(p, e) =>
-              p.tk && openRow(e, `/packages/${encodeURIComponent(p.tk)}`)
-            }
+            onRowClick={(p, e) => {
+              // A Parse Link TK opens its Parse Link order (not the Shipment/package page).
+              const o = ordersById.get(p.cn_order_id);
+              if (o?.order_id)
+                openRow(
+                  e,
+                  `/cn-orders/${encodeURIComponent(o.order_id)}`,
+                  true,
+                  o,
+                );
+            }}
             error={tkError ? { title: tkError } : null}
             onRetry={loadTks}
             emptyTitle="No Tracking Numbers linked to Parse Link Orders found."
