@@ -37466,9 +37466,10 @@ function TrackingHistoryModal({ open, onClose, steps, status }) {
 // ស្លាកPackageសម្រាប់ TK ដែលមកដល់ខ្មែរ។ Order មាន 1 Package → "1 / 1";
 // មាន 2 Packageឡើងទៅ → 1 / 2, 2 / 2 … ហើយចុច Prev / Next ដើម្បីប្តូរទៅស្លាកផ្សេង
 // ឬ Print All ម្តងAll។   Needs:  npm i jsbarcode qrcode
-// Label size: change LABEL_W_MM / LABEL_H_MM to match your sticker roll.
-const LABEL_W_MM = 120;
-const LABEL_H_MM = 100;
+// Label size: standard 100 x 150 mm (4x6 in) thermal shipping label, portrait.
+// Change LABEL_W_MM / LABEL_H_MM to match your sticker roll.
+const LABEL_W_MM = 100;
+const LABEL_H_MM = 150;
 
 async function buildLabelCodes(tk) {
   const [{ default: JsBarcode }, { default: QRCode }] = await Promise.all([
@@ -37573,78 +37574,84 @@ const LABEL_CSS = `
   @page{size:${LABEL_W_MM}mm ${LABEL_H_MM}mm;margin:0}
   *{box-sizing:border-box}
   html,body{margin:0;padding:0;background:#fff}
-  body{font-family:'Noto Sans Khmer','Khmer OS Battambang','Inter',Arial,sans-serif;color:#0b1f4d;-webkit-print-color-adjust:exact;print-color-adjust:exact;line-height:1.2}
-  .page{width:${LABEL_W_MM}mm;height:${LABEL_H_MM}mm;padding:3mm 4mm;display:flex;flex-direction:column;page-break-after:always;overflow:hidden}
+  body{font-family:'Noto Sans Khmer','Khmer OS Battambang','Inter',Arial,sans-serif;color:#0a0a0a;-webkit-print-color-adjust:exact;print-color-adjust:exact;line-height:1.2}
+  .page{width:${LABEL_W_MM}mm;height:${LABEL_H_MM}mm;padding:4mm;display:flex;flex-direction:column;gap:2.4mm;page-break-after:always;overflow:hidden}
   .page:last-child{page-break-after:auto}
-  .cap{font-size:2.3mm;font-weight:700;letter-spacing:.2mm;color:#5b6b8f;text-transform:uppercase}
-  .hd{display:flex;align-items:center;justify-content:space-between;padding-bottom:1.6mm;border-bottom:.3mm solid #c9d6f0}
-  .brand{display:flex;align-items:center;gap:2mm}
-  .logo{width:8mm;height:8mm}
-  .bn{font-weight:800;font-size:4.6mm;letter-spacing:.4mm;line-height:1}
-  .bs{font-size:2mm;letter-spacing:.35mm;color:#5b6b8f;margin-top:.5mm}
-  .pill{background:#dfeafd;color:#1d5fe0;font-weight:700;font-size:2.6mm;padding:1.2mm 3mm;border-radius:5mm}
-  .top{display:flex;flex:1;min-height:0;padding:1.6mm 0;border-bottom:.3mm solid #c9d6f0}
-  .lf{width:56%;padding-right:3mm;border-right:.3mm solid #c9d6f0;display:flex;flex-direction:column;justify-content:space-between}
-  .uid{font-weight:800;font-size:9.5mm;line-height:1;letter-spacing:-.2mm}
-  .idrow{display:flex;align-items:flex-start;justify-content:space-between;gap:2mm}
-  .shelf{border:.35mm solid #0b1f4d;border-radius:1.5mm;padding:.6mm 2.2mm;text-align:center;min-width:11mm}
-  .shelf .cap{font-size:1.8mm}
-  .shelf .sv{font-weight:800;font-size:6.5mm;line-height:1.05}
-  .oid{background:#eef3fd;border-radius:1.5mm;padding:1mm 2mm;margin-top:1.2mm}
-  .oid .ov{font-weight:800;font-size:4.4mm;line-height:1.15;color:#1d5fe0;letter-spacing:.1mm}
-  .bar svg{display:block;width:100%;height:11mm}
-  .tk{text-align:center;font-weight:800;font-size:4mm;line-height:1.1;margin-top:.8mm;letter-spacing:.2mm;position:relative;z-index:1}
-  .lf>div:last-child{flex:none}
-  .top{position:relative;z-index:1}
-  .rt{flex:1;padding-left:3mm;display:flex;flex-direction:column;justify-content:space-between}
-  .v{font-weight:700;font-size:3.3mm;line-height:1.15;word-break:break-word}
-  .sub{font-size:2.5mm;color:#5b6b8f}
-  .stats{display:flex;align-items:stretch;background:#f3f7ff;border:.3mm solid #dbe5f7;border-radius:1.5mm;margin-top:1.6mm}
-  .st{flex:1;padding:1.2mm 2mm;border-right:.3mm solid #dbe5f7}
-  .st .big{font-weight:800;font-size:4.4mm;line-height:1.1}
-  .qr{width:19mm;padding:1.2mm;text-align:center}
-  .qr svg{width:12.5mm;height:12.5mm;display:block;margin:0 auto}
-  .qr .cap{font-size:1.7mm;margin-top:.6mm;text-transform:none;color:#1d5fe0}
-  .bt{display:flex;margin-top:1.6mm}
-  .bt>div{flex:1;padding:0 2mm;border-right:.3mm solid #dbe5f7;min-width:0}
-  .bt>.rtc{flex:1.5}
-  .bt>div:first-child{padding-left:0}
-  .bt>div:last-child{border-right:0}
-  .ft{margin-top:1.4mm;padding-top:1mm;border-top:.3mm solid #c9d6f0;text-align:center;font-size:2.1mm;letter-spacing:.6mm;color:#5b6b8f;font-weight:700}
+  .cap{font-size:2.2mm;font-weight:700;letter-spacing:.25mm;color:#555;text-transform:uppercase}
+  .hd{display:flex;align-items:center;justify-content:space-between;gap:3mm}
+  .brand{display:flex;align-items:center;gap:2mm;min-width:0}
+  .logo{width:9mm;height:9mm;flex:none}
+  .bn{font-weight:800;font-size:4.6mm;letter-spacing:.2mm;line-height:1}
+  .bs{font-size:2mm;letter-spacing:.3mm;color:#555;margin-top:.6mm}
+  .sub{font-size:2.4mm;color:#555}
+  .mth{background:#0a0a0a;color:#fff;border-radius:2mm;padding:1.2mm 3.4mm;text-align:center;flex:none}
+  .mth b{display:block;font-size:6.4mm;line-height:1;letter-spacing:.6mm;font-weight:800}
+  .mth span{display:block;font-size:1.9mm;letter-spacing:.35mm;margin-top:.5mm;opacity:.85;text-transform:uppercase}
+  .pill{border:.35mm solid #0a0a0a;font-weight:800;font-size:2.8mm;padding:1.2mm 3mm;border-radius:5mm;letter-spacing:.3mm}
+  .dest{background:#0a0a0a;color:#fff;border-radius:2.4mm;padding:2.4mm 3.4mm;display:flex;align-items:center;justify-content:space-between;gap:3mm}
+  .dest .cap{color:#cfcfcf}
+  .dest .dn{font-weight:800;font-size:6mm;line-height:1.15;margin-top:.6mm;word-break:break-word}
+  .dest .dc{font-weight:800;font-size:9mm;line-height:1;letter-spacing:.3mm;flex:none}
+  .ids{display:grid;grid-template-columns:1fr auto;gap:2.4mm;align-items:stretch}
+  .box{border:.4mm solid #0a0a0a;border-radius:2.4mm;padding:1.6mm 3mm}
+  .uid{font-weight:800;font-size:11mm;line-height:1.05;letter-spacing:-.2mm;white-space:nowrap}
+  .shelf{border-width:.9mm;text-align:center;min-width:24mm;display:flex;flex-direction:column;justify-content:center}
+  .shelf .sv{font-weight:800;font-size:9mm;line-height:1;white-space:nowrap}
+  .who{display:grid;grid-template-columns:1.25fr 1fr;gap:3mm}
+  .v{font-weight:700;font-size:3.7mm;line-height:1.15;word-break:break-word}
+  .ov{font-weight:800;font-size:4.4mm;line-height:1.15;letter-spacing:.1mm}
+  .scan{border-top:.35mm solid #0a0a0a;border-bottom:.35mm solid #0a0a0a;padding:2mm 0 1.2mm}
+  .bar svg{display:block;width:100%;height:17mm}
+  .tk{text-align:center;font-weight:800;font-size:5mm;line-height:1.1;margin-top:1mm;letter-spacing:.3mm}
+  .info{display:grid;grid-template-columns:repeat(3,1fr) 22mm;grid-template-rows:1fr 1fr;border:.35mm solid #0a0a0a;border-radius:2.4mm;overflow:hidden;flex:1;min-height:0}
+  .info>div{padding:1.4mm 2.2mm;border-right:.3mm solid #bbb;border-bottom:.3mm solid #bbb;min-width:0}
+  .info .big{font-weight:800;font-size:4.6mm;line-height:1.1;margin-top:.4mm}
+  .info .rt3{font-size:3.1mm;line-height:1.15;word-break:break-word}
+  .info .qr{grid-column:4;grid-row:1/3;border-right:0;border-bottom:0;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center;border-left:.35mm solid #0a0a0a}
+  .info .qr svg{width:17mm;height:17mm;display:block}
+  .info .qr .cap{font-size:1.7mm;margin-top:.8mm;text-transform:none;color:#0a0a0a}
+  .info>div:nth-child(n+4):nth-child(-n+6){border-bottom:0}
+  .info>div:nth-child(3){border-right:0}
+  .ft{text-align:center;font-size:2.1mm;letter-spacing:.8mm;color:#555;font-weight:700}
 `;
 
 function labelPageHtml(d, codes, brand = {}) {
   const e = htmlEsc;
+  const mth =
+    brand.showMethod !== false && d.shipMethod
+      ? `<div class="mth"><b>${e(d.shipMethod.toUpperCase())}</b><span>${e({ Land: "By Land", Sea: "By Sea", Air: "By Air" }[d.shipMethod] || "")}</span></div>`
+      : `<div class="pill">PACKAGE LABEL</div>`;
+  const cells = [
+    `<div><div class="cap">Package</div><div class="big">${e(d.pkgCount)}</div><div class="sub">Total Package</div></div>`,
+    brand.showWeight !== false
+      ? `<div><div class="cap">Weight</div><div class="big">${e(d.weight)}</div><div class="sub">Gross Weight</div></div>`
+      : `<div></div>`,
+    `<div><div class="cap">${e(d.measureCap)}</div><div class="big">${e(d.measureVal)}</div><div class="sub">${e(d.measureSub)}</div></div>`,
+    brand.showFreight !== false
+      ? `<div><div class="cap">Freight</div><div class="big">${e(d.price)}</div><div class="sub">${e(d.priceSub || "Total Freight")}</div></div>`
+      : `<div></div>`,
+    `<div><div class="cap">Route</div><div class="big rt3">${e(d.origin)}<br>→ ${e(d.branchCode)}</div></div>`,
+    brand.showContainer !== false
+      ? `<div><div class="cap">Container</div><div class="big rt3">${e(d.containerNo)}</div><div class="sub">${e(d.containerSub)}</div></div>`
+      : `<div></div>`,
+  ].join("");
   return `<div class="page">
   <div class="hd">
     <div class="brand">${brand.showLogo !== false ? `<div class="logo">${brand.logoHtml || LABEL_LOGO}</div>` : ""}
-      ${brand.showCompanyName !== false ? `<div><div class="bn">${e(brand.name || "Cargo Bridge")}</div><div class="bs">${e(brand.subtitle || "CN → KH Logistics")}</div>${brand.showPhone && brand.phone ? `<div class="sub">${e(brand.phone)}</div>` : ""}${brand.showEmail && brand.email ? `<div class="sub">${e(brand.email)}</div>` : ""}${brand.showAddress && brand.address ? `<div class="sub">${e(brand.address)}</div>` : ""}</div>` : ""}</div>
-    <div class="pill">PACKAGE LABEL</div>
+      ${brand.showCompanyName !== false ? `<div style="min-width:0"><div class="bn">${e(brand.name || "Cargo Bridge")}</div><div class="bs">${e(brand.subtitle || "CN → KH Logistics")}</div>${brand.showPhone && brand.phone ? `<div class="sub">${e(brand.phone)}</div>` : ""}${brand.showEmail && brand.email ? `<div class="sub">${e(brand.email)}</div>` : ""}${brand.showAddress && brand.address ? `<div class="sub">${e(brand.address)}</div>` : ""}</div>` : ""}</div>
+    ${mth}
   </div>
-  <div class="top">
-    <div class="lf">
-      <div><div class="idrow"><div><div class="cap">ID:</div><div class="uid">${e(fmtCustomerId(d.customerId))}</div></div>${d.shelf ? `<div class="shelf"><div class="cap">Shelf</div><div class="sv">${e(d.shelf)}</div></div>` : ""}</div>
-        <div class="oid"><div class="cap">Order ID</div><div class="ov">${e(d.orderNo)}</div></div></div>
-      <div>${brand.showBarcode !== false ? `<div class="bar">${codes.barcode}</div>` : ""}<div class="tk">${e(d.tk)}</div></div>
-    </div>
-    <div class="rt">
-      <div><div class="cap">Order Date</div><div class="v">${e(d.orderDate)}</div></div>
-      <div><div class="cap">Customer</div><div class="v">${e(d.name)}</div><div class="v">${e(d.phone)}</div></div>
-      <div><div class="cap">Destination</div><div class="v">${e(d.branchName)}</div><div class="sub">${e(d.branchCode)}</div></div>
-    </div>
+  <div class="dest"><div style="min-width:0"><div class="cap">Destination</div><div class="dn">${e(d.branchName)}</div></div><div class="dc">${e(d.branchCode)}</div></div>
+  <div class="ids">
+    <div class="box"><div class="cap">Customer ID</div><div class="uid">${e(fmtCustomerId(d.customerId))}</div></div>
+    ${d.shelf ? `<div class="box shelf"><div class="cap">Shelf</div><div class="sv">${e(d.shelf)}</div></div>` : ""}
   </div>
-  <div class="stats">
-    <div class="st"><div class="cap">Package</div><div class="big">${e(d.pkgCount)}</div><div class="sub">Total Package</div></div>
-    ${brand.showWeight !== false ? `<div class="st"><div class="cap">Weight</div><div class="big">${e(d.weight)}</div><div class="sub">Gross Weight</div></div>` : ""}
-    <div class="st"><div class="cap">${e(d.measureCap)}</div><div class="big">${e(d.measureVal)}</div><div class="sub">${e(d.measureSub)}</div></div>
-    ${brand.showQr !== false ? `<div class="qr">${codes.qr}<div class="cap">Scan for Tracking</div></div>` : ""}
+  <div class="who">
+    <div><div class="cap">Customer</div><div class="v">${e(d.name)}</div><div class="v">${e(d.phone)}</div></div>
+    <div><div class="cap">Order ID</div><div class="ov">${e(d.orderNo)}</div><div class="sub">${e(d.orderDate)}</div></div>
   </div>
-  <div class="bt">
-    ${brand.showFreight !== false ? `<div><div class="cap">Freight</div><div class="big v" style="font-size:4mm">${e(d.price)}</div><div class="sub">${e(d.priceSub || "Total Freight")}</div></div>` : ""}
-    ${brand.showMethod !== false && d.shipMethod ? `<div><div class="cap">Shipping</div><div class="big v" style="font-size:4mm">${e(d.shipMethod.toUpperCase())}</div><div class="sub">${e({ Land: "By Land", Sea: "By Sea", Air: "By Air" }[d.shipMethod] || "")}</div></div>` : ""}
-    <div class="rtc"><div class="cap">Route</div><div class="v" style="white-space:nowrap;font-size:2.9mm">${e(d.origin)} → ${e(d.branchCode)}</div><div class="sub">China → Cambodia</div></div>
-    ${brand.showContainer !== false ? `<div><div class="cap">Container</div><div class="v">${e(d.containerNo)}</div><div class="sub">${e(d.containerSub)}</div></div>` : ""}
-  </div>
+  <div class="scan">${brand.showBarcode !== false ? `<div class="bar">${codes.barcode}</div>` : ""}<div class="tk">${e(d.tk)}</div></div>
+  <div class="info">${cells}${brand.showQr !== false ? `<div class="qr">${codes.qr}<div class="cap">Scan for Tracking</div></div>` : `<div class="qr"></div>`}</div>
   <div class="ft">TRACK &nbsp;•&nbsp; SHIP &nbsp;•&nbsp; DELIVER</div>
 </div>`;
 }
@@ -94600,56 +94607,121 @@ function invoiceStamp(d = new Date()) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(h % 12 || 12)}:${p(d.getMinutes())} ${h >= 12 ? "PM" : "AM"}`;
 }
 
-function invoiceHtml({ company, customer, rows, issuedBy, when }) {
+// Shared A4 invoice layout (Parse Link + Shipment invoices): brand header, bill-to
+// card, striped table, totals block and three signature boxes.
+function invoiceDoc({
+  title,
+  sub,
+  docTitle,
+  company,
+  when,
+  issuedBy,
+  customer,
+  count,
+  countLabel = "Total orders",
+  cols,
+  rows,
+  rowsHtml,
+  totals,
+}) {
   const e = htmlEsc;
   const logo = company?.logoUrl || company?.logoDataUrl || "";
-  const total = rows.reduce((a, r) => a + (Number(r.total) || 0), 0);
-  const $ = (n) => `$${(Number(n) || 0).toFixed(2)}`;
-  return `<!doctype html><html><head><meta charset="utf-8"><title>Invoice ${e(customer.code)}</title>
-<style>
-  @page{size:A4;margin:16mm 14mm}
-  *{box-sizing:border-box}
-  body{font-family:'Inter','Noto Sans Khmer',Arial,sans-serif;font-size:14px;color:#111;margin:0}
-  .top{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;margin-bottom:22px}
-  .top .logo img{max-height:56px;max-width:190px;object-fit:contain}
-  .top .logo b{font-size:20px}
-  .top h1{font-size:20px;font-weight:500;margin:0;text-align:center}
-  .top .meta{text-align:right;line-height:1.55}
-  .cust{line-height:1.6;margin-bottom:12px;font-size:15px}
-  table{border-collapse:collapse;width:100%;font-size:13px}
-  th,td{border:1px solid #9aa3b5;padding:6px 10px}
-  th{background:#f1f3f6;font-weight:500;text-align:center}
-  td.c{text-align:center}
-  td.tot{text-align:right;font-weight:600}
-  td.sum{font-weight:600}
-  .sign{display:grid;grid-template-columns:repeat(3,1fr);text-align:center;margin-top:34px;font-weight:600}
-  .sign div{padding-bottom:70px}
-  .line{border-top:1px solid #d5d9e0;margin-top:20px}
-</style></head><body>
-<div class="top">
-  <div class="logo">${logo ? `<img src="${e(logo)}" alt="">` : `<b>${e(company?.name || "")}</b>`}</div>
-  <h1>Invoice</h1>
-  <div class="meta"><div><b>Date:</b> ${e(when)}</div><div><b>Issued By:</b> ${e(issuedBy)}</div></div>
-</div>
-<div class="cust">
-  <div><b>UID:</b> ${e(customer.code)}</div>
-  <div><b>Name:</b> ${e(customer.name)}</div>
-  <div><b>Phone Number:</b> ${e(customer.phone)}</div>
-  <div><b>Total Order:</b> ${rows.length}</div>
-</div>
-<table>
-  <tr><th>#</th><th>Customer</th><th>PO</th><th>Tracking Number</th><th>Parcel</th><th>Credit Repayment</th><th>Shipping Fee</th><th>Total</th></tr>
-  ${rows
+  const contact = [company?.address, company?.phone, company?.email].filter(
+    Boolean,
+  );
+  const th = cols
     .map(
-      (r, i) =>
-        `<tr><td class="c">${i + 1}</td><td>${e(r.customer)}</td><td>${e(r.po)}</td><td>${e(r.tk)}</td><td class="c">${e(r.parcel)}</td><td>${$(r.credit)}</td><td>${$(r.fee)}</td><td>${$(r.total)}</td></tr>`,
+      (c) =>
+        `<th style="width:${c.w}%;text-align:${c.a || "center"}">${e(c.h)}</th>`,
     )
-    .join("")}
-  <tr><td colspan="6" class="tot">Total</td><td class="sum" colspan="2">${$(total)}</td></tr>
-</table>
+    .join("");
+  const tr =
+    rowsHtml ??
+    rows
+      .map(
+        (r) =>
+          `<tr>${r.map((v, i) => `<td style="text-align:${cols[i].a || "center"}">${e(v)}</td>`).join("")}</tr>`,
+      )
+      .join("");
+  const tot = totals
+    .map(
+      ([k, v, strong]) =>
+        `<div class="tr${strong ? " strong" : ""}"><span>${e(k)}</span><b>${e(v)}</b></div>`,
+    )
+    .join("");
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${e(docTitle)} ${e(customer.code)}</title>
+<style>
+@page{size:A4;margin:14mm 14mm}*{box-sizing:border-box}
+body{font-family:'Inter','Noto Sans Khmer',Arial,sans-serif;font-size:13px;color:#0f172a;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.hd{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;padding-bottom:14px;border-bottom:3px solid #f47c20}
+.brand{display:flex;gap:14px;align-items:center;min-width:0}.brand img{max-height:62px;max-width:150px;object-fit:contain}
+.brand .nm{font-size:19px;font-weight:800;line-height:1.15}.brand .ct{font-size:11.5px;color:#64748b;line-height:1.5;margin-top:3px}
+.doc{text-align:right;flex:none}.doc h1{margin:0;font-size:30px;letter-spacing:2px;font-weight:800;color:#f47c20;line-height:1}
+.doc .dt{font-size:11.5px;color:#64748b;margin-top:8px;line-height:1.6}.doc .dt b{color:#0f172a}
+.cards{display:grid;grid-template-columns:1.6fr 1fr;gap:14px;margin:18px 0}.sb{font-size:11px;font-weight:700;letter-spacing:1.2px;color:#64748b;text-transform:uppercase;margin-top:5px}td.left{text-align:left}
+.card{border:1px solid #e2e8f0;border-radius:10px;padding:12px 16px;background:#f8fafc}
+.card .cap{font-size:10.5px;font-weight:700;letter-spacing:1px;color:#f47c20;text-transform:uppercase;margin-bottom:6px}
+.card .nm{font-size:16px;font-weight:700}.card .ln{font-size:12.5px;color:#475569;line-height:1.7}
+.card.sum .big{font-size:26px;font-weight:800;line-height:1.1}
+table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:12.5px}
+th{background:#fff1e3;color:#9a3f05;font-weight:700;padding:10px 8px;border-bottom:2px solid #f47c20;font-size:11.5px;text-transform:uppercase;letter-spacing:.4px}
+td{padding:10px 8px;border-bottom:1px solid #e2e8f0;vertical-align:middle;overflow-wrap:anywhere;text-align:center}tr:nth-child(even) td{background:#fafafa}
+.totals{margin:14px 0 0 auto;width:48%;font-size:13px}.tr{display:flex;justify-content:space-between;padding:6px 10px;border-bottom:1px solid #e2e8f0}
+.tr.strong span{font-weight:700}.tr.strong{background:#fff1e3;border:0;border-radius:8px;margin-top:6px;padding:10px;font-size:16px;color:#9a3f05}
+.sign{display:grid;grid-template-columns:repeat(3,1fr);gap:26px;margin-top:56px;text-align:center;font-size:12px;font-weight:600;color:#475569}
+.sign div{border-top:1px solid #94a3b8;padding-top:7px}
+.thx{margin-top:34px;text-align:center;font-size:11.5px;color:#94a3b8;letter-spacing:.5px}
+</style></head><body>
+<div class="hd"><div class="brand">${logo ? `<img src="${e(logo)}" alt="">` : ""}<div><div class="nm">${e(company?.name || "")}</div><div class="ct">${contact.map(e).join("<br>")}</div></div></div>
+<div class="doc"><h1>${e(title)}</h1>${sub ? `<div class="sb">${e(sub)}</div>` : ""}<div class="dt"><div><b>Date:</b> ${e(when)}</div><div><b>Issued by:</b> ${e(issuedBy)}</div></div></div></div>
+<div class="cards"><div class="card"><div class="cap">Bill to</div><div class="nm">${e(customer.name)}</div><div class="ln">Customer ID: <b>${e(customer.codeText ?? customer.code)}</b><br>Phone: ${e(customer.phone)}</div></div>
+${count != null ? `<div class="card sum"><div class="cap">${e(countLabel)}</div><div class="big">${count}</div></div>` : ""}</div>
+<table><tr>${th}</tr>${tr}</table>
+<div class="totals">${tot}</div>
 <div class="sign"><div>Customer Signature</div><div>Employee Signature</div><div>Authorized Signature</div></div>
-<div class="line"></div>
+<div class="thx">Thank you for choosing ${e(company?.name || "us")}</div>
 </body></html>`;
+}
+
+function invoiceHtml({ company, customer, rows, issuedBy, when }) {
+  const $ = (n) => `$${(Number(n) || 0).toFixed(2)}`;
+  const total = rows.reduce((a, r) => a + (Number(r.total) || 0), 0);
+  const fee = rows.reduce((a, r) => a + (Number(r.fee) || 0), 0);
+  const credit = rows.reduce((a, r) => a + (Number(r.credit) || 0), 0);
+  return invoiceDoc({
+    title: "INVOICE",
+    docTitle: "Invoice",
+    company,
+    when,
+    issuedBy,
+    customer: { ...customer, codeText: customer.code },
+    count: rows.length,
+    cols: [
+      { h: "#", w: 5 },
+      { h: "Customer", w: 17, a: "left" },
+      { h: "PO", w: 15 },
+      { h: "Tracking Number", w: 20 },
+      { h: "Parcel", w: 8 },
+      { h: "Credit Repay", w: 11, a: "right" },
+      { h: "Shipping Fee", w: 12, a: "right" },
+      { h: "Total", w: 12, a: "right" },
+    ],
+    rows: rows.map((r, i) => [
+      i + 1,
+      r.customer,
+      r.po,
+      r.tk,
+      r.parcel,
+      $(r.credit),
+      $(r.fee),
+      $(r.total),
+    ]),
+    totals: [
+      ["Shipping fee", $(fee)],
+      ...(credit ? [["Credit repayment", $(credit)]] : []),
+      ["Total", $(total), true],
+    ],
+  });
 }
 
 // Prints once images (logo) have finished loading.
@@ -94679,25 +94751,45 @@ function printInvoiceHtml(html) {
 // Shipment (TK) invoice in the same layout as the Parse Link order invoice:
 // Order ID · Tracking · Qty · Shipping Fee · Total.
 function shipmentInvoiceHtml({ company, customer, rows, issuedBy, when }) {
-  const e = htmlEsc;
-  const logo = company?.logoUrl || company?.logoDataUrl || "";
   const usd = (n) => `$${(Number(n) || 0).toFixed(2)}`;
   const grand = rows.reduce((t, r) => t + (Number(r.total) || 0), 0);
-  const body = rows
-    .map(
-      (r, i) =>
-        `<tr><td>${i + 1}</td><td>${e(r.orderId)}</td><td>${e(r.tk)}</td><td>${e(r.qty)}</td><td>${usd(r.fee)}</td><td>${usd(r.total)}</td></tr>`,
-    )
-    .join("");
-  return `<!doctype html><html><head><meta charset="utf-8"><title>Shipment Invoice ${e(customer.code)}</title>
-<style>
-@page{size:A4;margin:16mm 14mm}*{box-sizing:border-box}body{font-family:'Inter','Noto Sans Khmer',Arial,sans-serif;font-size:14px;color:#111;margin:0}
-.top{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;margin-bottom:22px}.logo img{max-height:60px;max-width:200px;object-fit:contain}.logo b{font-size:20px}.top h1{font-size:22px;font-weight:600;margin:0;text-align:center}.meta{text-align:right;line-height:1.55}.cust{line-height:1.8;margin-bottom:16px;font-size:15px}
-table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:12px}th,td{border:1px solid #9aa3b5;padding:8px 5px;text-align:center;vertical-align:middle;overflow-wrap:anywhere}th{background:#f1f3f6;font-weight:700}.total{text-align:right;font-weight:700;padding-right:14px}.sum{font-weight:700}.sign{display:grid;grid-template-columns:repeat(3,1fr);text-align:center;margin-top:34px;font-size:14px;font-weight:600}.sign div{padding-bottom:48px}.line{border-top:1px solid #d5d9e0;margin-top:18px}
-</style></head><body><div class="top"><div class="logo">${logo ? `<img src="${e(logo)}" alt="">` : `<b>${e(company?.name || "")}</b>`}</div><h1>Shipment Invoice</h1><div class="meta"><div><b>Date:</b> ${e(when)}</div><div><b>Issued By:</b> ${e(issuedBy)}</div></div></div>
-<div class="cust"><div><b>Customer ID:</b> ${e(fmtCustomerId(customer.code))}</div><div><b>Customer Name:</b> ${e(customer.name)}</div><div><b>Phone Number:</b> ${e(customer.phone)}</div><div><b>Total Order:</b> ${rows.length}</div></div>
-<table><colgroup><col style="width:6%"><col style="width:20%"><col style="width:26%"><col style="width:10%"><col style="width:19%"><col style="width:19%"></colgroup><tr><th>#</th><th>Order ID</th><th>Tracking Number</th><th>Qty</th><th>Shipping Fee (USD)</th><th>Total (USD)</th></tr>
-${body}<tr><td colspan="5" class="total">Total Amount</td><td class="sum">${usd(grand)}</td></tr></table><div class="sign"><div>Customer Signature</div><div>Employee Signature</div><div>Authorized Signature</div></div><div class="line"></div></body></html>`;
+  const known = rows.every((r) => r.paid !== undefined && r.paid !== null);
+  const paid = rows.reduce(
+    (t, r) => t + Math.min(Number(r.paid) || 0, Number(r.total) || 0),
+    0,
+  );
+  return invoiceDoc({
+    title: "INVOICE",
+    docTitle: "Shipment Invoice",
+    company,
+    when,
+    issuedBy,
+    customer: { ...customer, codeText: fmtCustomerId(customer.code) },
+    count: rows.length,
+    cols: [
+      { h: "#", w: 6 },
+      { h: "Order ID", w: 22 },
+      { h: "Tracking Number", w: 28 },
+      { h: "Qty", w: 8 },
+      { h: "Shipping Fee", w: 18, a: "right" },
+      { h: "Total", w: 18, a: "right" },
+    ],
+    rows: rows.map((r, i) => [
+      i + 1,
+      r.orderId,
+      r.tk,
+      r.qty,
+      usd(r.fee),
+      usd(r.total),
+    ]),
+    totals: known
+      ? [
+          ["Subtotal", usd(grand)],
+          ["Paid", usd(paid)],
+          ["Balance due", usd(Math.max(grand - paid, 0)), true],
+        ]
+      : [["Total amount", usd(grand), true]],
+  });
 }
 
 // Same preview popup as the CN invoice (Print / Save PDF + Back).
@@ -94791,6 +94883,7 @@ async function buildShipmentInvoiceHtml({ pkg, fee, user, company }) {
         qty: Math.max(1, Math.floor(Number(pkg.package_count)) || 1),
         fee: fee.total,
         total: fee.total,
+        paid: fee.paid,
       },
     ],
     issuedBy: user?.name || user?.email || "—",
@@ -94836,56 +94929,33 @@ async function printShippingInvoice({ pkg, fee, user, company }) {
 
 // AIR Shipment invoice: Shop Order ID · Customer · Qty · Price · TK.
 function airInvoiceHtml({ company, customer, rows, issuedBy, when }) {
-  const e = htmlEsc;
-  const logo = company?.logoUrl || company?.logoDataUrl || "";
   const $ = (n) => `$${(Number(n) || 0).toFixed(2)}`;
   const total = rows.reduce((a, r) => a + (Number(r.price) || 0), 0);
-  return `<!doctype html><html><head><meta charset="utf-8"><title>Invoice ${e(customer.code)}</title>
-<style>
-  @page{size:A4;margin:16mm 14mm}
-  *{box-sizing:border-box}
-  body{font-family:'Inter','Noto Sans Khmer',Arial,sans-serif;font-size:15px;color:#111;margin:0}
-  .top{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;margin-bottom:22px}
-  .top .logo img{max-height:60px;max-width:200px;object-fit:contain}
-  .top .logo b{font-size:20px}
-  .top h1{font-size:22px;font-weight:500;margin:0;text-align:center}
-  .top .meta{text-align:right;line-height:1.55}
-  .cust{line-height:1.7;margin-bottom:14px;font-size:16px}
-  table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:15px}
-  th,td{border:1px solid #9aa3b5;padding:11px 12px;text-align:center;vertical-align:middle;word-break:break-word}
-  th{background:#f1f3f6;font-weight:600}
-  td.c{text-align:center}
-  td.tot{text-align:right;padding-right:20px;font-weight:700}
-  td.sum{font-weight:700}
-  .sign{display:grid;grid-template-columns:repeat(3,1fr);text-align:center;margin-top:30px;font-size:16px;font-weight:600}
-  .sign div{padding-bottom:50px}
-  .line{border-top:1px solid #d5d9e0;margin-top:20px}
-</style></head><body>
-<div class="top">
-  <div class="logo">${logo ? `<img src="${e(logo)}" alt="">` : `<b>${e(company?.name || "")}</b>`}</div>
-  <h1>Invoice</h1>
-  <div class="meta"><div><b>Date:</b> ${e(when)}</div><div><b>Issued By:</b> ${e(issuedBy)}</div></div>
-</div>
-<div class="cust">
-  <div><b>Customer ID:</b> ${e(fmtCustomerId(customer.code))}</div>
-  <div><b>Customer Name:</b> ${e(customer.name)}</div>
-  <div><b>Phone Number:</b> ${e(customer.phone)}</div>
-  <div><b>Total Order:</b> ${rows.length}</div>
-</div>
-<table>
-  <colgroup><col style="width:7%"><col style="width:28%"><col style="width:27%"><col style="width:16%"><col style="width:22%"></colgroup>
-  <tr><th>#</th><th>Shop Order ID</th><th>Customer</th><th>Price</th><th>Tracking Number</th></tr>
-  ${rows
-    .map(
-      (r, i) =>
-        `<tr><td class="c">${i + 1}</td><td>${e(r.shopOrderId)}</td><td>${e(r.customer)}</td><td>${r.price != null && r.price !== "" ? $(r.price) : "—"}</td><td>${e(r.tk || "—")}</td></tr>`,
-    )
-    .join("")}
-  <tr><td colspan="3" class="tot">Total Amount</td><td class="sum">${$(total)}</td><td></td></tr>
-</table>
-<div class="sign"><div>Customer Signature</div><div>Employee Signature</div><div>Authorized Signature</div></div>
-<div class="line"></div>
-</body></html>`;
+  return invoiceDoc({
+    title: "INVOICE",
+    sub: "Air Shipment",
+    docTitle: "Invoice",
+    company,
+    when,
+    issuedBy,
+    customer: { ...customer, codeText: fmtCustomerId(customer.code) },
+    count: rows.length,
+    cols: [
+      { h: "#", w: 7 },
+      { h: "Shop Order ID", w: 28 },
+      { h: "Customer", w: 25, a: "left" },
+      { h: "Price", w: 16, a: "right" },
+      { h: "Tracking Number", w: 24 },
+    ],
+    rows: rows.map((r, i) => [
+      i + 1,
+      r.shopOrderId,
+      r.customer,
+      r.price != null && r.price !== "" ? $(r.price) : "—",
+      r.tk || "—",
+    ]),
+    totals: [["Total amount", $(total), true]],
+  });
 }
 
 async function buildAirInvoiceHtml({ orders, user, company }) {
@@ -95302,17 +95372,23 @@ function cnInvoiceHtml({
     ["Total (USD)", 10],
   ].filter(Boolean);
   const wSum = cols.reduce((t, c) => t + c[1], 0);
-  const widths = cols.map((c) => (c[1] / wSum) * 100);
-  const head = cols.map((c) => `<th>${c[0]}</th>`).join("");
-  return `<!doctype html><html><head><meta charset="utf-8"><title>CN Invoice ${e(customer.code)}</title>
-<style>
-@page{size:A4;margin:16mm 14mm}*{box-sizing:border-box}body{font-family:'Inter','Noto Sans Khmer',Arial,sans-serif;font-size:14px;color:#111;margin:0}
-.top{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;margin-bottom:22px}.logo img{max-height:60px;max-width:200px;object-fit:contain}.logo b{font-size:20px}.top h1{font-size:22px;font-weight:600;margin:0;text-align:center}.meta{text-align:right;line-height:1.55}.cust{line-height:1.8;margin-bottom:16px;font-size:15px}
-table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:12px}th,td{border:1px solid #9aa3b5;padding:8px 5px;text-align:center;vertical-align:middle;overflow-wrap:anywhere}th{background:#f1f3f6;font-weight:700}.left{text-align:left}.total{text-align:right;font-weight:700;padding-right:14px}.sum{font-weight:700}.sign{display:grid;grid-template-columns:repeat(3,1fr);text-align:center;margin-top:34px;font-size:14px;font-weight:600}.sign div{padding-bottom:48px}.line{border-top:1px solid #d5d9e0;margin-top:18px}
-</style></head><body><div class="top"><div class="logo">${logo ? `<img src="${e(logo)}" alt="">` : `<b>${e(company?.name || "")}</b>`}</div><h1>Parse Link Order Invoice</h1><div class="meta"><div><b>Date:</b> ${e(when)}</div><div><b>Issued By:</b> ${e(issuedBy)}</div></div></div>
-<div class="cust"><div><b>Customer ID:</b> ${e(fmtCustomerId(customer.code))}</div><div><b>Customer Name:</b> ${e(customer.name)}</div><div><b>Phone Number:</b> ${e(customer.phone)}</div><div><b>Total Order:</b> ${orders.length}</div></div>
-<table><colgroup>${widths.map((w) => `<col style="width:${w}%">`).join("")}</colgroup><tr>${head}</tr>
-${rowsHtml}<tr><td colspan="${widths.length - 1}" class="total">Total Amount</td><td class="sum">${usd(grand)}</td></tr></table><div class="sign"><div>Customer Signature</div><div>Employee Signature</div><div>Authorized Signature</div></div><div class="line"></div></body></html>`;
+  return invoiceDoc({
+    title: "INVOICE",
+    sub: "Parse Link Order",
+    docTitle: "Parse Link Order Invoice",
+    company,
+    when,
+    issuedBy,
+    customer: { ...customer, codeText: fmtCustomerId(customer.code) },
+    count: orders.length,
+    cols: cols.map((c) => ({
+      h: c[0],
+      w: (c[1] / wSum) * 100,
+      a: c[0] === "Product / Variant" ? "left" : "center",
+    })),
+    rowsHtml,
+    totals: [["Total amount", usd(grand), true]],
+  });
 }
 
 function CnInvoiceModal({ row, onClose }) {
@@ -96102,13 +96178,15 @@ function ShipmentInvoiceModal({ pkg, onClose }) {
           company,
           customer,
           rows: chosen.map((p) => {
-            const f = Number(shippingFeeOf(p).total) || 0;
+            const sf = shippingFeeOf(p);
+            const f = Number(sf.total) || 0;
             return {
               orderId: p.order_no || p.order || "—",
               tk: p.tk,
               qty: Math.max(1, Math.floor(Number(p.package_count)) || 1),
               fee: f,
               total: f,
+              paid: sf.paid,
             };
           }),
           issuedBy: user?.name || user?.email || "—",
@@ -108664,25 +108742,36 @@ function WalletTopUpPage() {
 // Top Up invoice in the same layout as the CN / Shipment invoice (A4, logo,
 // customer block, table, three signatures). Shown in InvoicePreviewModal.
 function topUpInvoiceHtml({ company, customer, rows, issuedBy, when }) {
-  const e = htmlEsc;
-  const logo = company?.logoUrl || company?.logoDataUrl || "";
   const usd = (n) => `$${(Number(n) || 0).toFixed(2)}`;
   const grand = rows.reduce((t, r) => t + (Number(r.amount) || 0), 0);
-  const body = rows
-    .map(
-      (r, i) =>
-        `<tr><td>${i + 1}</td><td>${e(r.ref)}</td><td>${e(r.date)}</td><td>${e(r.method || "—")}</td><td>${e(r.note || "—")}</td><td>${usd(r.amount)}</td></tr>`,
-    )
-    .join("");
-  return `<!doctype html><html><head><meta charset="utf-8"><title>Top Up Invoice ${e(customer.code)}</title>
-<style>
-@page{size:A4;margin:16mm 14mm}*{box-sizing:border-box}body{font-family:'Inter','Noto Sans Khmer',Arial,sans-serif;font-size:14px;color:#111;margin:0}
-.top{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;margin-bottom:22px}.logo img{max-height:60px;max-width:200px;object-fit:contain}.logo b{font-size:20px}.top h1{font-size:22px;font-weight:600;margin:0;text-align:center}.meta{text-align:right;line-height:1.55}.cust{line-height:1.8;margin-bottom:16px;font-size:15px}
-table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:12px}th,td{border:1px solid #9aa3b5;padding:8px 5px;text-align:center;vertical-align:middle;overflow-wrap:anywhere}th{background:#f1f3f6;font-weight:700}.total{text-align:right;font-weight:700;padding-right:14px}.sum{font-weight:700}.sign{display:grid;grid-template-columns:repeat(3,1fr);text-align:center;margin-top:34px;font-size:14px;font-weight:600}.sign div{padding-bottom:48px}.line{border-top:1px solid #d5d9e0;margin-top:18px}
-</style></head><body><div class="top"><div class="logo">${logo ? `<img src="${e(logo)}" alt="">` : `<b>${e(company?.name || "")}</b>`}</div><h1>Top Up Invoice</h1><div class="meta"><div><b>Date:</b> ${e(when)}</div><div><b>Issued By:</b> ${e(issuedBy)}</div></div></div>
-<div class="cust"><div><b>Customer ID:</b> ${e(customer.code)}</div><div><b>Customer Name:</b> ${e(customer.name)}</div><div><b>Phone Number:</b> ${e(customer.phone)}</div></div>
-<table><colgroup><col style="width:6%"><col style="width:16%"><col style="width:20%"><col style="width:15%"><col style="width:25%"><col style="width:18%"></colgroup><tr><th>#</th><th>Reference</th><th>Date (ICT)</th><th>Source</th><th>Note</th><th>Top Up Amount (USD)</th></tr>
-${body}<tr><td colspan="5" class="total">Total Amount</td><td class="sum">${usd(grand)}</td></tr></table><div class="sign"><div>Customer Signature</div><div>Employee Signature</div><div>Authorized Signature</div></div><div class="line"></div></body></html>`;
+  return invoiceDoc({
+    title: "INVOICE",
+    sub: "Wallet Top Up",
+    docTitle: "Top Up Invoice",
+    company,
+    when,
+    issuedBy,
+    customer: { ...customer, codeText: customer.code },
+    count: rows.length,
+    countLabel: "Total top ups",
+    cols: [
+      { h: "#", w: 6 },
+      { h: "Reference", w: 18 },
+      { h: "Date (ICT)", w: 22 },
+      { h: "Source", w: 14 },
+      { h: "Note", w: 22, a: "left" },
+      { h: "Top Up Amount", w: 18, a: "right" },
+    ],
+    rows: rows.map((r, i) => [
+      i + 1,
+      r.ref,
+      r.date,
+      r.method || "—",
+      r.note || "—",
+      usd(r.amount),
+    ]),
+    totals: [["Total top up", usd(grand), true]],
+  });
 }
 
 // ============================================================
@@ -120470,27 +120559,45 @@ function shopOrdersInvoiceHtml({ company, orders, issuedBy, when }) {
           .filter(Boolean)
           .join(" · ");
         n += 1;
-        return `<tr><td>${n}</td><td>${e(order.order_no)}</td><td class="left">${e(product)}</td><td>${e(i.quantity)}</td><td>${usd(unit)}</td><td>${usd(i.line_total)}</td><td>${usd(i.line_total)}</td></tr>`;
+        return `<tr><td>${n}</td><td>${e(order.order_no)}</td><td class="left">${e(product)}</td><td>${e(i.quantity)}</td><td style="text-align:right">${usd(unit)}</td><td style="text-align:right">${usd(i.line_total)}</td><td style="text-align:right">${usd(i.line_total)}</td></tr>`;
       }),
     )
     .join("");
   const sum = (f) =>
     orders.reduce((t, x) => t + (Number(x.order?.[f]) || 0), 0);
-  const extra = (label, val, neg) =>
-    `<tr><td colspan="6" class="total">${label}</td><td class="sum">${neg ? "−" : ""}${usd(val)}</td></tr>`;
   const hasDisc = sum("discount_total") > 0;
   const hasFee = sum("delivery_fee") > 0;
-  const title =
-    orders.length === 1 ? orders[0].order.order_no : `${orders.length} orders`;
-  return `<!doctype html><html><head><meta charset="utf-8"><title>Invoice ${e(title)}</title>
-<style>
-@page{size:A4;margin:16mm 14mm}*{box-sizing:border-box}body{font-family:'Inter','Noto Sans Khmer',Arial,sans-serif;font-size:14px;color:#111;margin:0}
-.top{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;margin-bottom:22px}.logo img{max-height:60px;max-width:200px;object-fit:contain}.logo b{font-size:20px}.top h1{font-size:22px;font-weight:600;margin:0;text-align:center}.meta{text-align:right;line-height:1.55}.cust{line-height:1.8;margin-bottom:16px;font-size:15px}
-table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:12px}th,td{border:1px solid #9aa3b5;padding:8px 5px;text-align:center;vertical-align:middle;overflow-wrap:anywhere}th{background:#f1f3f6;font-weight:700}.left{text-align:left}.total{text-align:right;font-weight:700;padding-right:14px}.sum{font-weight:700}.sign{display:grid;grid-template-columns:repeat(3,1fr);text-align:center;margin-top:34px;font-size:14px;font-weight:600}.sign div{padding-bottom:48px}.line{border-top:1px solid #d5d9e0;margin-top:18px}
-</style></head><body><div class="top"><div class="logo">${logo ? `<img src="${e(logo)}" alt="">` : `<b>${e(company?.name || "")}</b>`}</div><h1>Shop Order Invoice</h1><div class="meta"><div><b>Date:</b> ${e(when)}</div><div><b>Issued By:</b> ${e(issuedBy)}</div></div></div>
-<div class="cust"><div><b>Customer ID:</b> ${e(fmtCustomerId(cust.customer_code) || "—")}</div><div><b>Customer Name:</b> ${e(cust.name || "—")}</div><div><b>Phone Number:</b> ${e(cust.phone || "—")}</div><div><b>Total Order:</b> ${orders.length}</div></div>
-<table><colgroup><col style="width:6%"><col style="width:16%"><col style="width:30%"><col style="width:8%"><col style="width:14%"><col style="width:13%"><col style="width:13%"></colgroup><tr><th>#</th><th>Order ID</th><th>Product / Variant</th><th>Qty</th><th>Unit Price (USD)</th><th>Amount (USD)</th><th>Total (USD)</th></tr>
-${rows}${hasDisc || hasFee ? extra("Subtotal", sum("subtotal")) : ""}${hasDisc ? extra("Discount", sum("discount_total"), true) : ""}${hasFee ? extra("Delivery Fee", sum("delivery_fee")) : ""}<tr><td colspan="6" class="total">Total Amount</td><td class="sum">${usd(sum("total_amount"))}</td></tr></table><div class="sign"><div>Customer Signature</div><div>Employee Signature</div><div>Authorized Signature</div></div><div class="line"></div></body></html>`;
+  return invoiceDoc({
+    title: "INVOICE",
+    sub: "Shop Order",
+    docTitle: "Shop Order Invoice",
+    company,
+    when,
+    issuedBy,
+    customer: {
+      code: cust.customer_code,
+      codeText: fmtCustomerId(cust.customer_code) || "—",
+      name: cust.name || "—",
+      phone: cust.phone || "—",
+    },
+    count: orders.length,
+    cols: [
+      { h: "#", w: 6 },
+      { h: "Order ID", w: 16 },
+      { h: "Product / Variant", w: 30, a: "left" },
+      { h: "Qty", w: 8 },
+      { h: "Unit Price", w: 14, a: "right" },
+      { h: "Amount", w: 13, a: "right" },
+      { h: "Total", w: 13, a: "right" },
+    ],
+    rowsHtml: rows,
+    totals: [
+      ...(hasDisc || hasFee ? [["Subtotal", usd(sum("subtotal"))]] : []),
+      ...(hasDisc ? [["Discount", `−${usd(sum("discount_total"))}`]] : []),
+      ...(hasFee ? [["Delivery fee", usd(sum("delivery_fee"))]] : []),
+      ["Total amount", usd(sum("total_amount")), true],
+    ],
+  });
 }
 
 // Pick one or more of the customer's shop orders, then preview / print them
