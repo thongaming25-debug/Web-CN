@@ -5345,6 +5345,17 @@ const MODULES = {
 // Swap these lookups for Supabase queries later — the page components
 // just need { header fields..., timeline: [{label, time, state}] }.
 
+// Polling that costs nothing while the tab is in the background (hidden tabs
+// used to keep hitting the database). Same signature as setInterval.
+const visInterval = (fn, ms) =>
+  window.setInterval(() => {
+    if (
+      typeof document === "undefined" ||
+      document.visibilityState === "visible"
+    )
+      fn();
+  }, ms);
+
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -8881,8 +8892,15 @@ function PackageTrackingProvider({ children }) {
       )
       .subscribe();
 
+    // Realtime above already keeps packages in sync, so this is only a safety
+    // net: don't re-download 1000 packages + 3000 history rows every time the
+    // user flips between tabs/windows (at most once per 30 seconds).
+    let lastFocusRefetch = Date.now();
     const refreshOnFocus = () => {
-      if (document.visibilityState === "visible") refetch();
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - lastFocusRefetch < 30000) return;
+      lastFocusRefetch = Date.now();
+      refetch();
     };
 
     window.addEventListener("focus", refreshOnFocus);
@@ -29836,7 +29854,7 @@ function useAirDashboardRows() {
     load();
     const onVis = () => document.visibilityState === "visible" && load();
     document.addEventListener("visibilitychange", onVis);
-    const t = setInterval(load, 60000);
+    const t = visInterval(load, 60000);
     return () => {
       document.removeEventListener("visibilitychange", onVis);
       clearInterval(t);
@@ -32381,7 +32399,7 @@ function ChatNavBadge() {
       setN(total);
     };
     load();
-    const t = setInterval(load, 20000);
+    const t = visInterval(load, 30000);
     const ch = supabase
       .channel("staff-chat-unread")
       .on(
@@ -33211,7 +33229,7 @@ function CustomerChatPage() {
       if (alive) setDir(data || []);
     };
     const h = setTimeout(run, q ? 300 : 0);
-    const iv = setInterval(run, 20000);
+    const iv = visInterval(run, 30000);
     return () => {
       alive = false;
       clearTimeout(h);
@@ -40693,7 +40711,7 @@ function PackageDetail() {
     };
 
     fetchLivePackage();
-    const timer = window.setInterval(fetchLivePackage, 5000);
+    const timer = visInterval(fetchLivePackage, 15000);
     const onFocus = () => fetchLivePackage();
     window.addEventListener("focus", onFocus);
 
@@ -40709,7 +40727,7 @@ function PackageDetail() {
   useEffect(() => {
     if (!supabase || !tk) return undefined;
     loadDbHistory(tk);
-    const timer = window.setInterval(() => loadDbHistory(tk), 5000);
+    const timer = visInterval(() => loadDbHistory(tk), 15000);
     const onFocus = () => loadDbHistory(tk);
     window.addEventListener("focus", onFocus);
     return () => {
@@ -51437,7 +51455,7 @@ const CustomerApp = (() => {
       };
       window.addEventListener("focus", onFocus);
       document.addEventListener("visibilitychange", onVisibility);
-      const refreshTimer = window.setInterval(refreshFeatures, 15000);
+      const refreshTimer = visInterval(refreshFeatures, 30000);
       let featureChannel = null;
       try {
         featureChannel = supabase
@@ -59057,7 +59075,7 @@ const CustomerApp = (() => {
     useEffect(() => {
       load();
       if (!supabase) return undefined;
-      const t = setInterval(load, 8000);
+      const t = visInterval(load, 15000);
       const ch = supabase
         .channel("customer-chat")
         .on(
@@ -59801,7 +59819,7 @@ const CustomerApp = (() => {
         if (alive) setUnread(data?.customer_unread || 0);
       };
       load();
-      const t = setInterval(load, 20000);
+      const t = visInterval(load, 30000);
       window.addEventListener("jz-chat-read", load);
       const ch = supabase
         .channel("customer-chat-unread")
