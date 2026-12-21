@@ -40721,6 +40721,34 @@ function PackageDetail() {
   const sourceRecord = livePackage || registryRecord;
   const data = sourceRecord ? { ...baseline, ...sourceRecord } : baseline;
   const timeline = getTimeline(tk);
+  const [customsBusy, setCustomsBusy] = useState(false);
+  const canCustomsPkg =
+    (hasPermission(user, "tk.edit") || hasPermission(user, "tk.process")) &&
+    /^outbound( origin)?$/i.test(String(data.status || "").trim());
+  const [customsAsk, setCustomsAsk] = useState(false);
+  const toggleCustomsPkg = async () => {
+    const turnOn = !data.customs_inspection_at;
+    setCustomsBusy(true);
+    const { error } = await supabase.rpc("customs_set_package", {
+      p_tk: data.tk,
+      p_on: turnOn,
+    });
+    setCustomsBusy(false);
+    setCustomsAsk(false);
+    if (error) return emitCBToast("err", "Customs Inspection", error.message);
+    emitCBToast(
+      "ok",
+      "Customs Inspection",
+      turnOn ? "Customer can now see this status." : "Status removed.",
+    );
+    const { data: fresh } = await supabase
+      .from("packages")
+      .select("*")
+      .eq("tk", data.tk)
+      .maybeSingle();
+    if (fresh) setLivePackage(fresh);
+    loadDbHistory(data.tk);
+  };
   const [actionMenuOpen, setActionMenuOpen] = useState(false);
   const [detailTab, setDetailTab] = useState("overview");
   const [showRollbackTransfer, setShowRollbackTransfer] = useState(false);
@@ -41206,6 +41234,32 @@ function PackageDetail() {
                   <Icons.CreditCard size={15} />
                   Pay Now
                 </button>
+              )}
+              {canCustomsPkg && (
+                <button
+                  type="button"
+                  disabled={customsBusy}
+                  onClick={() => setCustomsAsk(true)}
+                  className={`flex items-center gap-1.5 text-sm font-semibold px-3.5 py-1.5 rounded-md disabled:opacity-60 ${data.customs_inspection_at ? "bg-amber-100 text-amber-800 border border-amber-300 hover:bg-amber-200" : "bg-amber-500 text-white hover:bg-amber-600"}`}
+                >
+                  {customsBusy ? (
+                    <Icons.Loader2 size={15} className="animate-spin" />
+                  ) : (
+                    <Icons.ShieldAlert size={15} />
+                  )}
+                  {data.customs_inspection_at
+                    ? "Clear Customs Inspection"
+                    : "Update Customs Inspection"}
+                </button>
+              )}
+              {customsAsk && (
+                <CustomsConfirmModal
+                  turnOn={!data.customs_inspection_at}
+                  subject="shipment"
+                  busy={customsBusy}
+                  onClose={() => setCustomsAsk(false)}
+                  onConfirm={toggleCustomsPkg}
+                />
               )}
               {showCompleteShipmentBtn && (
                 <button
@@ -48189,6 +48243,7 @@ const CustomerApp = (() => {
   // [English, Khmer] — one language is shown at a time (never mixed).
   const STATUS_TX = {
     Processing: ["Processing", "កំពុងរៀបចំ"],
+    "Customs Inspection": ["Customs Inspection", "កំពុងត្រួតពិនិត្យគយ"],
     "In Transit": ["In Transit", "កំពុងដឹកជញ្ជូន"],
     Arrived: ["Arrived", "មកដល់ហើយ"],
     "Ready for Pickup": ["Ready for Pickup", "ត្រៀមយក"],
@@ -48636,7 +48691,7 @@ const CustomerApp = (() => {
       const { data, error } = await supabase
         .from("cn_orders")
         .select(
-          "id,order_id,customer_id,order_type,product_name,product_url,shop_name,platform,variant,quantity,total_due_usd,amount_paid_usd,payment_status,payment_method,status,created_at,updated_at,cn_order_items,pricing_mode,unit_price_cny,unit_price_usd,cny_per_usd",
+          "id,order_id,customer_id,order_type,product_name,product_url,shop_name,platform,variant,quantity,total_due_usd,amount_paid_usd,payment_status,payment_method,status,customs_inspection_at,created_at,updated_at,cn_order_items,pricing_mode,unit_price_cny,unit_price_usd,cny_per_usd",
         )
         .eq("customer_id", customerId)
         .order("created_at", { ascending: false })
@@ -48753,18 +48808,23 @@ const CustomerApp = (() => {
       // "Request Shipping Payment" flag (needs cn-ship-pay-request.sql;
       // ignored while the column does not exist yet).
       let reqOf = {};
+      let customsOf = {};
       try {
         const { data: rq, error: rqErr } = await supabase
           .from("packages")
-          .select("tk,ship_pay_requested_at")
+          .select("tk,ship_pay_requested_at,customs_inspection_at")
           .in(
             "tk",
             (pkgs || []).map((p) => p.tk),
           );
-        if (!rqErr)
+        if (!rqErr) {
           reqOf = Object.fromEntries(
             (rq || []).map((r) => [r.tk, r.ship_pay_requested_at]),
           );
+          customsOf = Object.fromEntries(
+            (rq || []).map((r) => [r.tk, r.customs_inspection_at]),
+          );
+        }
       } catch (_e) {
         /* optional */
       }
@@ -48785,6 +48845,11 @@ const CustomerApp = (() => {
             desc: p.product_name || "—",
             step: stepOf(p.status),
             rawStatus: String(p.status || ""),
+            customsAt: /^outbound( origin)?$/i.test(
+              String(p.status || "").trim(),
+            )
+              ? customsOf[p.tk] || null
+              : null,
             createdAt: p.created_at,
             // The fee is SHOWN from Inbound on. It is only PAYABLE once staff
             // pressed "Request Shipping Payment", or the TK reached Arrived
@@ -49731,11 +49796,13 @@ const CustomerApp = (() => {
       </span>
     );
   };
-  const Badge = ({ n }) => {
+  const Badge = ({ n, customs = false }) => {
     // Always the physical stage (Inbound Origin … Delivery … Completed), the
     // same process labels as a Parse Link Order. Payment is never a status: the
     // customer pays from the Shipping Fee block in the detail page.
-    const [l, c] = statusOf(n);
+    const [l0, c0] = statusOf(n);
+    const l = customs ? "Customs Inspection" : l0;
+    const c = customs ? CUSTOMER_STAGE_TONE["Customs Inspection"] : c0;
     const { lang } = useApp();
     return (
       <span
@@ -51851,7 +51918,7 @@ const CustomerApp = (() => {
         <div className="flex-1 min-w-0">
           <div className="flex items-center justify-between gap-2">
             <b className="text-[15px] truncate">{s.tk}</b>
-            <Badge n={s.step} />
+            <Badge n={s.step} customs={!!s.customsAt} />
           </div>
           {s.orderNo && (
             <p className="text-xs font-semibold text-blue-600 truncate">
@@ -53345,6 +53412,21 @@ const CustomerApp = (() => {
     const [paying, setPaying] = useState(false);
     const [payErr, setPayErr] = useState("");
     const [reached, setReached] = useState(null); // { "Inbound": iso, "Outbound": iso, ... }
+    // Optional "Customs Inspection" step between Outbound Origin and Arrive
+    // Destination: shown while flagged, and kept once it has been reached.
+    const showCustoms = !!(s?.customsAt || reached?.["Customs Inspection"]);
+    const trackSteps = showCustoms
+      ? [
+          ...CUSTOMER_TRACKING_STEPS.slice(0, 2),
+          ["Customs Inspection", "កំពុងត្រួតពិនិត្យគយ"],
+          ...CUSTOMER_TRACKING_STEPS.slice(2),
+        ]
+      : CUSTOMER_TRACKING_STEPS;
+    const curIdx = s
+      ? s.customsAt
+        ? 2
+        : s.step + (showCustoms && s.step >= 2 ? 1 : 0)
+      : 0;
     useEffect(() => {
       if (!supabase || !tk) return;
       supabase
@@ -53402,7 +53484,7 @@ const CustomerApp = (() => {
                   {tr("Shop", "ហាង")}: {s.shop} · {s.desc}
                 </p>
               </div>
-              <Badge n={s.step} />
+              <Badge n={s.step} customs={!!s.customsAt} />
             </div>
             <OrderProgress n={s.step} className="mt-3" />
             {(() => {
@@ -53546,11 +53628,11 @@ const CustomerApp = (() => {
             <h2 className="font-bold mb-4">
               {tr("Tracking Status", "ស្ថានភាពតាមដាន")}
             </h2>
-            {CUSTOMER_TRACKING_STEPS.map(([en, km], i) => {
+            {trackSteps.map(([en, km], i) => {
               const done =
-                  i < s.step || s.step === CUSTOMER_TRACKING_STEPS.length - 1,
+                  i < curIdx || s.step === CUSTOMER_TRACKING_STEPS.length - 1,
                 cur =
-                  i === s.step && s.step < CUSTOMER_TRACKING_STEPS.length - 1;
+                  i === curIdx && s.step < CUSTOMER_TRACKING_STEPS.length - 1;
               return (
                 <div
                   key={en}
@@ -53570,7 +53652,7 @@ const CustomerApp = (() => {
                     >
                       {done && <Check size={16} strokeWidth={3} />}
                     </span>
-                    {i < CUSTOMER_TRACKING_STEPS.length - 1 && (
+                    {i < trackSteps.length - 1 && (
                       <span
                         className={`cb-anim w-0.5 flex-1 min-h-[28px] ${done ? "bg-green-400" : "bg-slate-200"}`}
                         style={{
@@ -53588,9 +53670,19 @@ const CustomerApp = (() => {
                     </p>
                     <p className="text-xs text-slate-500">
                       {reached
-                        ? fmtStamp(reached[en]) === "—"
+                        ? fmtStamp(
+                            reached[en] ||
+                              (en === "Customs Inspection"
+                                ? s.customsAt
+                                : null),
+                          ) === "—"
                           ? tr("Pending", "កំពុងរង់ចាំ")
-                          : fmtStamp(reached[en])
+                          : fmtStamp(
+                              reached[en] ||
+                                (en === "Customs Inspection"
+                                  ? s.customsAt
+                                  : null),
+                            )
                         : "..."}
                     </p>
                   </div>
@@ -60378,7 +60470,7 @@ const CustomerApp = (() => {
       "Outbound Origin",
       "Outbound Origin",
       "ចេញពីឃ្លាំងដើម",
-      ["Outbound Origin"],
+      ["Outbound Origin", "Customs Inspection"],
     ],
     [
       "Arrive Destination",
@@ -60557,6 +60649,7 @@ const CustomerApp = (() => {
       "Intransit",
       "Inbound Origin",
       "Outbound Origin",
+      "Customs Inspection",
       "Arrive Destination",
       "Delivery",
       "Completed",
@@ -60828,7 +60921,7 @@ const CustomerApp = (() => {
       const { data } = await supabase
         .from("cn_orders")
         .select(
-          "id,order_id,order_type,product_name,product_url,shop_name,platform,variant,quantity,total_due_usd,amount_paid_usd,payment_status,payment_method,paid_at,status,created_at,updated_at,cn_order_items,pricing_mode,unit_price_cny,unit_price_usd,cny_per_usd",
+          "id,order_id,order_type,product_name,product_url,shop_name,platform,variant,quantity,total_due_usd,amount_paid_usd,payment_status,payment_method,paid_at,status,customs_inspection_at,created_at,updated_at,cn_order_items,pricing_mode,unit_price_cny,unit_price_usd,cny_per_usd",
         )
         .eq("customer_id", me.id)
         .eq("order_id", id)
@@ -61189,6 +61282,7 @@ const CustomerApp = (() => {
                 "Intransit",
                 "Inbound Origin",
                 "Outbound Origin",
+                "Customs Inspection",
                 "Arrive Destination",
                 "Delivery",
                 "Completed",
@@ -73022,6 +73116,7 @@ function AirShipmentDetailPage() {
 const CUSTOMER_STAGE_TONE = {
   "Inbound Origin": "bg-orange-50 text-orange-700 border border-orange-300",
   "Outbound Origin": "bg-purple-50 text-purple-600 border border-purple-400",
+  "Customs Inspection": "bg-amber-50 text-amber-700 border border-amber-400",
   "Arrive Destination": "bg-rose-50 text-rose-700 border border-rose-700",
   Delivery: "bg-blue-50 text-blue-700 border border-blue-200",
   Completed: "bg-green-50 text-green-700 border border-green-200",
@@ -73037,6 +73132,7 @@ const CN_ORDER_TABLE_STATUS_FLOW = [
   "Intransit",
   "Inbound Origin",
   "Outbound Origin",
+  "Customs Inspection",
   "Arrive Destination",
   "Delivery",
   "Completed",
@@ -73062,7 +73158,9 @@ const cnOrderTableStatus = (row) => {
   if (core === "Shipping to China WH") return "Intransit";
   if (core === "Inbound" || core === "Inbound Origin") return "Inbound Origin";
   if (core === "Outbound" || core === "Outbound Origin")
-    return "Outbound Origin";
+    // Staff pressed "Update Customs Inspection": a flag that lives only while
+    // the goods sit at Outbound Origin (cleared automatically on the next scan).
+    return row.customs_inspection_at ? "Customs Inspection" : "Outbound Origin";
   if (["Arrived", "Arrive WH-KH", "Arrived Destination"].includes(core))
     return "Arrive Destination";
   if (["Shipping to Branch", "Inbound Warehouse"].includes(core))
@@ -73249,6 +73347,8 @@ function cnStatusTone(status) {
     case "Outbound Origin":
     case "Outbound":
       return CUSTOMER_STAGE_TONE["Outbound Origin"];
+    case "Customs Inspection":
+      return CUSTOMER_STAGE_TONE["Customs Inspection"];
     case "Arrive Destination":
     case "Arrived":
       return CUSTOMER_STAGE_TONE["Arrive Destination"];
@@ -77339,26 +77439,45 @@ function CnStatusTimeline({
   const normalizedStatus = cnNormalizeStatus(row.status);
   const refunded = normalizedStatus === CN_ORDER_TERMINAL;
   const isDirect = (orderType ?? row.order_type) === "direct";
-  const customerFlow = [
-    "Order Processing",
-    "Purchased",
-    "Intransit",
-    "Inbound Origin",
+  // Optional step: only shown once staff flagged the goods as under customs
+  // inspection (the history row stays after they continue, so it remains visible).
+  const customsEntry = [...history]
+    .reverse()
+    .find((h) => h.event === "customs" && h.status === "Customs Inspection");
+  const hasCustoms = !!row.customs_inspection_at || !!customsEntry;
+  const withCustoms = (list, after) =>
+    hasCustoms && !list.includes("Customs Inspection")
+      ? list.flatMap((x) => (x === after ? [x, "Customs Inspection"] : [x]))
+      : list;
+  const customerFlow = withCustoms(
+    [
+      "Order Processing",
+      "Purchased",
+      "Intransit",
+      "Inbound Origin",
+      "Outbound Origin",
+      "Arrive Destination",
+      "Delivery",
+      "Completed",
+    ],
     "Outbound Origin",
-    "Arrive Destination",
-    "Delivery",
-    "Completed",
-  ];
+  );
   const customerCurrent = cnOrderTableStatus(row);
   const timelineCurrent = customerView
     ? customerCurrent === "Approve Purchase"
       ? "Order Processing"
       : customerCurrent
     : normalizedStatus;
-  const flow = customerView ? customerFlow : CN_ORDER_STATUS_FLOW;
+  const flow = customerView
+    ? customerFlow
+    : withCustoms(CN_ORDER_STATUS_FLOW, "Outbound");
+  const staffCurrent =
+    row.customs_inspection_at && normalizedStatus === "Outbound"
+      ? "Customs Inspection"
+      : normalizedStatus;
   const flowIndex = customerView
     ? Math.max(0, customerFlow.indexOf(timelineCurrent))
-    : cnStatusIndex(normalizedStatus);
+    : flow.indexOf(staffCurrent);
   const isComplete = customerView
     ? timelineCurrent === "Completed"
     : normalizedStatus === "Complete Order";
@@ -77390,12 +77509,14 @@ function CnStatusTimeline({
   // Keep the full status-history row so the staff/admin timeline can show
   // who processed each milestone, matching Package/TK Tracking History.
   const historyEntryOf = (s) =>
-    [...history].reverse().find((h) => {
-      if (h.event !== "status") return false;
-      return customerView
-        ? toCustomerStatus(h.status) === s
-        : cnNormalizeStatus(h.status) === s;
-    });
+    s === "Customs Inspection"
+      ? customsEntry
+      : [...history].reverse().find((h) => {
+          if (h.event !== "status") return false;
+          return customerView
+            ? toCustomerStatus(h.status) === s
+            : cnNormalizeStatus(h.status) === s;
+        });
   const timeOf = (s) => historyEntryOf(s)?.created_at;
   const processorRaw = (s) => {
     const entry = historyEntryOf(s);
@@ -80569,10 +80690,79 @@ function CnOrderDetailSkeleton() {
   );
 }
 
+// Pretty confirm dialog for "Customs Inspection" (replaces the browser's window.confirm).
+function CustomsConfirmModal({ turnOn, subject, busy, onClose, onConfirm }) {
+  return (
+    <AppModal
+      title={turnOn ? "Update Customs Inspection" : "Clear Customs Inspection"}
+      maxW="max-w-md"
+      onClose={onClose}
+      busy={busy}
+      className="cbx-modal-fin"
+      footer={
+        <>
+          <button
+            type="button"
+            className="cbx-btn"
+            onClick={onClose}
+            disabled={busy}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onConfirm}
+            className={`cbx-btn text-white border-transparent disabled:opacity-60 ${turnOn ? "bg-amber-500 hover:bg-amber-600" : "bg-slate-700 hover:bg-slate-800"}`}
+          >
+            {busy ? (
+              <Icons.Loader2 size={15} className="animate-spin" />
+            ) : (
+              <Icons.ShieldAlert size={15} />
+            )}
+            {busy ? "Processing..." : turnOn ? "Yes, update" : "Yes, clear"}
+          </button>
+        </>
+      }
+    >
+      <div className="flex items-start gap-3.5">
+        <span className="w-11 h-11 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+          <Icons.ShieldAlert size={22} />
+        </span>
+        <div className="min-w-0 text-[15px] text-slate-600 leading-relaxed">
+          {turnOn ? (
+            <>
+              <p>
+                Show <b className="text-amber-700">Customs Inspection</b> on
+                this {subject} for the customer now?
+              </p>
+              <ul className="mt-2.5 space-y-1 text-[13.5px] text-slate-500 list-disc pl-4">
+                <li>
+                  The customer sees the new status and gets a notification.
+                </li>
+                <li>
+                  Scan Arrive continues as normal and clears it automatically.
+                </li>
+              </ul>
+            </>
+          ) : (
+            <p>
+              Remove the <b>Customs Inspection</b> status from this {subject}?
+              The customer will no longer see it.
+            </p>
+          )}
+        </div>
+      </div>
+    </AppModal>
+  );
+}
+
 function CnOrderDetailPage() {
   const { id } = useParams();
   const { user } = useAuth();
   const navigate = useNavigate();
+  const [customsBusy, setCustomsBusy] = useState(false);
+  const [customsAsk, setCustomsAsk] = useState(false);
   // Browser-tab title = the order number, so many order tabs are easy to tell apart.
   useEffect(() => {
     const prev = document.title;
@@ -81174,6 +81364,29 @@ function CnOrderDetailPage() {
     return saved;
   }
   const next = cnNextStatus(row.status);
+  // Customs Inspection: only while the goods are at Outbound Origin. The customer
+  // sees the new status only after staff press this button; the next scan
+  // (Arrive Destination) clears it automatically.
+  const canCustoms =
+    hasPermission(user, "cn_order.edit") &&
+    ["Outbound", "Outbound Origin"].includes(row.status);
+  const toggleCustoms = async () => {
+    const turnOn = !row.customs_inspection_at;
+    setCustomsBusy(true);
+    const { error } = await supabase.rpc("customs_set_order", {
+      p_order: row.id,
+      p_on: turnOn,
+    });
+    setCustomsBusy(false);
+    setCustomsAsk(false);
+    if (error) return emitCBToast("err", "Customs Inspection", error.message);
+    emitCBToast(
+      "ok",
+      "Customs Inspection",
+      turnOn ? "Customer can now see this status." : "Status removed.",
+    );
+    load();
+  };
   // The Purchased button stays hidden until the customer has paid the order.
   const awaitingOrderPayment =
     next === "Purchased" && cnOrderTableStatus(row) === "Waiting Order Payment";
@@ -81694,6 +81907,37 @@ function CnOrderDetailPage() {
                 <Icons.CreditCard size={16} />
                 Pay Now
               </button>
+            )}
+            {canCustoms && (
+              <button
+                type="button"
+                disabled={customsBusy}
+                onClick={() => setCustomsAsk(true)}
+                title={
+                  row.customs_inspection_at
+                    ? "Remove the Customs Inspection status from the customer's order"
+                    : "Show 'Customs Inspection' on the customer's order (goods held for inspection)"
+                }
+                className={`h-10 px-3.5 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60 ${row.customs_inspection_at ? "bg-amber-100 text-amber-800 border border-amber-300 hover:bg-amber-200" : "bg-amber-500 text-white hover:bg-amber-600"}`}
+              >
+                {customsBusy ? (
+                  <Icons.Loader2 size={16} className="animate-spin" />
+                ) : (
+                  <Icons.ShieldAlert size={16} />
+                )}
+                {row.customs_inspection_at
+                  ? "Clear Customs Inspection"
+                  : "Update Customs Inspection"}
+              </button>
+            )}
+            {customsAsk && (
+              <CustomsConfirmModal
+                turnOn={!row.customs_inspection_at}
+                subject="order"
+                busy={customsBusy}
+                onClose={() => setCustomsAsk(false)}
+                onConfirm={toggleCustoms}
+              />
             )}
             {canAdvance && !shipFeeBlocked && (
               <button
