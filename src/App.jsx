@@ -14699,11 +14699,7 @@ function ScanConfirmPage({
       // field spinning forever).
       (async () => {
         try {
-          await syncTimelineToStatus(
-            pkg.tk,
-            toStatus,
-            switchAuto ? "System" : user?.name || "Admin",
-          );
+          await syncTimelineToStatus(pkg.tk, toStatus, user?.name || "Admin");
           scan.succeed(`${pkg.tk} — ${toStatus}`);
           emitCBToast(
             "ok",
@@ -40616,8 +40612,12 @@ function DetailPackageTab({ rows, shippingMethod, onCopy, onAddParcel }) {
 // Shipment detail shares CN detail tokens without changing other modules.
 const SHIPMENT_DETAIL_LAYOUT_CSS = `
 .shipment-detail-page .shipment-header{min-width:0}
-.shipment-detail-page .shipment-actions{flex:1 1 420px;max-width:760px}
+.shipment-detail-page .shipment-actions{flex:0 1 auto;max-width:100%;margin-left:auto;justify-content:flex-end;gap:8px}
 .shipment-detail-page .shipment-actions>a{min-height:38px;border-radius:8px}
+/* Same button look as the Parse Link order detail: 38px, 8px radius, 14px text. */
+.shipment-detail-page .cn-detail-actions.shipment-actions>button,.shipment-detail-page .cn-detail-actions.shipment-actions>div>button{height:38px;padding:0 14px;border-radius:8px;font-size:14px;font-weight:600;line-height:1.25;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.shipment-detail-page .cn-detail-actions.shipment-actions>button[class*="bg-blue-"],.shipment-detail-page .cn-detail-actions.shipment-actions>button[class*="bg-amber-"],.shipment-detail-page .cn-detail-actions.shipment-actions>button[class*="bg-emerald-"],.shipment-detail-page .cn-detail-actions.shipment-actions>button[class*="bg-orange-"],.shipment-detail-page .cn-detail-actions.shipment-actions>div>button[class*="bg-blue-"],.shipment-detail-page .cn-detail-actions.shipment-actions>div>button[class*="bg-orange-"],.shipment-detail-page .cn-detail-actions.shipment-actions>div>button[class*="bg-amber-"]{font-weight:700}
+.shipment-detail-page .cn-detail-actions.shipment-actions>button.bg-white,.shipment-detail-page .cn-detail-actions.shipment-actions>div>button.bg-white{font-weight:600;color:#334155;border:1px solid #e2e8f0}
 .shipment-detail-page .shipment-order-number{display:flex;flex-wrap:wrap;align-items:baseline;gap:10px;margin-top:8px;font-size:18px;font-weight:650;overflow-wrap:anywhere}
 .shipment-detail-page .shipment-customer-chip{display:inline-flex;align-items:center;gap:8px;padding:4px 12px 4px 6px;margin-top:16px;background:var(--cn-soft);border:1px solid var(--cn-border);border-radius:999px;font-size:13px;font-weight:600;max-width:100%;overflow-wrap:anywhere}
 .shipment-detail-page .shipment-tabs{overflow-x:auto}
@@ -40720,7 +40720,39 @@ function PackageDetail() {
 
   const sourceRecord = livePackage || registryRecord;
   const data = sourceRecord ? { ...baseline, ...sourceRecord } : baseline;
-  const timeline = getTimeline(tk);
+  const timeline = getTimeline(tk); // logic uses this (real stages only)
+  const baseTimeline = timeline;
+  // Show the optional "Customs Inspection" step between Outbound Origin and
+  // Arrived Destination (same as the Parse Link timeline). It appears while
+  // flagged and stays as a done step afterwards (its history row is kept).
+  const customsLog = [...(getHistory(tk) || [])]
+    .reverse()
+    .find((h) => String(h.status || "").trim() === "Customs Inspection");
+  const shownTimeline = (() => {
+    const flagged = !!sourceRecord?.customs_inspection_at;
+    if (!customsLog && !flagged) return baseTimeline;
+    const oi = baseTimeline.findIndex((x) => x.label === "Outbound Origin");
+    if (oi < 0) return baseTimeline;
+    const after = baseTimeline[oi + 1];
+    const passed = after && after.state !== "pending";
+    const outboundActive = baseTimeline[oi].state === "active";
+    const step = {
+      label: "Customs Inspection",
+      state:
+        flagged && outboundActive
+          ? "active"
+          : passed || customsLog
+            ? "done"
+            : "pending",
+      time: customsLog ? formatDbTimestamp(customsLog.at) : null,
+      proceedBy: customsLog?.user || null,
+    };
+    // While flagged, Outbound Origin itself is complete.
+    const base = baseTimeline.map((x, i) =>
+      i === oi && step.state === "active" ? { ...x, state: "done" } : x,
+    );
+    return [...base.slice(0, oi + 1), step, ...base.slice(oi + 1)];
+  })();
   const [customsBusy, setCustomsBusy] = useState(false);
   const canCustomsPkg =
     (hasPermission(user, "tk.edit") || hasPermission(user, "tk.process")) &&
@@ -41287,12 +41319,12 @@ function PackageDetail() {
                   <ChevronDown size={14} />
                 </button>
               )}
+              <RequestShipPayControl pkg={data} stage={currentStage} />
               <HistoryMenu
                 tks={[data.tk]}
                 onTracking={() => setShowTrackingHistory(true)}
-                className="flex items-center gap-1.5 bg-white border border-mist-200 text-sm font-medium text-ink-700 px-3 py-1.5 rounded-md hover:bg-mist-50"
+                className="h-10 px-3 rounded-xl border border-slate-200 bg-white text-slate-700 text-sm font-semibold hover:bg-slate-50 inline-flex items-center gap-1.5"
               />
-              <RequestShipPayControl pkg={data} stage={currentStage} />
               {showShipInvoice && (
                 <ShipmentInvoiceModal
                   pkg={data}
@@ -41315,7 +41347,7 @@ function PackageDetail() {
                 <button
                   type="button"
                   onClick={() => setActionMenuOpen((v) => !v)}
-                  className="flex items-center gap-1.5 bg-white border border-mist-200 text-sm font-medium text-ink-700 px-3 py-1.5 rounded-md hover:bg-mist-50"
+                  className="h-10 px-3 rounded-xl border border-slate-200 bg-white text-slate-700 text-sm font-semibold hover:bg-slate-50 inline-flex items-center gap-1.5"
                 >
                   Actions
                   <ChevronDown size={14} className="text-ink-600/50" />
@@ -41636,10 +41668,10 @@ function PackageDetail() {
                       Shipment Timeline
                     </h2>
                     <div>
-                      {timeline.map((step, i) => {
+                      {shownTimeline.map((step, i) => {
                         const done = step.state === "done";
                         const active = step.state === "active";
-                        const isLast = i === timeline.length - 1;
+                        const isLast = i === shownTimeline.length - 1;
                         return (
                           <div key={step.label} className="flex gap-3">
                             <div className="flex flex-col items-center">
@@ -41954,8 +41986,8 @@ function PackageDetail() {
       <TrackingHistoryModal
         open={showTrackingHistory}
         onClose={() => setShowTrackingHistory(false)}
-        steps={timeline}
-        status={data.status}
+        steps={shownTimeline}
+        status={data.customs_inspection_at ? "Customs Inspection" : data.status}
       />
       {showCompleteShipmentBtn && (
         <CompleteOrderModal
@@ -96152,7 +96184,7 @@ function RequestShipPayControl({ pkg, stage }) {
             setError("");
             setOpen(true);
           }}
-          className="flex items-center gap-1.5 text-sm font-medium px-3 py-1.5 rounded-md bg-signal-blue text-white hover:bg-signal-blue/90"
+          className="h-10 px-3.5 rounded-xl bg-blue-600 text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-all duration-200 hover:bg-blue-500 hover:shadow-[0_4px_10px_-2px_rgba(15,23,42,.22)] active:scale-[.98] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500"
         >
           <Icons.Send size={14} />
           Request Shipping Fee Payment
@@ -125053,7 +125085,7 @@ function MobScanScreen() {
           const saved = await syncTimelineToStatus(
             pkg.tk,
             "Arrived Destination",
-            "System",
+            operator,
           );
           if (saved && saved.status !== "Arrived Destination")
             throw new Error(
