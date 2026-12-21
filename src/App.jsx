@@ -977,8 +977,11 @@ function JzBannerEditor({ row, nextOrder, onClose, onSaved, dark }) {
         if (!draft.images[key]?.thumbnail) continue;
         images[key] = {};
         for (const kind of ["thumbnail", "full"]) {
-          const file = files[`${key}.${kind}`];
+          let file = files[`${key}.${kind}`];
           let url = draft.images[key]?.[kind] || "";
+          // Banners are shown on every customer's home screen: shrink big
+          // photos before upload (2 MB originals made the home page slow).
+          if (file) file = await shrinkBannerFile(file);
           if (file) {
             const ext = {
               "image/jpeg": "jpg",
@@ -8345,6 +8348,39 @@ function OrderRouteInfo({ orderNo }) {
 // doesn't become 8 MB. Stored in IndexedDB (localStorage would overflow),
 // and also uploaded to the "cargo-photos" bucket + cargo_photos table
 // when Supabase is configured.
+// Resize + re-encode a big JPEG/PNG banner to WebP (max 1600px wide).
+// Animated GIFs, small files and anything that fails are returned unchanged.
+async function shrinkBannerFile(file) {
+  try {
+    if (
+      !file ||
+      !/^image\/(jpeg|png)$/.test(file.type) ||
+      file.size < 250 * 1024
+    )
+      return file;
+    const url = URL.createObjectURL(file);
+    const img = await new Promise((res, rej) => {
+      const i = new Image();
+      i.onload = () => res(i);
+      i.onerror = rej;
+      i.src = url;
+    });
+    const scale = Math.min(1, 1600 / Math.max(img.width, img.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.width * scale);
+    c.height = Math.round(img.height * scale);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(url);
+    const blob = await new Promise((r) => c.toBlob(r, "image/webp", 0.85));
+    if (!blob || blob.size >= file.size) return file;
+    return new File([blob], file.name.replace(/\.\w+$/, "") + ".webp", {
+      type: "image/webp",
+    });
+  } catch (_e) {
+    return file;
+  }
+}
+
 function compressImage(file, maxSide = 1280, quality = 0.72) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
