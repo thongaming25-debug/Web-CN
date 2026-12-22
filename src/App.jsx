@@ -3761,6 +3761,10 @@ const PERMISSION_GROUPS = [
         "support.force_warehouse",
         "Force shipments into Inbound Warehouse (bulk)",
       ],
+      [
+        "support.adjust_fee",
+        "Adjust / waive a shipment's shipping fee (unpaid only)",
+      ],
     ],
   },
   {
@@ -3866,6 +3870,10 @@ const PATH_VIEW = {
   "/support/rollback-status": "support.rollback_status",
   "/support/move-arrived": "support.move_arrived",
   "/support/force-warehouse": "support.force_warehouse",
+  "/support/activity": "support.view",
+  "/support/rollback-bulk": "support.rollback_status",
+  "/support/adjust-fee": "support.adjust_fee",
+  "/support/wallet-reconcile": "support.view",
   "/support/resend-notification": "support.resend_notification",
 };
 
@@ -5441,6 +5449,9 @@ const visInterval = (fn, ms) =>
 // Rule: every feature/fix bumps this (MAJOR.MINOR.PATCH — feature = MINOR,
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
+//  1.24.0 (2026-12-22) Support: new tool "Adjust Shipping Fee" (change or waive the fee of an unpaid shipment, with a reason); permission support.adjust_fee
+//  1.23.0 (2026-12-22) Support: new tool "Bulk Rollback Status" (many TKs back to one earlier stage with a reason; also rolls the Parse Link orders back); uses permission support.rollback_status
+//  1.22.0 (2026-12-22) Support: new tools "Support Activity" (who did what, searchable) and "Wallet Reconcile" (Super Admin: customers whose balance differs from their transactions; fix with a reason)
 //  1.21.2 (2026-12-22) Parse Link order detail: "Complete Order" no longer flashes before "Pay Now" (button waits until the shipping-fee data is loaded)
 //  1.21.1 (2026-12-22) Parse Link timeline: after a rollback, stages beyond the current one no longer show an old date (matches Shipment timeline); Rollback Status also rolls the Parse Link order back (DB)
 //  1.21.0 (2026-12-22) Support: new tool "Force Inbound Warehouse" (Auto lookup up to 5000 / Manual TKs; Arrived Destination -> Inbound Warehouse in bulk, skipped Shipping To Branch + history actor "System"); permission support.force_warehouse
@@ -5485,7 +5496,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.21.2";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.24.0";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -84898,6 +84909,39 @@ const SUPPORT_TOOLS = [
     perm: "support.force_warehouse",
   },
   {
+    key: "rollback-bulk",
+    code: "RB",
+    color: "bg-teal-500",
+    title: "Bulk Rollback Status",
+    desc: "Many shipments in the wrong stage? Paste the TKs and move them all back to one earlier stage, with a reason.",
+    perm: "support.rollback_status",
+  },
+  {
+    key: "adjust-fee",
+    code: "AF",
+    color: "bg-orange-500",
+    title: "Adjust Shipping Fee",
+    desc: "Wrong shipping fee on an unpaid shipment? Change it or waive it ($0) with a reason. Paid fees must be rolled back first.",
+    perm: "support.adjust_fee",
+  },
+  {
+    key: "activity",
+    code: "AL",
+    color: "bg-slate-600",
+    title: "Support Activity",
+    desc: "Who did what: every Support action (rollback, move, force, wallet, resend) with the admin's name, time and reason.",
+    perm: "support.view",
+  },
+  {
+    key: "wallet-reconcile",
+    code: "WR",
+    color: "bg-amber-600",
+    title: "Wallet Reconcile",
+    desc: "Super Admin only. Customers whose wallet balance does not match their transactions: review and fix with a reason.",
+    perm: "support.view",
+    superOnly: true,
+  },
+  {
     key: "resend-notification",
     code: "RN",
     color: "bg-sky-500",
@@ -84929,10 +84973,13 @@ const SUPPORT_GROUPS = [
   "Shipments & Orders",
   "Customers & Wallet",
   "Notifications",
+  "Records & Audit",
 ];
 const SUPPORT_GROUP_OF = {
   "rollback-status": "Shipments & Orders",
   "move-arrived": "Shipments & Orders",
+  "rollback-bulk": "Shipments & Orders",
+  "adjust-fee": "Shipments & Orders",
   "force-warehouse": "Shipments & Orders",
   "rollback-completed": "Shipments & Orders",
   "rollback-refund": "Shipments & Orders",
@@ -84940,6 +84987,8 @@ const SUPPORT_GROUP_OF = {
   "customer-transfer": "Shipments & Orders",
   "move-referral": "Customers & Wallet",
   "wallet-adjustment": "Customers & Wallet",
+  "wallet-reconcile": "Customers & Wallet",
+  activity: "Records & Audit",
   "resend-notification": "Notifications",
 };
 const SUPPORT_RECENT_KEY = "jz_support_recent";
@@ -85423,10 +85472,19 @@ async function supportFindPackage(raw) {
   return { pk, hist: hist || [] };
 }
 
-function SupportTkShell({ title, desc, can, noPermText, children }) {
+function SupportTkShell({
+  title,
+  desc,
+  can,
+  noPermText,
+  children,
+  wide = false,
+}) {
   return (
     <div className="min-h-full bg-slate-50/70">
-      <div className="mx-auto max-w-[900px] space-y-5 p-5 md:p-7">
+      <div
+        className={`mx-auto ${wide ? "max-w-[1180px]" : "max-w-[900px]"} space-y-5 p-5 md:p-7`}
+      >
         <div className="flex items-start gap-3">
           <Link
             to="/support"
@@ -86193,6 +86251,1017 @@ function ForceInboundWarehousePage() {
                   </li>
                 ))}
               </ul>
+            </div>
+          )}
+        </div>
+      )}
+    </SupportTkShell>
+  );
+}
+
+// Support -> Support Activity: every Support action with who did it, when and why (read-only).
+function supportActionTone(a) {
+  const x = String(a || "").toLowerCase();
+  if (x.startsWith("rollback")) return "bg-rose-100 text-rose-700";
+  if (x.startsWith("move") || x.startsWith("force"))
+    return "bg-blue-100 text-blue-700";
+  if (x.startsWith("wallet")) return "bg-amber-100 text-amber-700";
+  if (x.startsWith("resend")) return "bg-sky-100 text-sky-700";
+  return "bg-slate-100 text-slate-700";
+}
+function SupportActivityPage() {
+  const { user } = useAuth();
+  const can =
+    hasPermission(user, "support.view") || hasPermission(user, "audit.view");
+  const PAGE = 50;
+  const [q, setQ] = useState("");
+  const [act, setAct] = useState("");
+  const [rows, setRows] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [actions, setActions] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [open, setOpen] = useState(null);
+
+  async function load(reset, qq = q, aa = act) {
+    setBusy(true);
+    setErr("");
+    const offset = reset ? 0 : rows.length;
+    const { data, error } = await supabase.rpc("support_activity_list", {
+      p_search: qq || null,
+      p_action: aa || null,
+      p_limit: PAGE,
+      p_offset: offset,
+    });
+    setBusy(false);
+    if (error) return setErr(error.message || "Could not load.");
+    setRows(reset ? data.rows || [] : [...rows, ...(data.rows || [])]);
+    setTotal(data.total || 0);
+    setActions(data.actions || []);
+  }
+  useEffect(() => {
+    if (can) load(true, "", "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [can]);
+
+  return (
+    <SupportTkShell
+      title="Support Activity"
+      desc="Every Support action: who did it, when and why. Tracking History may show System; the real admin is here."
+      can={can}
+      noPermText="You do not have permission to view this."
+      wide
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          load(true);
+        }}
+        className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
+      >
+        <div className="relative min-w-[220px] flex-1">
+          <Icons.Search
+            size={16}
+            className="absolute left-3.5 top-3 text-slate-400"
+          />
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search a tracking number, customer, admin or reason…"
+            className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+          />
+        </div>
+        <select
+          value={act}
+          onChange={(e) => {
+            setAct(e.target.value);
+            load(true, q, e.target.value);
+          }}
+          className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-blue-500"
+        >
+          <option value="">All actions</option>
+          {actions.map((a) => (
+            <option key={a} value={a}>
+              {a}
+            </option>
+          ))}
+        </select>
+        <button type="submit" disabled={busy} className={CR_BTN_PRIMARY}>
+          {busy ? (
+            <Icons.Loader2 size={15} className="animate-spin" />
+          ) : (
+            <Icons.Search size={15} />
+          )}
+          Search
+        </button>
+      </form>
+      {err && (
+        <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700">
+          {err}
+        </div>
+      )}
+      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="border-b border-slate-100 px-4 py-3 text-sm text-slate-500">
+          {total} action(s){q || act ? " found" : ""}
+        </div>
+        {rows.length === 0 && !busy ? (
+          <div className="p-10 text-center text-sm text-slate-400">
+            No Support activity found.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                <tr>
+                  <th className="px-4 py-2.5">Time</th>
+                  <th className="px-4 py-2.5">Action</th>
+                  <th className="px-4 py-2.5">Details</th>
+                  <th className="px-4 py-2.5">By</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => {
+                  const m = r.metadata || {};
+                  const tks = Array.isArray(m.tks) ? m.tks : null;
+                  const isOpen = open === r.id;
+                  return (
+                    <React.Fragment key={r.id}>
+                      <tr
+                        onClick={() => setOpen(isOpen ? null : r.id)}
+                        className="cursor-pointer border-t border-slate-100 align-top hover:bg-slate-50"
+                      >
+                        <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                          {formatDbTimestamp(r.created_at)}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span
+                            className={`inline-block whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-bold ${supportActionTone(r.action)}`}
+                          >
+                            {r.action}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-slate-800">
+                          {r.summary}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                          {r.actor_name || r.actor_email || "—"}
+                        </td>
+                      </tr>
+                      {isOpen && (
+                        <tr className="bg-slate-50/70">
+                          <td
+                            colSpan={4}
+                            className="px-4 py-3 text-sm text-slate-600"
+                          >
+                            <div className="space-y-1.5">
+                              {r.actor_email && (
+                                <div>
+                                  Admin email:{" "}
+                                  <b className="text-slate-800">
+                                    {r.actor_email}
+                                  </b>
+                                </div>
+                              )}
+                              {r.target_id && (
+                                <div>
+                                  Target:{" "}
+                                  <b className="text-slate-800">
+                                    {r.target_id}
+                                  </b>
+                                </div>
+                              )}
+                              {m.reason && (
+                                <div>
+                                  Reason:{" "}
+                                  <b className="text-slate-800">{m.reason}</b>
+                                </div>
+                              )}
+                              {tks && (
+                                <div>
+                                  {tks.length} tracking number(s):{" "}
+                                  <span className="font-mono text-xs text-slate-800">
+                                    {tks.slice(0, 60).join(", ")}
+                                    {tks.length > 60 ? " …" : ""}
+                                  </span>
+                                </div>
+                              )}
+                              {Array.isArray(m.skipped) &&
+                                m.skipped.length > 0 && (
+                                  <div className="text-amber-700">
+                                    Skipped: {m.skipped.length}
+                                  </div>
+                                )}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {rows.length < total && (
+          <div className="border-t border-slate-100 p-3 text-center">
+            <button
+              type="button"
+              onClick={() => load(false)}
+              disabled={busy}
+              className={CR_BTN_GHOST}
+            >
+              {busy ? (
+                <Icons.Loader2 size={15} className="animate-spin" />
+              ) : null}
+              Load more ({total - rows.length} left)
+            </button>
+          </div>
+        )}
+      </div>
+    </SupportTkShell>
+  );
+}
+
+// Support -> Wallet Reconcile (Super Admin): customers whose balance differs from the sum of their transactions.
+function WalletReconcilePage() {
+  const { user } = useAuth();
+  const can = user?.role === "Super Admin";
+  const [rows, setRows] = useState(null);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [fix, setFix] = useState(null); // { row, mode }
+  const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [fixErr, setFixErr] = useState("");
+  const money = (n) =>
+    `$${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+  async function load() {
+    setBusy(true);
+    setErr("");
+    const { data, error } = await supabase.rpc("support_wallet_mismatches");
+    setBusy(false);
+    if (error) return setErr(error.message || "Could not load.");
+    setRows(data || []);
+  }
+  useEffect(() => {
+    if (can) load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [can]);
+
+  async function apply() {
+    setSaving(true);
+    setFixErr("");
+    const { data, error } = await supabase.rpc("support_wallet_reconcile", {
+      p_customer: fix.row.id,
+      p_mode: fix.mode,
+      p_reason: reason.trim(),
+    });
+    setSaving(false);
+    if (error) return setFixErr(error.message || "Failed.");
+    emitCBToast(
+      "ok",
+      "Wallet reconciled",
+      `${fmtCustomerId(fix.row.customer_code)}: ${fix.mode === "balance" ? `balance is now ${money(data?.balance)}` : "ledger now matches the balance"}.`,
+    );
+    setFix(null);
+    setReason("");
+    load();
+  }
+
+  return (
+    <SupportTkShell
+      title="Wallet Reconcile"
+      desc="Customers whose wallet balance does not equal the total of their wallet transactions. Check each one before fixing: it may be test data or a deleted transaction."
+      can={can}
+      noPermText="Only a Super Admin can use this tool."
+      wide
+    >
+      {err && (
+        <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700">
+          {err}
+        </div>
+      )}
+      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+          <div className="text-sm text-slate-500">
+            {rows ? `${rows.length} customer(s) do not match` : "Loading…"}
+          </div>
+          <button
+            type="button"
+            onClick={load}
+            disabled={busy}
+            className={CR_BTN_GHOST}
+          >
+            {busy ? (
+              <Icons.Loader2 size={15} className="animate-spin" />
+            ) : (
+              <Icons.RefreshCw size={15} />
+            )}
+            Refresh
+          </button>
+        </div>
+        {rows && rows.length === 0 ? (
+          <div className="p-10 text-center text-sm text-emerald-700">
+            All wallets match their transactions.
+          </div>
+        ) : (
+          rows && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                  <tr>
+                    <th className="px-4 py-2.5">Customer</th>
+                    <th className="px-4 py-2.5 text-right">Balance</th>
+                    <th className="px-4 py-2.5 text-right">
+                      Transactions total
+                    </th>
+                    <th className="px-4 py-2.5 text-right">Difference</th>
+                    <th className="px-4 py-2.5 text-right"># Tx</th>
+                    <th className="px-4 py-2.5">Last transaction</th>
+                    <th className="px-4 py-2.5" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((r) => (
+                    <tr key={r.id} className="border-t border-slate-100">
+                      <td className="px-4 py-3">
+                        <Link
+                          to={`/customers/${r.customer_code}`}
+                          className="font-semibold text-slate-900 hover:text-blue-700"
+                        >
+                          {r.name || "—"}
+                        </Link>
+                        <div className="text-xs text-slate-500">
+                          ID {fmtCustomerId(r.customer_code)}
+                          {r.phone ? ` · ${r.phone}` : ""}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-right font-semibold">
+                        {money(r.balance)}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        {money(r.ledger)}
+                      </td>
+                      <td
+                        className={`px-4 py-3 text-right font-bold ${r.diff > 0 ? "text-emerald-700" : "text-rose-700"}`}
+                      >
+                        {r.diff > 0 ? "+" : ""}
+                        {money(r.diff)}
+                      </td>
+                      <td className="px-4 py-3 text-right text-slate-600">
+                        {r.tx_count}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                        {r.last_tx ? formatDbTimestamp(r.last_tx) : "—"}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFix({ row: r, mode: "ledger" });
+                              setReason("");
+                              setFixErr("");
+                            }}
+                            className={CR_BTN_GHOST}
+                          >
+                            Match ledger to balance
+                          </button>
+                          <button
+                            type="button"
+                            disabled={r.ledger < 0}
+                            title={
+                              r.ledger < 0
+                                ? "The transactions total is negative"
+                                : undefined
+                            }
+                            onClick={() => {
+                              setFix({ row: r, mode: "balance" });
+                              setReason("");
+                              setFixErr("");
+                            }}
+                            className={CR_BTN_GHOST}
+                          >
+                            Set balance to ledger
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        )}
+      </div>
+
+      {fix && (
+        <CrModalShell
+          title={
+            fix.mode === "ledger"
+              ? "Match ledger to balance"
+              : "Set balance to ledger"
+          }
+          subtitle={`${fix.row.name || ""} · ID ${fmtCustomerId(fix.row.customer_code)}`}
+          maxW="max-w-[520px]"
+          onClose={() => !saving && setFix(null)}
+          busy={saving}
+          error={fixErr}
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={apply}
+                disabled={saving || reason.trim().length < 3}
+                className={CR_BTN_PRIMARY}
+              >
+                {saving ? (
+                  <Icons.Loader2 size={15} className="animate-spin" />
+                ) : null}
+                Confirm
+              </button>
+              <button
+                type="button"
+                onClick={() => setFix(null)}
+                disabled={saving}
+                className={CR_BTN_GHOST}
+              >
+                Cancel
+              </button>
+            </>
+          }
+        >
+          <div className="space-y-4 text-sm text-slate-700">
+            <div className="rounded-xl bg-slate-50 p-3">
+              Balance <b>{money(fix.row.balance)}</b> · Transactions total{" "}
+              <b>{money(fix.row.ledger)}</b> · Difference{" "}
+              <b>
+                {fix.row.diff > 0 ? "+" : ""}
+                {money(fix.row.diff)}
+              </b>
+            </div>
+            {fix.mode === "ledger" ? (
+              <p>
+                The customer's balance stays <b>{money(fix.row.balance)}</b>.
+                One hidden "Balance adjustment" transaction of{" "}
+                <b>
+                  {fix.row.diff > 0 ? "+" : ""}
+                  {money(fix.row.diff)}
+                </b>{" "}
+                is added so the transactions add up to the balance. Use this
+                when the balance is correct.
+              </p>
+            ) : (
+              <p>
+                The customer's balance changes from{" "}
+                <b>{money(fix.row.balance)}</b> to{" "}
+                <b>{money(fix.row.ledger)}</b>. No transaction is added. Use
+                this when the transactions are correct. The customer will see
+                the new balance.
+              </p>
+            )}
+            <div>
+              <label className="mb-1.5 block font-semibold text-slate-900">
+                Reason <span className="text-red-500">*</span>
+              </label>
+              <textarea
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                rows={3}
+                placeholder="Why is this correct? (recorded in Audit Logs)"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+              />
+            </div>
+          </div>
+        </CrModalShell>
+      )}
+    </SupportTkShell>
+  );
+}
+
+// Support -> Bulk Rollback Status: move many shipments back to ONE earlier stage (reason required).
+// Uses the same server rule as the single Rollback Status (also rolls the Parse Link order back).
+// History records the admin's name and the reason, because this is a deliberate correction.
+function BulkRollbackStatusPage() {
+  const { user } = useAuth();
+  const { refetch } = usePackageTracking();
+  const can = hasPermission(user, "support.rollback_status");
+  const targets = PACKAGE_STAGES.filter(
+    (x) => x !== "Completed" && x !== PACKAGE_STAGES[0],
+  );
+  const [raw, setRaw] = useState("");
+  const [to, setTo] = useState("");
+  const [reason, setReason] = useState("");
+  const [rows, setRows] = useState(null);
+  const [sel, setSel] = useState(() => new Set());
+  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [prog, setProg] = useState("");
+  const [err, setErr] = useState("");
+  const [done, setDone] = useState(null);
+
+  const parseTks = (t) => [
+    ...new Set(
+      String(t || "")
+        .split(/[\s,;]+/)
+        .map((x) => x.trim())
+        .filter(Boolean),
+    ),
+  ];
+
+  async function lookup() {
+    const tks = parseTks(raw);
+    if (!tks.length) return setErr("Enter at least one tracking number.");
+    if (!to) return setErr("Choose the stage to roll back to.");
+    setBusy(true);
+    setErr("");
+    setDone(null);
+    const { data, error } = await supabase.rpc(
+      "support_rollback_bulk_candidates",
+      { p_tks: tks, p_to: to },
+    );
+    setBusy(false);
+    if (error) return setErr(error.message || "Lookup failed.");
+    const list = data || [];
+    setRows(list);
+    setSel(new Set(list.filter((r) => r.ok).map((r) => r.tk)));
+  }
+  function clearAll() {
+    setRaw("");
+    setRows(null);
+    setSel(new Set());
+    setErr("");
+    setDone(null);
+  }
+  const movable = (rows || []).filter((r) => r.ok);
+  const blocked = (rows || []).filter((r) => !r.ok);
+  const allOn = movable.length > 0 && movable.every((r) => sel.has(r.tk));
+  const toggle = (tk) =>
+    setSel((o) => {
+      const n = new Set(o);
+      n.has(tk) ? n.delete(tk) : n.add(tk);
+      return n;
+    });
+
+  async function run() {
+    const tks = movable.filter((r) => sel.has(r.tk)).map((r) => r.tk);
+    if (!tks.length) return;
+    if (reason.trim().length < 3)
+      return setErr("Enter a reason (at least 3 characters).");
+    const ok = await confirmDialog({
+      title: "Bulk rollback status",
+      message: `Move ${tks.length} shipment(s) back to ${to}? Customers may receive a status message again, and their Parse Link orders go back too. This is recorded in Audit Logs with your reason.`,
+      confirmText: "Rollback",
+      cancelText: "Cancel",
+    });
+    if (!ok) return;
+    setSaving(true);
+    setErr("");
+    let moved = 0;
+    const skipped = [];
+    try {
+      for (let i = 0; i < tks.length; i += 100) {
+        setProg(`Processing ${Math.min(i + 100, tks.length)} / ${tks.length}…`);
+        const { data, error } = await supabase.rpc("support_rollback_bulk", {
+          p_tks: tks.slice(i, i + 100),
+          p_to: to,
+          p_reason: reason.trim(),
+        });
+        if (error) throw error;
+        moved += data?.moved || 0;
+        skipped.push(...(data?.skipped || []));
+      }
+    } catch (e) {
+      setErr(
+        `${e.message || "Processing failed."} ${moved} shipment(s) were already rolled back before the error.`,
+      );
+    }
+    setSaving(false);
+    setProg("");
+    if (moved) {
+      emitCBToast(
+        "ok",
+        "Status rolled back",
+        `${moved} shipment(s) moved back to ${to}.`,
+      );
+      try {
+        await refetch?.();
+      } catch {
+        /* lists refresh later */
+      }
+    }
+    setDone({ moved, skipped, to });
+    setRows(null);
+    setSel(new Set());
+  }
+
+  return (
+    <SupportTkShell
+      title="Bulk Rollback Status"
+      desc="Shipments moved to the wrong stage? Paste many tracking numbers and move them all back to one earlier stage, with a reason."
+      can={can}
+      noPermText="You do not have permission to use this tool."
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          lookup();
+        }}
+        className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+      >
+        <div className="grid gap-4 md:grid-cols-[1fr_260px]">
+          <div>
+            <label className="mb-1.5 block text-sm font-semibold text-slate-900">
+              Tracking Numbers <span className="text-red-500">*</span>
+            </label>
+            <textarea
+              value={raw}
+              onChange={(e) => setRaw(e.target.value)}
+              rows={5}
+              placeholder="Paste or scan tracking numbers (separated by new lines, spaces, or commas)"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+            />
+            {parseTks(raw).length > 0 && (
+              <div className="mt-1 text-xs text-slate-400">
+                {parseTks(raw).length} tracking number(s) entered
+              </div>
+            )}
+          </div>
+          <div className="space-y-4">
+            <div>
+              <label className="mb-1.5 block text-sm font-semibold text-slate-900">
+                Roll back to <span className="text-red-500">*</span>
+              </label>
+              <select
+                value={to}
+                onChange={(e) => {
+                  setTo(e.target.value);
+                  setRows(null);
+                }}
+                className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+              >
+                <option value="">Choose a stage…</option>
+                {targets.map((x) => (
+                  <option key={x} value={x}>
+                    {TK_STAGE_DISPLAY[x] || x}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1.5 block text-sm font-semibold text-slate-900">
+                Reason <span className="text-red-500">*</span>
+              </label>
+              <input
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="Why? (recorded)"
+                className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+              />
+            </div>
+          </div>
+        </div>
+        <div className="mt-4 flex gap-2">
+          <button type="submit" disabled={busy} className={CR_BTN_PRIMARY}>
+            {busy ? (
+              <Icons.Loader2 size={15} className="animate-spin" />
+            ) : (
+              <Icons.Search size={15} />
+            )}
+            Lookup
+          </button>
+          <button type="button" onClick={clearAll} className={CR_BTN_GHOST}>
+            Clear
+          </button>
+        </div>
+        {err && (
+          <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700">
+            {err}
+          </div>
+        )}
+      </form>
+
+      {done && (
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
+          <b>{done.moved}</b> shipment(s) moved back to {done.to}.
+          {done.skipped?.length > 0 && (
+            <div className="mt-1 text-amber-700">
+              Skipped {done.skipped.length}:{" "}
+              {done.skipped
+                .slice(0, 20)
+                .map((x) => `${x.tk} (${x.reason})`)
+                .join(", ")}
+              {done.skipped.length > 20 ? " …" : ""}
+            </div>
+          )}
+        </div>
+      )}
+
+      {rows && (
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          {movable.length === 0 ? (
+            <div className="text-sm text-slate-500">
+              No shipment can be rolled back to {to}. A shipment must be at a
+              later stage.
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap gap-2">
+                  <span className="rounded-full bg-blue-50 px-3 py-1 text-sm font-semibold text-blue-700">
+                    Can roll back: {movable.length}
+                  </span>
+                  <span className="rounded-full bg-amber-50 px-3 py-1 text-sm font-semibold text-amber-700">
+                    Selected: {sel.size}
+                  </span>
+                </div>
+                <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-blue-700">
+                  <input
+                    type="checkbox"
+                    checked={allOn}
+                    onChange={() =>
+                      setSel(
+                        allOn ? new Set() : new Set(movable.map((r) => r.tk)),
+                      )
+                    }
+                    className="h-4 w-4 accent-blue-600"
+                  />
+                  Select all
+                </label>
+              </div>
+              <div className="max-h-[420px] overflow-auto rounded-xl border border-slate-200">
+                <table className="w-full text-sm">
+                  <thead className="sticky top-0 bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                    <tr>
+                      <th className="w-10 px-3 py-2.5" />
+                      <th className="px-3 py-2.5">Tracking number</th>
+                      <th className="px-3 py-2.5">Order ID</th>
+                      <th className="px-3 py-2.5">Customer</th>
+                      <th className="px-3 py-2.5">Current status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {movable.map((r) => (
+                      <tr
+                        key={r.tk}
+                        onClick={() => toggle(r.tk)}
+                        className={`cursor-pointer border-t border-slate-100 ${sel.has(r.tk) ? "bg-blue-50/60" : "hover:bg-slate-50"}`}
+                      >
+                        <td className="px-3 py-2.5">
+                          <input
+                            type="checkbox"
+                            checked={sel.has(r.tk)}
+                            onChange={() => toggle(r.tk)}
+                            onClick={(e) => e.stopPropagation()}
+                            className="h-4 w-4 accent-blue-600"
+                          />
+                        </td>
+                        <td className="px-3 py-2.5 font-semibold text-slate-900">
+                          {r.tk}
+                        </td>
+                        <td className="px-3 py-2.5 text-slate-600">
+                          {r.order_no || "—"}
+                        </td>
+                        <td className="px-3 py-2.5 text-slate-600">
+                          {r.customer || "—"}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <StatusBadge label={r.status} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="flex items-center justify-end gap-3">
+                {prog && <span className="text-sm text-slate-500">{prog}</span>}
+                <button
+                  type="button"
+                  onClick={run}
+                  disabled={saving || sel.size === 0}
+                  className={CR_BTN_PRIMARY}
+                >
+                  {saving ? (
+                    <Icons.Loader2 size={15} className="animate-spin" />
+                  ) : (
+                    <Icons.Undo2 size={15} />
+                  )}
+                  Roll back {sel.size} to {TK_STAGE_DISPLAY[to] || to}
+                </button>
+              </div>
+            </>
+          )}
+          {blocked.length > 0 && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+              <div className="mb-1 font-semibold">
+                {blocked.length} cannot be rolled back:
+              </div>
+              <ul className="space-y-0.5">
+                {blocked.map((r) => (
+                  <li key={r.tk}>
+                    <b>{r.tk}</b> — {r.reason}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+    </SupportTkShell>
+  );
+}
+
+// Support -> Adjust Shipping Fee: change or waive (set to $0) the shipping fee of an UNPAID shipment, with a reason.
+function AdjustShippingFeePage() {
+  const { user } = useAuth();
+  const { refetch } = usePackageTracking();
+  const can = hasPermission(user, "support.adjust_fee");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [pk, setPk] = useState(null);
+  const [fee, setFee] = useState("");
+  const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+  const money = (n) =>
+    `$${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+  async function search(v) {
+    setBusy(true);
+    setErr("");
+    setPk(null);
+    setFee("");
+    setReason("");
+    try {
+      const q = String(v || "").trim();
+      if (!q) throw new Error("Enter a tracking number.");
+      const { data, error } = await supabase
+        .from("packages")
+        .select(
+          "id, tk, order_no, status, customer, freight_fee, paid_amount, paid_method, weight_kg, cbm, pricing_method, rate, freight_overridden",
+        )
+        .ilike("tk", escLike(q))
+        .limit(1);
+      if (error) throw error;
+      if (!data?.length) throw new Error(`No shipment found for "${q}".`);
+      setPk(data[0]);
+    } catch (e) {
+      setErr(e.message || "Search failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const paid = Number(pk?.paid_amount || 0) > 0;
+  const completed = pk?.status === "Completed";
+  const newFee = fee === "" ? null : Number(fee);
+  const valid =
+    newFee !== null &&
+    Number.isFinite(newFee) &&
+    newFee >= 0 &&
+    newFee <= 10000 &&
+    Math.abs(newFee - Number(pk?.freight_fee || 0)) > 0.004;
+
+  async function run() {
+    const ok = await confirmDialog({
+      title: newFee === 0 ? "Waive shipping fee" : "Change shipping fee",
+      message: `${pk.tk}: ${money(pk.freight_fee)} → ${money(newFee)}${newFee === 0 ? " (waived)" : ""}. This is recorded in Audit Logs with your reason.`,
+      confirmText: "Confirm",
+      cancelText: "Cancel",
+      tone: "primary",
+    });
+    if (!ok) return;
+    setSaving(true);
+    setErr("");
+    const { error } = await supabase.rpc("support_adjust_shipping_fee", {
+      p_tk: pk.tk,
+      p_fee: newFee,
+      p_reason: reason.trim(),
+    });
+    setSaving(false);
+    if (error) return setErr(error.message || "Failed.");
+    emitCBToast(
+      "ok",
+      "Shipping fee updated",
+      `${pk.tk}: ${money(pk.freight_fee)} → ${money(newFee)}`,
+    );
+    try {
+      await refetch?.();
+    } catch {
+      /* lists refresh later */
+    }
+    setPk({ ...pk, freight_fee: newFee, freight_overridden: true });
+    setFee("");
+    setReason("");
+  }
+
+  return (
+    <SupportTkShell
+      title="Adjust Shipping Fee"
+      desc="Change or waive the shipping fee of a shipment that has not been paid yet."
+      can={can}
+      noPermText="You do not have permission to use this tool."
+    >
+      <SupportTkSearch
+        onSearch={search}
+        busy={busy}
+        error={err && !pk ? err : ""}
+      />
+      {pk && (
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-lg font-bold text-slate-900">{pk.tk}</div>
+              <div className="text-sm text-slate-500">
+                {pk.order_no || "—"} · {pk.customer || "—"}
+              </div>
+            </div>
+            <StatusBadge label={pk.status} />
+          </div>
+          <div className="grid gap-3 rounded-xl bg-slate-50 p-3 text-sm sm:grid-cols-3">
+            <div>
+              <div className="text-xs text-slate-500">Current shipping fee</div>
+              <div className="font-bold text-slate-900">
+                {money(pk.freight_fee)}
+              </div>
+            </div>
+            <div>
+              <div className="text-xs text-slate-500">Paid</div>
+              <div className="font-bold text-slate-900">
+                {money(pk.paid_amount)}
+              </div>
+            </div>
+            <div>
+              <div className="text-xs text-slate-500">Measured</div>
+              <div className="font-bold text-slate-900">
+                {pk.weight_kg ? `${pk.weight_kg} kg` : "—"}
+                {pk.cbm ? ` · ${pk.cbm} CBM` : ""}
+              </div>
+            </div>
+          </div>
+          {paid || completed ? (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+              {completed
+                ? "This shipment is already Completed, so its fee cannot be changed."
+                : "This shipping fee was already paid. Roll back the shipping fee payment first (Shipment detail → Rollback Shipping Fee), then adjust the fee here."}
+            </div>
+          ) : (
+            <>
+              <div className="grid gap-4 md:grid-cols-[200px_1fr]">
+                <div>
+                  <label className="mb-1.5 block text-sm font-semibold text-slate-900">
+                    New shipping fee (USD){" "}
+                    <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={fee}
+                    onChange={(e) => setFee(e.target.value)}
+                    placeholder="0 = waive"
+                    className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-sm font-semibold text-slate-900">
+                    Reason <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                    placeholder="Why? (recorded in Audit Logs)"
+                    className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+                  />
+                </div>
+              </div>
+              {valid && (
+                <div className="text-sm text-slate-600">
+                  {money(pk.freight_fee)} →{" "}
+                  <b className="text-slate-900">{money(newFee)}</b>
+                  {newFee === 0 ? " (waived: the customer owes nothing)" : ""}
+                </div>
+              )}
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={run}
+                  disabled={saving || !valid || reason.trim().length < 3}
+                  className={CR_BTN_PRIMARY}
+                >
+                  {saving ? (
+                    <Icons.Loader2 size={15} className="animate-spin" />
+                  ) : (
+                    <Icons.Check size={15} />
+                  )}
+                  {newFee === 0 ? "Waive fee" : "Update fee"}
+                </button>
+              </div>
+            </>
+          )}
+          {err && pk && (
+            <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700">
+              {err}
             </div>
           )}
         </div>
@@ -131002,6 +132071,22 @@ function AdminApp() {
               <Route
                 path="/support/force-warehouse"
                 element={<ForceInboundWarehousePage />}
+              />
+              <Route
+                path="/support/rollback-bulk"
+                element={<BulkRollbackStatusPage />}
+              />
+              <Route
+                path="/support/adjust-fee"
+                element={<AdjustShippingFeePage />}
+              />
+              <Route
+                path="/support/activity"
+                element={<SupportActivityPage />}
+              />
+              <Route
+                path="/support/wallet-reconcile"
+                element={<WalletReconcilePage />}
               />
               <Route
                 path="/support/resend-notification"
