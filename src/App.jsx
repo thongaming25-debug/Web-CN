@@ -1814,6 +1814,31 @@ if (
   document.head.appendChild(el);
 }
 
+// Inter (the admin UI font). The @import inside the big CSS block further down
+// is ignored by browsers (an @import must come first), so Inter never loaded and
+// the text fell back to Noto Sans. Load it with real <link> tags instead.
+if (
+  typeof document !== "undefined" &&
+  !document.getElementById("cb-inter-font")
+) {
+  [
+    ["https://fonts.googleapis.com", null],
+    ["https://fonts.gstatic.com", "anonymous"],
+  ].forEach(([href, co]) => {
+    const pc = document.createElement("link");
+    pc.rel = "preconnect";
+    pc.href = href;
+    if (co) pc.crossOrigin = co;
+    document.head.appendChild(pc);
+  });
+  const il = document.createElement("link");
+  il.id = "cb-inter-font";
+  il.rel = "stylesheet";
+  il.href =
+    "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Kantumruy+Pro:wght@400;500;600;700&family=Noto+Sans+Khmer:wght@400;500;600;700&display=swap";
+  document.head.appendChild(il);
+}
+
 // Dialog exit animation, for every modal at once: React removes a closed dialog from <body>
 // instantly, so we put that same (detached) node back for ~0.18s with a fade-out class.
 // It is display-only (pointer-events: none) and removes itself.
@@ -3338,6 +3363,11 @@ const NAV_SECTIONS = [
         icon: "BarChart3",
         path: "/overview",
       },
+      {
+        label: "Sale Commissions",
+        icon: "BadgeDollarSign",
+        path: "/sale-commissions",
+      },
     ],
   },
   {
@@ -3528,6 +3558,14 @@ const PERMISSION_GROUPS = [
       ["customer.recovery.view", "View Deleted Customers (Customer Recovery)"],
       ["customer.restore", "Restore Archived Customer"],
       ["customer.phone_change", "Change Customer Phone Number"],
+      [
+        "commission.view",
+        "View Sale Commissions report (a role with 'own Referral only' sees just own numbers)",
+      ],
+      [
+        "referral.own_only",
+        "Sale: see ONLY customers (and their orders / reports) under own Referral",
+      ],
       ["customer.purge", "Permanently Remove Archived Customer"],
       ...crudPerms("customer_account", "Customer Account"),
       ...crudPerms("customer_address", "Customer Address"),
@@ -3765,6 +3803,8 @@ const PATH_VIEW = {
   "/customer-addresses": "customer_address.view",
   "/customer-transfer": "customer_transfer.view",
   "/deleted-accounts": "customer.view",
+  "/referrals": "customer.view",
+  "/sale-commissions": "commission.view",
   "/customer-recovery": "customer.recovery.view",
   "/orders": "order.view",
   "/cn-orders": "cn_order.view",
@@ -5137,6 +5177,21 @@ const MODULES = {
           </div>
         ),
       }),
+      col("referral", "Referral", {
+        render: (row) =>
+          row.referrals ? (
+            <div className="leading-tight">
+              <div className="font-medium text-ink-900">
+                {row.referrals.name}
+              </div>
+              <div className="mt-0.5 font-mono text-xs text-slate-500">
+                {row.referrals.code}
+              </div>
+            </div>
+          ) : (
+            <span className="text-slate-400">—</span>
+          ),
+      }),
       col("warehouse", "Default Warehouse"),
       col("status", "Status", { status: true }),
       createdCol("Registered"),
@@ -5370,6 +5425,22 @@ const visInterval = (fn, ms) =>
 // Rule: every feature/fix bumps this (MAJOR.MINOR.PATCH — feature = MINOR,
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
+//  1.13.0 (2026-12-22) Customer register: referral code asked in a popup ("Have a referral code? Enter it here"), checked when applied
+//  1.12.1 (2026-12-22) W.H Arrived / Shipping To Branch list every package for roles with that page permission (not limited by own Referral)
+//  1.12.0 (2026-12-22) Referral filter on Packages / Inbound / Outbound (More filters), Parse Link Orders and W.H Received
+//  1.11.1 (2026-12-22) Admin font: Inter now really loads (the old @import was ignored, text fell back to Noto Sans)
+//  1.11.0 (2026-12-22) Referrals moved from the sidebar into Role Management (tab); Customers list Referral filter
+//  1.10.1 (2026-12-22) Admin readability: small text 12→13px and secondary text darker (as on Delivery)
+//  1.10.0 (2026-12-22) Sale Commissions report / My Sales Overview (completed Parse Link + Shipment, monthly tier commission); Referrals visible only to own sale when "own Referral only" is on; new permission commission.view
+//  1.9.0 (2026-12-22) Sale Groups and Teams are created separately (Referrals → Sale Groups / Teams); Referral takes the staff name and picks them from dropdowns
+//  1.8.2 (2026-12-22) Referral and Commission tier modals now use the same large form style as New Customer
+//  1.8.1 (2026-12-22) Referral / Commission tier / User referral forms use the standard form style (FormField, CbSelect); skeleton loading on Referrals, Commissions and User referral section
+//  1.8.0 (2026-12-22) User detail: Team & Referral section (link Referral, see Sale Group, set/remove Team)
+//  1.7.2 (2026-12-22) Referral: Team field (many sales per team; separate from Sale Group)
+//  1.7.1 (2026-12-22) Commission tiers per Sale Group (free name set on the Referral, e.g. CS-001) instead of fixed B2B/B2C
+//  1.7.0 (2026-12-22) Settings → Commissions: monthly tiers (Parse Link: customers AND amount; Shipment: CBM) for B2B / B2C; Referral segment select
+//  1.6.0 (2026-12-22) Referral linked to staff; role permission "own Referral only" (customers/orders scoped by DB); Referral column in Customers list
+//  1.5.0 (2026-12-22) Referrals: admin page, referral code at customer sign-up (blank = JZE Company), change referral in Customer Detail
 //  1.4.0 (2026-12-22) Financial overview: one date filter (Monthly Overview) controls the whole page; Reporting period card removed
 //  1.3.2 (2026-12-22) Financial cards polish: coloured top bar on headline figures, tinted list headers, no stretched cards
 //  1.3.1 (2026-12-22) Financial overview: removed Revenue Trend, Wallet Activity, Source Breakdown sections
@@ -5380,7 +5451,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.4.0";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.13.0";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -14618,9 +14689,40 @@ function ScanConfirmPage({
   // "branch" = Shipping To Branch wording/columns/summary in the Listing tab.
   listingVariant = "arrive",
 }) {
-  const { packages, findPackage, syncTimelineToStatus, refetch } =
-    usePackageTracking();
+  const {
+    packages: registryPackages,
+    findPackage,
+    syncTimelineToStatus,
+    refetch,
+  } = usePackageTracking();
   const { user } = useAuth();
+  // W.H Arrived / Shipping To Branch show EVERY package at those stages to
+  // anyone whose role has the page permission, even a sale limited to own
+  // Referral elsewhere (the server function checks the permission).
+  const [allPk, setAllPk] = useState([]);
+  const pkPage = listingVariant === "branch" ? "branch" : "arrived";
+  const pkStatuses = [fromStatus, toStatus, nextStatus].filter(Boolean);
+  useEffect(() => {
+    if (!supabase || !drsbLayout) return;
+    let alive = true;
+    supabase
+      .rpc("warehouse_listing_packages", {
+        p_page: pkPage,
+        p_statuses: pkStatuses,
+      })
+      .then(({ data }) => {
+        if (alive) setAllPk((data || []).map((r) => decoratePackageRow(r)));
+      });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [registryPackages.length, pkPage]);
+  const packages = useMemo(() => {
+    if (!allPk.length) return registryPackages;
+    const ids = new Set(registryPackages.map((r) => r.id));
+    return registryPackages.concat(allPk.filter((r) => !ids.has(r.id)));
+  }, [registryPackages, allPk]);
   const canScanTk = !permScan || hasPermission(user, permScan);
   const canConfirmTk = !permProcess || hasPermission(user, permProcess);
   const canAutoTk = !permAuto || hasPermission(user, permAuto);
@@ -16939,6 +17041,8 @@ function WHReceivedPage() {
   const [draft, setDraft] = useState("");
   const [range, setRange] = useState(EMPTY_DATE_RANGE);
   const [wh, setWh] = useState("");
+  const refData = useReferralFilterData();
+  const [refFilter, setRefFilter] = useState("");
   const [spin, setSpin] = useState(false);
   const [tkInput, setTkInput] = useState("");
   const [branchSel, setBranchSel] = useState("");
@@ -16995,6 +17099,8 @@ function WHReceivedPage() {
   const baseRows = liveReady ? live.rows : rows;
   const filtered = baseRows.filter((r) => {
     if (wh && r.dest_branch_code !== wh) return false;
+    if (refFilter && refData.byCustomer[r.customer_id] !== refFilter)
+      return false;
     if (!dateInRange(r.updated_at || r.created_at, range)) return false;
     const q = query.trim().toLowerCase();
     if (!q || liveReady) return true;
@@ -17446,6 +17552,14 @@ function WHReceivedPage() {
               placeholder="Warehouse"
               icon={Icons.Warehouse}
               options={warehouses.map((w) => ({ value: w, label: w }))}
+            />
+            <ChipSelect
+              icon="UserCheck"
+              label="Referral"
+              value={refFilter}
+              onChange={(v) => setRefFilter(v || "")}
+              clearLabel="All Referrals"
+              options={refData.options}
             />
             <div className="ml-auto flex items-center gap-2">
               <button
@@ -23593,7 +23707,7 @@ function pathToTable(path) {
 // transfer lookups) can keep reading `row.id` without knowing the
 // difference — and never fetch the raw uuid for display.
 const CUSTOMERS_DISPLAY_SELECT =
-  "id:customer_code, name, email, phone, warehouse, status, created_at, avatar_url";
+  "id:customer_code, name, email, phone, warehouse, status, created_at, avatar_url, referrals(name,code)";
 // Archived / purged customers are hidden from the normal Customers list; they
 // live in Customer Recovery. (status NULL still counts as a normal customer.)
 const HIDE_ARCHIVED_CUSTOMERS =
@@ -26747,6 +26861,7 @@ function StatusHistoryCard({ pkg, timeline }) {
 // components/AdvancedTkFilters.jsx
 // ------------------------------------------------------------
 const EMPTY_ADV = {
+  referral: "",
   type: "",
   inbound: "",
   outbound: "",
@@ -26939,6 +27054,14 @@ const EXTRA_FILTERS = [
         value: v,
         label: v === "OVER" ? "> L (CBM)" : v,
       })),
+  },
+  {
+    key: "referral",
+    label: "Referral",
+    icon: "UserCheck",
+    field: "referral",
+    active: (a) => !!a.referral,
+    options: (rows, rd) => rd?.options || [],
   },
   {
     key: "cwh",
@@ -27566,6 +27689,7 @@ function ListPage({
   // whatever's already in the registry.
   const [search, setSearch] = useState("");
   // Users opens on "Active" (DRSB default); every other list starts unfiltered.
+  const [refFilter, setRefFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState(
     path === "/users" ? "Active" : "",
   );
@@ -27590,6 +27714,7 @@ function ListPage({
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [searchField, setSearchField] = useState("uid");
   const [searchDraft, setSearchDraft] = useState("");
+  const refData = useReferralFilterData();
   const [extra, setExtra] = useState([]); // filters added from "More filters"
   const [lastAdded, setLastAdded] = useState("");
   const moreRef = useRef(null);
@@ -28009,6 +28134,8 @@ function ListPage({
       );
     const matchesStatus =
       !statusFilter || row[statusColumn?.key] === statusFilter;
+    if (refFilter && path === "/customers" && row.referrals?.code !== refFilter)
+      return false;
     const matchesDate =
       !dateCol ||
       dateInRange(
@@ -28030,6 +28157,7 @@ function ListPage({
       (!adv.outbound || outboundStatusOf(row) === adv.outbound) &&
       (!adv.cargo || row.cargo_type === adv.cargo) &&
       (!adv.size || row.size_class === adv.size) &&
+      (!adv.referral || refData.byCustomer[row.customer_id] === adv.referral) &&
       (!adv.warehouse || row.warehouse === adv.warehouse) &&
       (!adv.method || row.ship_method === adv.method) &&
       (!adv.branch || row.dest_branch_code === adv.branch) &&
@@ -28084,6 +28212,7 @@ function ListPage({
   const hasActiveFilters = Boolean(
     search ||
     statusFilter ||
+    refFilter ||
     usersRole ||
     usersWh ||
     advCount > 0 ||
@@ -28095,6 +28224,7 @@ function ListPage({
     setUsersRole("");
     setUsersWh("");
     setStatusFilter("");
+    setRefFilter("");
     setAdv(EMPTY_ADV);
     setDateRange(EMPTY_DATE_RANGE);
     setPage(0);
@@ -28474,6 +28604,30 @@ function ListPage({
               />
             )}
 
+            {path === "/customers" && (
+              <div className="w-56">
+                <CbSelect
+                  compact
+                  searchable
+                  value={refFilter}
+                  allowClear
+                  clearLabel="All Referrals"
+                  placeholder="All Referrals"
+                  options={[
+                    ...new Map(
+                      displayRows
+                        .filter((r) => r.referrals?.code)
+                        .map((r) => [
+                          r.referrals.code,
+                          `${r.referrals.name} (${r.referrals.code})`,
+                        ]),
+                    ).entries(),
+                  ].map(([value, label]) => ({ value, label }))}
+                  onChange={resetToFirstPage((v) => setRefFilter(v || ""))}
+                />
+              </div>
+            )}
+
             {isLinkedTk && (
               <>
                 <ChipSelect
@@ -28551,7 +28705,7 @@ function ListPage({
                         setAdv((a) => ({ ...a, [f.field]: v || "" }));
                       }}
                       clearLabel={`All ${f.label}`}
-                      options={f.options(displayRows)}
+                      options={f.options(displayRows, refData)}
                     />
                   ),
                 )}
@@ -49216,12 +49370,33 @@ const CustomerApp = (() => {
       }
       return null;
     };
-    const signup = async (name, phone, email, pw) => {
+    const signup = async (name, phone, email, pw, refCode) => {
       if (!supabase)
         return tr(
           "The service is not connected yet.",
           "សេវាមិនទាន់តភ្ជាប់នៅឡើយទេ។",
         );
+      // Optional referral code: must be one our team created. Left blank, the
+      // account is assigned to the company referral by the database.
+      let referralId = null;
+      const code = String(refCode || "").trim();
+      if (code) {
+        const { data: lk, error: lkErr } = await supabase.rpc(
+          "referral_lookup",
+          { p_code: code },
+        );
+        if (lkErr)
+          return tr(
+            "Unable to check the referral code. Please try again.",
+            "មិនអាចពិនិត្យលេខកូដណែនាំបានទេ សូមព្យាយាមម្តងទៀត។",
+          );
+        if (!lk?.[0]?.valid)
+          return tr(
+            "Referral code not found. Check the code or leave it blank.",
+            "រកមិនឃើញលេខកូដណែនាំនេះទេ សូមពិនិត្យ ឬទុកទទេ។",
+          );
+        referralId = lk[0].referral_id;
+      }
       const { data, error } = await supabase.auth.signUp({
         email: fakeEmailForPhone(phone),
         password: pw,
@@ -49262,6 +49437,7 @@ const CustomerApp = (() => {
         phone,
         email: email || null,
         status: "active",
+        ...(referralId ? { referral_id: referralId } : {}),
       });
       if (insErr) {
         await supabase.auth.signOut({ scope: "local" });
@@ -50237,6 +50413,7 @@ const CustomerApp = (() => {
       name: "",
       phone: "",
       email: "",
+      ref: "",
     });
     const [err, setErr] = useState("");
     const [notice, setNotice] = useState("");
@@ -50252,6 +50429,42 @@ const CustomerApp = (() => {
       return () => clearTimeout(t);
     }, [topToast]);
     const s = (k) => (v) => setF((p) => ({ ...p, [k]: v }));
+    // Referral code: asked in a small popup (optional); checked as it is applied.
+    const [refOpen, setRefOpen] = useState(false);
+    const [refDraft, setRefDraft] = useState("");
+    const [refErr, setRefErr] = useState("");
+    const [refBusy, setRefBusy] = useState(false);
+    const [refName, setRefName] = useState("");
+    async function applyRef(e) {
+      e?.preventDefault?.();
+      const code = refDraft.trim();
+      if (!code) {
+        setF((p) => ({ ...p, ref: "" }));
+        setRefName("");
+        setRefOpen(false);
+        return;
+      }
+      setRefBusy(true);
+      setRefErr("");
+      const { data: lk, error: lkErr } = supabase
+        ? await supabase.rpc("referral_lookup", { p_code: code })
+        : { data: null, error: { message: "offline" } };
+      setRefBusy(false);
+      if (lkErr)
+        return setRefErr(
+          tr(
+            "Unable to check the code. Try again.",
+            "មិនអាចពិនិត្យលេខកូដបានទេ សូមព្យាយាមម្តងទៀត។",
+          ),
+        );
+      if (!lk?.[0]?.valid)
+        return setRefErr(
+          tr("Referral code not found.", "រកមិនឃើញលេខកូដណែនាំនេះទេ។"),
+        );
+      setF((p) => ({ ...p, ref: code.toUpperCase() }));
+      setRefName(lk[0].name || "");
+      setRefOpen(false);
+    }
     // Stay on this page while the sign-in animation plays.
     if (me && !overlay) return <Navigate to={P()} replace />;
 
@@ -50301,7 +50514,7 @@ const CustomerApp = (() => {
       const e =
         mode === "login"
           ? await login(f.id, f.pw)
-          : await signup(f.name, f.phone, f.email, f.pw);
+          : await signup(f.name, f.phone, f.email, f.pw, f.ref);
       const wait = 400 - (Date.now() - t0); // avoid a flash on fast networks
       if (wait > 0) await new Promise((r) => setTimeout(r, wait));
       if (e) {
@@ -50560,7 +50773,116 @@ const CustomerApp = (() => {
                       ? tr("Create Account", "បង្កើតគណនី")
                       : tr("Send reset link", "ផ្ញើតំណកំណត់ឡើងវិញ")}
               </Btn>
+              {mode === "signup" &&
+                (f.ref ? (
+                  <div className="flex items-center justify-between gap-2 rounded-xl bg-emerald-50 px-3.5 py-2.5 text-[13px] text-emerald-800">
+                    <span className="flex min-w-0 items-center gap-2">
+                      <Icons.BadgeCheck size={16} className="shrink-0" />
+                      <span className="truncate">
+                        {tr("Referral", "លេខកូដណែនាំ")}:{" "}
+                        <b>{refName || f.ref}</b> ({f.ref})
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      className="shrink-0 font-semibold underline"
+                      onClick={() => {
+                        setRefDraft(f.ref);
+                        setRefErr("");
+                        setRefOpen(true);
+                      }}
+                    >
+                      {tr("Change", "ប្តូរ")}
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-center text-[13.5px] text-slate-500">
+                    {tr("Have a referral code?", "មានលេខកូដណែនាំ?")}{" "}
+                    <button
+                      type="button"
+                      className="font-semibold text-blue-700 hover:text-blue-800"
+                      onClick={() => {
+                        setRefDraft("");
+                        setRefErr("");
+                        setRefOpen(true);
+                      }}
+                    >
+                      {tr("Enter it here", "បញ្ចូលនៅទីនេះ")}
+                    </button>
+                  </p>
+                ))}
             </form>
+            {refOpen &&
+              createPortal(
+                <div
+                  className="fixed inset-0 z-[100001] flex items-end justify-center bg-slate-900/50 p-3 backdrop-blur-[3px] sm:items-center"
+                  onClick={() => !refBusy && setRefOpen(false)}
+                >
+                  <form
+                    onSubmit={applyRef}
+                    onClick={(e) => e.stopPropagation()}
+                    className="w-full max-w-[400px] rounded-3xl bg-white p-6 shadow-2xl"
+                    style={{
+                      animation:
+                        "cbTopToast .3s cubic-bezier(.22,1,.36,1) both",
+                    }}
+                  >
+                    <div className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-2xl bg-blue-50 text-blue-600">
+                      <Icons.Ticket size={26} />
+                    </div>
+                    <h3 className="text-center text-lg font-bold text-slate-900">
+                      {tr("Got a referral code?", "មានលេខកូដណែនាំទេ?")}
+                    </h3>
+                    <p className="mt-1 text-center text-[13.5px] text-slate-500">
+                      {tr(
+                        "Enter the code from your sales contact. Skip it if you don't have one.",
+                        "បញ្ចូលលេខកូដពីបុគ្គលិកលក់របស់អ្នក។ រំលងបើអ្នកគ្មាន។",
+                      )}
+                    </p>
+                    <input
+                      autoFocus
+                      value={refDraft}
+                      onChange={(e) => {
+                        setRefDraft(e.target.value.toUpperCase());
+                        setRefErr("");
+                      }}
+                      autoCapitalize="characters"
+                      autoComplete="off"
+                      maxLength={24}
+                      placeholder={tr("Referral code", "លេខកូដណែនាំ")}
+                      className="mt-4 h-12 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 text-center font-mono text-base font-semibold tracking-widest text-slate-900 outline-none focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10"
+                    />
+                    {refErr && (
+                      <p
+                        role="alert"
+                        className="mt-2 text-center text-[13px] font-medium text-red-600"
+                      >
+                        {refErr}
+                      </p>
+                    )}
+                    <div className="mt-4 grid grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setRefOpen(false)}
+                        disabled={refBusy}
+                        className="h-12 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        {tr("Skip", "រំលង")}
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={refBusy}
+                        className="h-12 rounded-xl bg-blue-600 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-60"
+                      >
+                        {refBusy
+                          ? tr("Checking...", "កំពុងពិនិត្យ...")
+                          : tr("Apply", "ប្រើលេខកូដ")}
+                      </button>
+                    </div>
+                  </form>
+                </div>,
+                document.body,
+              )}
           </Card>
 
           <div className="mt-6 flex flex-col items-center gap-2 text-center">
@@ -65798,6 +66120,1060 @@ function CustomerBotCard({ canManage }) {
   );
 }
 
+// ------------------------------------------------------------
+// Referrals — sale staff / company codes. Customers enter a code at sign-up;
+// without one they belong to the company referral (JZE Company).
+// ------------------------------------------------------------
+// Referral filter data for list pages: referral options + customer -> referral map.
+const REF_FILTER_CACHE = { at: 0, data: null };
+function useReferralFilterData() {
+  const [data, setData] = useState(
+    REF_FILTER_CACHE.data || { options: [], byCustomer: {} },
+  );
+  useEffect(() => {
+    if (!supabase) return undefined;
+    if (REF_FILTER_CACHE.data && Date.now() - REF_FILTER_CACHE.at < 60000)
+      return undefined;
+    let alive = true;
+    (async () => {
+      const { data: refs } = await supabase
+        .from("referrals")
+        .select("id,name,code")
+        .order("name");
+      const byCustomer = {};
+      for (let from = 0; from < 20000; from += 1000) {
+        const { data: rows, error } = await supabase
+          .from("customers")
+          .select("id,referral_id")
+          .order("id")
+          .range(from, from + 999);
+        if (error || !rows) break;
+        rows.forEach((c) => {
+          if (c.referral_id) byCustomer[c.id] = c.referral_id;
+        });
+        if (rows.length < 1000) break;
+      }
+      const next = {
+        options: (refs || []).map((r) => ({
+          value: r.id,
+          label: `${r.name} (${r.code})`,
+        })),
+        byCustomer,
+      };
+      REF_FILTER_CACHE.at = Date.now();
+      REF_FILTER_CACHE.data = next;
+      if (alive) setData(next);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return data;
+}
+
+function useReferrals(includeInactive = false) {
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    if (!supabase) {
+      setLoading(false);
+      return undefined;
+    }
+    (async () => {
+      let q = supabase
+        .from("referrals")
+        .select("*")
+        .order("is_company", { ascending: false })
+        .order("name", { ascending: true });
+      if (!includeInactive) q = q.eq("status", "active");
+      const { data } = await q;
+      if (!alive) return;
+      setRows(data || []);
+      setLoading(false);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [tick, includeInactive]);
+  return { rows, loading, reload: () => setTick((n) => n + 1) };
+}
+
+function useSaleLists() {
+  const [groups, setGroups] = useState([]);
+  const [teams, setTeams] = useState([]);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!supabase) return;
+    supabase
+      .from("sale_groups")
+      .select("id,name")
+      .order("name")
+      .then(({ data }) => setGroups(data || []));
+    supabase
+      .from("sale_teams")
+      .select("id,name")
+      .order("name")
+      .then(({ data }) => setTeams(data || []));
+  }, [tick]);
+  return { groups, teams, reloadLists: () => setTick((n) => n + 1) };
+}
+
+// Create / delete the Sale Group and Team names that Referrals pick from.
+function SaleListModal({ kind, items, onClose, onChanged }) {
+  const isGroup = kind === "group";
+  const table = isGroup ? "sale_groups" : "sale_teams";
+  const label = isGroup ? "Sale Group" : "Team";
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  async function add(e) {
+    e?.preventDefault?.();
+    const v = name.trim();
+    if (!v) return setErr(`Please enter a ${label} name.`);
+    setBusy(true);
+    setErr("");
+    const { error } = await supabase.from(table).insert({ name: v });
+    setBusy(false);
+    if (error)
+      return setErr(
+        /uidx|duplicate/i.test(error.message)
+          ? `This ${label} already exists.`
+          : error.message,
+      );
+    setName("");
+    emitCBToast("ok", `${label} created`, v);
+    onChanged();
+  }
+  async function remove(it) {
+    const col = isGroup ? "segment" : "team";
+    const { count } = await supabase
+      .from("referrals")
+      .select("id", { count: "exact", head: true })
+      .eq(col, it.name);
+    let tiers = 0;
+    if (isGroup) {
+      const r = await supabase
+        .from("commission_tiers")
+        .select("id", { count: "exact", head: true })
+        .eq("segment", it.name);
+      tiers = r.count || 0;
+    }
+    if ((count || 0) > 0 || tiers > 0)
+      return emitCBToast(
+        "err",
+        `Cannot delete ${label}`,
+        `"${it.name}" is used by ${count || 0} referral(s)${isGroup ? ` and ${tiers} commission tier(s)` : ""}.`,
+      );
+    const ok = await confirmDialog({
+      title: `Delete ${label}?`,
+      message: `"${it.name}" will be removed.`,
+      confirmText: "Delete",
+      cancelText: "Cancel",
+    });
+    if (!ok) return;
+    const { error } = await supabase.from(table).delete().eq("id", it.id);
+    if (error)
+      return emitCBToast("err", `Cannot delete ${label}`, error.message);
+    emitCBToast("ok", `${label} deleted`, it.name);
+    onChanged();
+  }
+  return (
+    <CrModalShell
+      title={isGroup ? "Sale Groups" : "Teams"}
+      subtitle={
+        isGroup
+          ? "Commission rates are set per Sale Group in Settings → Commissions."
+          : "Teams are used to filter the Sale Commissions report."
+      }
+      onClose={onClose}
+      busy={busy}
+      error={err}
+      maxW="max-w-[520px]"
+      footer={
+        <button type="button" onClick={onClose} className={CR_BTN_GHOST}>
+          <Icons.X size={14} />
+          Close
+        </button>
+      }
+    >
+      <form onSubmit={add} className="flex items-end gap-2">
+        <div className="min-w-0 flex-1">
+          <CrField label={`New ${label}`}>
+            <input
+              autoFocus
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder={isGroup ? "e.g. CS-001" : "e.g. Phnom Penh Team"}
+              maxLength={60}
+              style={WTU_NO_RING}
+              className={CR_FIELD}
+            />
+          </CrField>
+        </div>
+        <button
+          type="submit"
+          disabled={busy}
+          className={`${CR_BTN_PRIMARY} mb-0 h-12`}
+        >
+          <Icons.Plus size={15} /> Add
+        </button>
+      </form>
+      <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+        {items.length === 0 && (
+          <div className="px-4 py-6 text-center text-sm text-slate-400">
+            No {label} yet.
+          </div>
+        )}
+        {items.map((it) => (
+          <div
+            key={it.id}
+            className="flex items-center justify-between px-4 py-2.5"
+          >
+            <span className="text-sm font-semibold text-slate-800">
+              {it.name}
+            </span>
+            <button
+              type="button"
+              title="Delete"
+              onClick={() => remove(it)}
+              className="grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-600"
+            >
+              <Icons.Trash2 size={15} />
+            </button>
+          </div>
+        ))}
+      </div>
+    </CrModalShell>
+  );
+}
+
+function ReferralFormModal({ row, onClose, onSaved, groups, teams }) {
+  // groups / teams: [{id,name}] from Sale Groups / Teams lists
+  const isNew = !row?.id;
+  const [f, setF] = useState({
+    name: row?.name || "",
+    code: row?.code || "",
+    segment: row?.segment || "",
+    team: row?.team || "",
+    note: row?.note || "",
+    user_id: row?.user_id || "",
+  });
+  const [staff, setStaff] = useState([]);
+  const [taken, setTaken] = useState(new Set());
+  useEffect(() => {
+    if (!supabase) return;
+    supabase
+      .from("users")
+      .select("id,name,role,status")
+      .eq("status", "Active")
+      .order("name")
+      .then(({ data }) => setStaff(data || []));
+    supabase
+      .from("referrals")
+      .select("user_id")
+      .not("user_id", "is", null)
+      .then(({ data }) =>
+        setTaken(new Set((data || []).map((r) => r.user_id))),
+      );
+  }, []);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const { user } = useAuth();
+  const set = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.value }));
+  async function submit(e) {
+    e?.preventDefault?.();
+    const code = f.code.trim().toUpperCase();
+    const staffRow = staff.find((u) => u.id === f.user_id);
+    if (!row?.is_company && !staffRow)
+      return setErr("Please select the staff account.");
+    const name = row?.is_company ? row.name : staffRow.name;
+    if (!/^[A-Z0-9_-]{2,24}$/.test(code))
+      return setErr("Code must be 2–24 letters, numbers, - or _ (no spaces).");
+    setBusy(true);
+    setErr("");
+    const payload = {
+      name,
+      segment: f.segment.trim() || null,
+      team: f.team.trim() || null,
+      note: f.note.trim() || null,
+      user_id: f.user_id || null,
+    };
+    const { error } = isNew
+      ? await supabase
+          .from("referrals")
+          .insert({
+            ...payload,
+            code,
+            created_by: user?.name || user?.email || null,
+          })
+      : await supabase
+          .from("referrals")
+          .update(row.is_company ? payload : { ...payload, code })
+          .eq("id", row.id);
+    setBusy(false);
+    if (error) {
+      setErr(
+        /referrals_user_uidx/i.test(error.message || "")
+          ? "This staff account already has a referral."
+          : /referrals_code_uidx|duplicate/i.test(error.message || "")
+            ? "This code is already used."
+            : error.message,
+      );
+      return;
+    }
+    emitCBToast(
+      "ok",
+      isNew ? "Referral created" : "Referral updated",
+      `${name} (${code})`,
+    );
+    onSaved();
+    onClose();
+  }
+  return (
+    <CrModalShell
+      title={isNew ? "New Referral" : "Edit Referral"}
+      subtitle="A code customers can enter when they register."
+      onClose={onClose}
+      busy={busy}
+      error={err}
+      footer={
+        <>
+          <button
+            type="submit"
+            form="referral-form"
+            disabled={busy}
+            className={CR_BTN_PRIMARY}
+          >
+            {busy ? (
+              <Icons.Loader2 size={15} className="animate-spin" />
+            ) : (
+              <Icons.Check size={15} />
+            )}
+            {busy ? "Saving..." : isNew ? "Create" : "Save"}
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={busy}
+            className={CR_BTN_GHOST}
+          >
+            <Icons.X size={14} />
+            Cancel
+          </button>
+        </>
+      }
+    >
+      <form id="referral-form" onSubmit={submit} className="space-y-5">
+        {row?.is_company ? (
+          <CrField label="Name">
+            <div
+              className={`${CR_FIELD} flex items-center bg-slate-50 text-slate-600`}
+            >
+              {row.name}
+            </div>
+          </CrField>
+        ) : (
+          <CrField
+            label="Staff account"
+            required
+            hint="The referral takes this staff member's name. One referral per staff."
+          >
+            <CbSelect
+              value={f.user_id}
+              placeholder="Select staff…"
+              searchable
+              options={staff
+                .filter((u) => u.id === row?.user_id || !taken.has(u.id))
+                .map((u) => ({ value: u.id, label: `${u.name} (${u.role})` }))}
+              onChange={(v) => setF((p) => ({ ...p, user_id: v || "" }))}
+            />
+          </CrField>
+        )}
+        <CrField label="Code" required>
+          <input
+            style={WTU_NO_RING}
+            className={`${CR_FIELD} font-mono uppercase`}
+            value={f.code}
+            onChange={set("code")}
+            disabled={!!row?.is_company}
+            placeholder="e.g. SOK01"
+            maxLength={24}
+          />
+        </CrField>
+        <CrField
+          label="Sale Group"
+          optional
+          hint="Commission rates for this group are set in Settings → Commissions."
+        >
+          <CbSelect
+            value={f.segment}
+            allowClear
+            clearLabel="— None —"
+            placeholder="— None —"
+            options={(groups || []).map((g) => ({
+              value: g.name,
+              label: g.name,
+            }))}
+            onChange={(v) => setF((p) => ({ ...p, segment: v || "" }))}
+          />
+        </CrField>
+        <CrField
+          label="Team"
+          optional
+          hint="Used to filter the Sale Commissions report."
+        >
+          <CbSelect
+            value={f.team}
+            allowClear
+            clearLabel="— None —"
+            placeholder="— None —"
+            options={(teams || []).map((g) => ({
+              value: g.name,
+              label: g.name,
+            }))}
+            onChange={(v) => setF((p) => ({ ...p, team: v || "" }))}
+          />
+        </CrField>
+        <CrField label="Note" optional>
+          <input
+            style={WTU_NO_RING}
+            className={CR_FIELD}
+            value={f.note}
+            onChange={set("note")}
+          />
+        </CrField>
+      </form>
+    </CrModalShell>
+  );
+}
+
+// ------------------------------------------------------------
+// Sale Commissions report. Commission is counted when goods are Complete
+// (Parse Link order = "Complete Order", Shipment = "Completed"), by month tier.
+// A role with "own Referral only" sees just their own row (enforced by RLS).
+// ------------------------------------------------------------
+function SaleCommissionsPage() {
+  const { user } = useAuth();
+  const ownOnly =
+    user?.role !== "Super Admin" && hasPermission(user, "referral.own_only");
+  const [range, setRange] = useState({ preset: "thisMonth", from: "", to: "" });
+  const [group, setGroup] = useState("");
+  const [team, setTeam] = useState("");
+  const [refId, setRefId] = useState("");
+  const [rows, setRows] = useState(null);
+  const [err, setErr] = useState("");
+  const { groups, teams } = useSaleLists();
+  const [refList, setRefList] = useState([]);
+  useEffect(() => {
+    if (!supabase) return;
+    supabase
+      .from("referrals")
+      .select("id,name,code")
+      .order("name")
+      .then(({ data }) => setRefList(data || []));
+  }, []);
+  const bounds = (() => {
+    const r = resolveDateRange(range) || {};
+    const now = new Date();
+    const first = localDayKey(new Date(now.getFullYear(), now.getMonth(), 1));
+    return {
+      from: r.from || range.from || first,
+      to: r.to || range.to || localDayKey(now),
+    };
+  })();
+  useEffect(() => {
+    if (!supabase) return;
+    let alive = true;
+    setRows(null);
+    supabase
+      .rpc("sale_commission_report", {
+        p_from: bounds.from,
+        p_to: bounds.to,
+        p_group: group || null,
+        p_team: team || null,
+        p_referral: refId || null,
+      })
+      .then(({ data, error }) => {
+        if (!alive) return;
+        setErr(error ? error.message : "");
+        setRows(data || []);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [bounds.from, bounds.to, group, team, refId]);
+  const list = rows || [];
+  const sum = (k) => list.reduce((a, r) => a + Number(r[k] || 0), 0);
+  const usd = (v) =>
+    `$${Number(v || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const cbm = (v) =>
+    `${Number(v || 0).toLocaleString("en-US", { maximumFractionDigits: 3 })} m³`;
+  function download() {
+    const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const head = [
+      "Name",
+      "Code",
+      "Sale Group",
+      "Team",
+      "Total Customer",
+      "Parse Link Orders",
+      "Parse Link Amount",
+      "Parse Link Commission",
+      "Shipments",
+      "CBM",
+      "Shipment Commission",
+      "Total Commission",
+    ];
+    const body = list.map((r) => [
+      r.name,
+      r.code,
+      r.sale_group || "",
+      r.team || "",
+      r.customers,
+      r.pl_orders,
+      r.pl_amount,
+      r.pl_commission,
+      r.ship_orders,
+      r.ship_cbm,
+      r.ship_commission,
+      r.total_commission,
+    ]);
+    const blob = new Blob(
+      [
+        "\ufeff" +
+          [head, ...body].map((r) => r.map(esc).join(",")).join("\r\n"),
+      ],
+      { type: "text/csv;charset=utf-8" },
+    );
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `sale-commissions-${bounds.from}_${bounds.to}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+  const Card = ({ label, value, sub, tone = "slate" }) => (
+    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+        {label}
+      </div>
+      {rows === null ? (
+        <Skeleton className="mt-2 h-7 w-24" />
+      ) : (
+        <div
+          className={`mt-1 text-2xl font-extrabold tabular-nums ${tone === "green" ? "text-emerald-600" : "text-slate-900"}`}
+        >
+          {value}
+        </div>
+      )}
+      {sub && rows !== null && (
+        <div className="mt-0.5 text-xs text-slate-500">{sub}</div>
+      )}
+    </div>
+  );
+  const cols = [
+    "n",
+    "c",
+    "g",
+    "t",
+    "cu",
+    "pl",
+    "pla",
+    "plc",
+    "sh",
+    "cb",
+    "shc",
+    "tot",
+  ].map((k) => ({ key: k }));
+  return (
+    <div className="w-full min-w-0">
+      <div className="mb-5">
+        <h1 className="cb-page-title text-3xl font-extrabold tracking-tight text-slate-900">
+          {ownOnly ? "My Sales Overview" : "Sale Commissions"}
+        </h1>
+        <p className="mt-1 text-sm text-slate-500">
+          Completed Parse Link orders and Shipments of{" "}
+          {ownOnly ? "your" : "each sale's"} customers, with the commission
+          earned (monthly tiers).
+        </p>
+      </div>
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <DateRangeFilter label="Completed" value={range} onChange={setRange} />
+        {!ownOnly && (
+          <>
+            <div className="w-44">
+              <CbSelect
+                compact
+                value={group}
+                allowClear
+                clearLabel="All Sale Groups"
+                placeholder="All Sale Groups"
+                options={groups.map((g) => ({ value: g.name, label: g.name }))}
+                onChange={(v) => setGroup(v || "")}
+              />
+            </div>
+            <div className="w-44">
+              <CbSelect
+                compact
+                value={team}
+                allowClear
+                clearLabel="All Teams"
+                placeholder="All Teams"
+                options={teams.map((g) => ({ value: g.name, label: g.name }))}
+                onChange={(v) => setTeam(v || "")}
+              />
+            </div>
+            <div className="w-52">
+              <CbSelect
+                compact
+                searchable
+                value={refId}
+                allowClear
+                clearLabel="All Referrals"
+                placeholder="All Referrals"
+                options={refList.map((r) => ({
+                  value: r.id,
+                  label: `${r.name} (${r.code})`,
+                }))}
+                onChange={(v) => setRefId(v || "")}
+              />
+            </div>
+          </>
+        )}
+        <button
+          type="button"
+          onClick={download}
+          disabled={!list.length}
+          className="cbx-btn ml-auto"
+        >
+          <Icons.Download size={15} /> Download
+        </button>
+      </div>
+      {err && (
+        <div className="mb-3 rounded-xl bg-red-50 px-4 py-2 text-sm font-semibold text-red-700">
+          {err}
+        </div>
+      )}
+      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
+        <Card
+          label="Total Customers"
+          value={sum("customers")}
+          sub="with completed orders"
+        />
+        <Card
+          label="Parse Link"
+          value={sum("pl_orders")}
+          sub={`${usd(sum("pl_amount"))} completed`}
+        />
+        <Card
+          label="Parse Link Commission"
+          value={usd(sum("pl_commission"))}
+          tone="green"
+        />
+        <Card
+          label="Shipments"
+          value={sum("ship_orders")}
+          sub={cbm(sum("ship_cbm"))}
+        />
+        <Card
+          label="Shipment Commission"
+          value={usd(sum("ship_commission"))}
+          tone="green"
+        />
+        <Card
+          label="Total Commission"
+          value={usd(sum("total_commission"))}
+          tone="green"
+        />
+      </div>
+      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-4 py-2.5">Name</th>
+                <th className="px-4 py-2.5">Code</th>
+                <th className="px-4 py-2.5">Sale Group</th>
+                <th className="px-4 py-2.5">Team</th>
+                <th className="px-4 py-2.5 text-right">Customers</th>
+                <th className="px-4 py-2.5 text-right">Parse Link</th>
+                <th className="px-4 py-2.5 text-right">PL Amount</th>
+                <th className="px-4 py-2.5 text-right">PL Commission</th>
+                <th className="px-4 py-2.5 text-right">Shipments</th>
+                <th className="px-4 py-2.5 text-right">CBM</th>
+                <th className="px-4 py-2.5 text-right">Ship Commission</th>
+                <th className="px-4 py-2.5 text-right">Total</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {rows === null && <SkeletonTableRows rows={5} columns={cols} />}
+              {rows !== null && list.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={12}
+                    className="px-4 py-10 text-center text-slate-400"
+                  >
+                    No data for this filter.
+                  </td>
+                </tr>
+              )}
+              {list.map((r) => (
+                <tr key={r.referral_id}>
+                  <td className="px-4 py-3 font-semibold text-slate-900">
+                    {r.name}
+                  </td>
+                  <td className="px-4 py-3 font-mono text-xs text-slate-600">
+                    {r.code}
+                  </td>
+                  <td className="px-4 py-3 text-slate-600">
+                    {r.sale_group || "—"}
+                  </td>
+                  <td className="px-4 py-3 text-slate-600">{r.team || "—"}</td>
+                  <td className="px-4 py-3 text-right tabular-nums">
+                    {r.customers}
+                  </td>
+                  <td className="px-4 py-3 text-right tabular-nums">
+                    {r.pl_orders}
+                  </td>
+                  <td className="px-4 py-3 text-right tabular-nums">
+                    {usd(r.pl_amount)}
+                  </td>
+                  <td className="px-4 py-3 text-right tabular-nums">
+                    {usd(r.pl_commission)}
+                  </td>
+                  <td className="px-4 py-3 text-right tabular-nums">
+                    {r.ship_orders}
+                  </td>
+                  <td className="px-4 py-3 text-right tabular-nums">
+                    {Number(r.ship_cbm).toLocaleString("en-US", {
+                      maximumFractionDigits: 3,
+                    })}
+                  </td>
+                  <td className="px-4 py-3 text-right tabular-nums">
+                    {usd(r.ship_commission)}
+                  </td>
+                  <td className="px-4 py-3 text-right font-bold tabular-nums text-emerald-700">
+                    {usd(r.total_commission)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <p className="mt-3 text-xs text-slate-500">
+        Commission is counted on the month the order became Complete. Tiers are
+        set per Sale Group in Settings → Commissions.
+      </p>
+    </div>
+  );
+}
+
+function ReferralsPage() {
+  const { user } = useAuth();
+  const canEdit = hasPermission(user, "customer.edit");
+  const { rows, loading, reload } = useReferrals(true);
+  const { groups: saleGroups, teams: saleTeams, reloadLists } = useSaleLists();
+  const [listModal, setListModal] = useState(null); // "group" | "team"
+  const [counts, setCounts] = useState({});
+  const [q, setQ] = useState("");
+  const [modal, setModal] = useState(null); // null | {} | row
+  const [busyId, setBusyId] = useState(null);
+  const [staffName, setStaffName] = useState({});
+  useEffect(() => {
+    if (!supabase) return;
+    supabase
+      .from("users")
+      .select("id,name")
+      .then(({ data }) => {
+        const m = {};
+        (data || []).forEach((u) => (m[u.id] = u.name));
+        setStaffName(m);
+      });
+  }, []);
+  useEffect(() => {
+    if (!supabase) return;
+    supabase.rpc("referral_customer_counts").then(({ data }) => {
+      const m = {};
+      (data || []).forEach((r) => (m[r.referral_id] = Number(r.customers)));
+      setCounts(m);
+    });
+  }, [rows]);
+  const list = rows.filter((r) => {
+    const t = q.trim().toLowerCase();
+    return (
+      !t ||
+      [r.name, r.code, r.segment, r.team].some((v) =>
+        String(v || "")
+          .toLowerCase()
+          .includes(t),
+      )
+    );
+  });
+  async function toggle(r) {
+    setBusyId(r.id);
+    const { error } = await supabase
+      .from("referrals")
+      .update({ status: r.status === "active" ? "inactive" : "active" })
+      .eq("id", r.id);
+    setBusyId(null);
+    if (error)
+      return emitCBToast("err", "Cannot update referral", error.message);
+    emitCBToast(
+      "ok",
+      r.status === "active" ? "Referral deactivated" : "Referral activated",
+      `${r.name} (${r.code})`,
+    );
+    reload();
+  }
+  return (
+    <div className="w-full min-w-0">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="cb-page-title text-3xl font-extrabold tracking-tight text-slate-900">
+            Referrals
+          </h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Codes for sale staff. Customers without a code belong to the company
+            referral automatically.
+          </p>
+        </div>
+        {canEdit && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setListModal("group")}
+              className="cbx-btn"
+            >
+              <Icons.Layers size={15} /> Sale Groups
+            </button>
+            <button
+              type="button"
+              onClick={() => setListModal("team")}
+              className="cbx-btn"
+            >
+              <Icons.Users size={15} /> Teams
+            </button>
+            <button
+              type="button"
+              onClick={() => setModal({})}
+              className="cbx-btn bg-blue-600 text-white border-transparent hover:bg-blue-700"
+            >
+              <Icons.Plus size={16} /> New Referral
+            </button>
+          </div>
+        )}
+      </div>
+      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex items-center gap-2 border-b border-slate-100 p-3">
+          <div className="h-10 w-72 overflow-hidden rounded-lg border border-slate-300 bg-white">
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search name, code or segment…"
+              className="h-10 w-full bg-transparent px-3 text-sm outline-none"
+            />
+          </div>
+          <span className="ml-auto text-xs text-slate-500">
+            {list.length} referral(s)
+          </span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-4 py-2.5">Name</th>
+                <th className="px-4 py-2.5">Code</th>
+                <th className="px-4 py-2.5">Sale Group</th>
+                <th className="px-4 py-2.5">Team</th>
+                <th className="px-4 py-2.5">Staff</th>
+                <th className="px-4 py-2.5 text-right">Customers</th>
+                <th className="px-4 py-2.5">Status</th>
+                <th className="px-4 py-2.5 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {loading && (
+                <SkeletonTableRows
+                  rows={5}
+                  columns={[
+                    { key: "n" },
+                    { key: "c" },
+                    { key: "g" },
+                    { key: "t" },
+                    { key: "s" },
+                    { key: "k" },
+                    { key: "st", status: true },
+                    { key: "a" },
+                  ]}
+                />
+              )}
+              {!loading && list.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={8}
+                    className="px-4 py-10 text-center text-slate-400"
+                  >
+                    No referrals found.
+                  </td>
+                </tr>
+              )}
+              {list.map((r) => (
+                <tr
+                  key={r.id}
+                  className={r.status !== "active" ? "opacity-60" : ""}
+                >
+                  <td className="px-4 py-3 font-semibold text-slate-900">
+                    {r.name}
+                    {r.is_company && (
+                      <span className="ml-2 rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700">
+                        Default
+                      </span>
+                    )}
+                    {r.note && (
+                      <div className="text-xs font-normal text-slate-400">
+                        {r.note}
+                      </div>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 font-mono text-[13px] text-slate-700">
+                    {r.code}
+                  </td>
+                  <td className="px-4 py-3 text-slate-600">
+                    {r.segment || "—"}
+                  </td>
+                  <td className="px-4 py-3 text-slate-600">{r.team || "—"}</td>
+                  <td className="px-4 py-3 text-slate-600">
+                    {staffName[r.user_id] || "—"}
+                  </td>
+                  <td className="px-4 py-3 text-right font-semibold tabular-nums">
+                    {(counts[r.id] || 0).toLocaleString("en-US")}
+                  </td>
+                  <td className="px-4 py-3">
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${r.status === "active" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}
+                    >
+                      {r.status === "active" ? "Active" : "Inactive"}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    {canEdit && (
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          title="Edit"
+                          onClick={() => setModal(r)}
+                          className="grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-blue-50 hover:text-blue-700"
+                        >
+                          <Icons.Pencil size={15} />
+                        </button>
+                        {!r.is_company && (
+                          <button
+                            type="button"
+                            disabled={busyId === r.id}
+                            onClick={() => toggle(r)}
+                            className="h-8 rounded-lg border border-slate-200 px-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                          >
+                            {r.status === "active" ? "Deactivate" : "Activate"}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {modal && (
+        <ReferralFormModal
+          row={modal}
+          teams={saleTeams}
+          groups={saleGroups}
+          onClose={() => setModal(null)}
+          onSaved={reload}
+        />
+      )}
+      {listModal && (
+        <SaleListModal
+          kind={listModal}
+          items={listModal === "group" ? saleGroups : saleTeams}
+          onClose={() => setListModal(null)}
+          onChanged={reloadLists}
+        />
+      )}
+    </div>
+  );
+}
+
+// Referral line on Customer Detail: shows the referral and lets staff move the
+// customer to another (active) referral.
+function CustomerReferralRow({ cust, canEdit, onSaved }) {
+  const { rows } = useReferrals(false);
+  const [busy, setBusy] = useState(false);
+  const [all, setAll] = useState(null);
+  useEffect(() => {
+    if (!supabase || !cust.referral_id) return;
+    supabase
+      .from("referrals")
+      .select("id,name,code,status")
+      .eq("id", cust.referral_id)
+      .maybeSingle()
+      .then(({ data }) => setAll(data || null));
+  }, [cust.referral_id]);
+  const current = all || rows.find((r) => r.id === cust.referral_id) || null;
+  const options = [...rows];
+  if (current && !options.some((r) => r.id === current.id))
+    options.unshift(current);
+  async function change(e) {
+    const next = e.target.value;
+    if (!next || next === cust.referral_id || !supabase) return;
+    setBusy(true);
+    const { error } = await supabase
+      .from("customers")
+      .update({ referral_id: next })
+      .eq("id", cust.id);
+    setBusy(false);
+    if (error)
+      return emitCBToast("err", "Cannot change Referral", error.message);
+    const r = options.find((x) => x.id === next);
+    onSaved(next);
+    emitCBToast(
+      "ok",
+      "Referral updated",
+      `${fmtCustomerId(cust.customer_code)} → ${r ? `${r.name} (${r.code})` : ""}`,
+    );
+  }
+  return (
+    <div className="flex items-center justify-between gap-3 py-1 text-[13px]">
+      <span className="shrink-0 text-slate-500">Referral</span>
+      {canEdit ? (
+        <select
+          value={cust.referral_id || ""}
+          onChange={change}
+          disabled={busy || !options.length}
+          className="h-8 min-w-0 max-w-[190px] rounded-lg border border-slate-200 bg-white px-2 text-[13px] font-semibold disabled:opacity-60"
+        >
+          {!cust.referral_id && <option value="">—</option>}
+          {options.map((r) => (
+            <option key={r.id} value={r.id}>
+              {r.name} ({r.code})
+            </option>
+          ))}
+        </select>
+      ) : (
+        <b className="text-right">
+          {current ? `${current.name} (${current.code})` : "—"}
+        </b>
+      )}
+    </div>
+  );
+}
+
 function TelegramBotsPage() {
   const { user } = useAuth();
   const canManage = hasPermission(user, "role.manage");
@@ -67517,7 +68893,38 @@ function RoleColorPicker({ value, tier, onChange, disabled }) {
   );
 }
 
+// Role Management: Roles + the Referral codes of sale staff (managed together).
 function RoleManagementPage() {
+  const [sp, setSp] = useSearchParams();
+  const { user } = useAuth();
+  const canRef = hasPermission(user, "customer.view");
+  const tab = sp.get("tab") === "referrals" && canRef ? "referrals" : "roles";
+  const go = (t) => setSp(t === "roles" ? {} : { tab: t }, { replace: true });
+  return (
+    <div className="space-y-4">
+      {canRef && (
+        <div className="inline-flex rounded-xl bg-slate-100 p-1">
+          {[
+            ["roles", "Roles & Permissions"],
+            ["referrals", "Referrals"],
+          ].map(([k, l]) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => go(k)}
+              className={`rounded-lg px-4 py-1.5 text-sm font-semibold transition ${tab === k ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
+            >
+              {l}
+            </button>
+          ))}
+        </div>
+      )}
+      {tab === "referrals" ? <ReferralsPage /> : <RoleManagementRoles />}
+    </div>
+  );
+}
+
+function RoleManagementRoles() {
   const { user } = useAuth();
   const roles = useRoles();
   const canManage = hasPermission(user, "role.manage");
@@ -72668,7 +74075,7 @@ function AirShipmentsPage() {
               ) : !filtered.length ? (
                 <tr>
                   <td
-                    colSpan={6}
+                    colSpan={7}
                     className="px-4 py-10 text-center text-slate-400"
                   >
                     No AIR shipments found.
@@ -78409,7 +79816,10 @@ function CnOrdersPage() {
   // page loads. Search, the computed-status dropdown, the TK list and the
   // Finance tab still need every row, so they switch to the full client-side
   // load on demand (and reuse it until something changes).
-  const serverMode = !!supabase && activeTab === "orders" && !q && !status;
+  const refData = useReferralFilterData();
+  const [refFilter, setRefFilter] = useState("");
+  const serverMode =
+    !!supabase && activeTab === "orders" && !q && !status && !refFilter;
   // Search (Enter / icon) on the Orders tab reads the matching orders straight
   // from the database instead of loading every order first.
   const liveOn = !!supabase && activeTab === "orders" && !!q.trim() && !status;
@@ -78926,10 +80336,16 @@ function CnOrdersPage() {
       (!q || matchOrderQ(r)) &&
       (!status || cnStaffTableStatus(r) === status) &&
       (!pay || r.payment_status === pay) &&
+      (!refFilter || refData.byCustomer[r.customer_id] === refFilter) &&
       (!quickTest || quickTest(r)) &&
       dateInRange(r.created_at, dateRange),
   );
-  const shownOrders = liveOn && liveRows ? liveRows : filtered;
+  const shownOrders0 = liveOn && liveRows ? liveRows : filtered;
+  const shownOrders = refFilter
+    ? shownOrders0.filter(
+        (r) => refData.byCustomer[r.customer_id] === refFilter,
+      )
+    : shownOrders0;
   // Finance totals follow the active filters (e.g. a date range = monthly P&L).
   const finRows = activeTab === "finance" ? filtered : rows;
   const totalOrderValue = finRows.reduce(
@@ -79166,11 +80582,13 @@ function CnOrdersPage() {
   const dateActive = !!(dateRange.preset || dateRange.from || dateRange.to);
   const hasFilters = !!(
     q ||
+    refFilter ||
     dateActive ||
     (activeTab === "tks" ? tkStatus : status || pay || quick)
   );
   const clearFilters = () => {
     setQ("");
+    setRefFilter("");
     setStatus("");
     setPay("");
     setTkStatus("");
@@ -80132,6 +81550,19 @@ function CnOrdersPage() {
             </>
           )}
           <CNDateRangeFilter value={dateRange} onChange={setDateRange} />
+          {activeTab !== "tks" && (
+            <ChipSelect
+              icon="UserCheck"
+              label="Referral"
+              value={refFilter}
+              onChange={(v) => {
+                setRefFilter(v || "");
+                setPage(0);
+              }}
+              clearLabel="All Referrals"
+              options={refData.options}
+            />
+          )}
           {(hasFilters || qDraft) && (
             <button
               type="button"
@@ -85263,7 +86694,7 @@ function SlaChangeLogPanel({ notify }) {
             {loading && (
               <tr>
                 <td
-                  colSpan={6}
+                  colSpan={7}
                   className="px-6 py-8 text-center text-slate-400"
                 >
                   Loading...
@@ -85273,7 +86704,7 @@ function SlaChangeLogPanel({ notify }) {
             {!loading && rows.length === 0 && (
               <tr>
                 <td
-                  colSpan={6}
+                  colSpan={7}
                   className="px-6 py-8 text-center text-slate-400"
                 >
                   No SLA changes recorded yet.
@@ -86976,6 +88407,402 @@ function SlaNotificationSettingsPanel({ notify }) {
 // Needs customer_push.sql. Each event can be switched on/off and its message
 // edited (Khmer + English). {tk} {amount} {order} {count} are replaced per alert.
 // ---------------------------------------------------------------------
+// ------------------------------------------------------------
+// Settings → Commissions. Monthly commission tiers per segment (B2B / B2C).
+// Parse Link: a tier applies when BOTH the monthly customers AND the monthly
+// completed-order amount reach the tier. Shipment: $ per CBM by monthly CBM.
+// ------------------------------------------------------------
+function CommissionTierModal({ kind, segment, row, onClose, onSaved }) {
+  const isNew = !row?.id;
+  const isPl = kind === "parse_link";
+  const [f, setF] = useState({
+    rate: row?.rate ?? "",
+    min_customers: row?.min_customers ?? "",
+    min_amount: row?.min_amount ?? "",
+    min_cbm: row?.min_cbm ?? "",
+  });
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.value }));
+  async function submit(e) {
+    e?.preventDefault?.();
+    const rate = Number(f.rate);
+    if (f.rate === "" || !Number.isFinite(rate) || rate < 0)
+      return setErr(
+        isPl ? "Enter the rate (%)." : "Enter the rate ($ per CBM).",
+      );
+    const payload = { kind, segment, rate };
+    if (isPl) {
+      const c = Number(f.min_customers);
+      const a = Number(f.min_amount);
+      if (f.min_customers === "" || !Number.isInteger(c) || c < 0)
+        return setErr("Total customers must be a whole number (0 or more).");
+      if (f.min_amount === "" || !Number.isFinite(a) || a < 0)
+        return setErr("Amount must be 0 or more.");
+      payload.min_customers = c;
+      payload.min_amount = a;
+    } else {
+      const cbm = Number(f.min_cbm);
+      if (f.min_cbm === "" || !Number.isFinite(cbm) || cbm < 0)
+        return setErr("CBM must be 0 or more.");
+      payload.min_cbm = cbm;
+    }
+    setBusy(true);
+    setErr("");
+    const { error } = isNew
+      ? await supabase.from("commission_tiers").insert(payload)
+      : await supabase
+          .from("commission_tiers")
+          .update(payload)
+          .eq("id", row.id);
+    setBusy(false);
+    if (error) return setErr(error.message);
+    emitCBToast(
+      "ok",
+      isNew ? "Tier created" : "Tier updated",
+      `${segment} · ${isPl ? "Parse Link" : "Shipment"}`,
+    );
+    onSaved();
+    onClose();
+  }
+  return (
+    <CrModalShell
+      title={`${isNew ? "New" : "Edit"} ${isPl ? "Parse Link" : "Shipment"} tier · ${segment}`}
+      subtitle={
+        isPl
+          ? "Applies when the sale reaches BOTH the customers and the amount in a month."
+          : "Applies when the sale's completed shipments reach this CBM in a month."
+      }
+      onClose={onClose}
+      busy={busy}
+      error={err}
+      footer={
+        <>
+          <button
+            type="submit"
+            form="commission-tier-form"
+            disabled={busy}
+            className={CR_BTN_PRIMARY}
+          >
+            {busy ? (
+              <Icons.Loader2 size={15} className="animate-spin" />
+            ) : (
+              <Icons.Check size={15} />
+            )}
+            {busy ? "Saving..." : isNew ? "Create" : "Save"}
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={busy}
+            className={CR_BTN_GHOST}
+          >
+            <Icons.X size={14} />
+            Cancel
+          </button>
+        </>
+      }
+    >
+      <form id="commission-tier-form" onSubmit={submit} className="space-y-5">
+        <CrField label={isPl ? "Rate (%)" : "Rate ($ per CBM)"} required>
+          <input
+            autoFocus
+            type="number"
+            min="0"
+            step="0.0001"
+            style={WTU_NO_RING}
+            className={CR_FIELD}
+            value={f.rate}
+            onChange={set("rate")}
+          />
+        </CrField>
+        {isPl ? (
+          <>
+            <CrField label="Total customers (per month)" required>
+              <input
+                type="number"
+                min="0"
+                step="1"
+                style={WTU_NO_RING}
+                className={CR_FIELD}
+                value={f.min_customers}
+                onChange={set("min_customers")}
+              />
+            </CrField>
+            <CrField label="Amount in USD (per month)" required>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                style={WTU_NO_RING}
+                className={CR_FIELD}
+                value={f.min_amount}
+                onChange={set("min_amount")}
+              />
+            </CrField>
+          </>
+        ) : (
+          <CrField label="CBM (per month)" required>
+            <input
+              type="number"
+              min="0"
+              step="0.001"
+              style={WTU_NO_RING}
+              className={CR_FIELD}
+              value={f.min_cbm}
+              onChange={set("min_cbm")}
+            />
+          </CrField>
+        )}
+      </form>
+    </CrModalShell>
+  );
+}
+
+function CommissionSettingsPanel({ notify }) {
+  const { user } = useAuth();
+  const canEdit = hasPermission(user, "settings.edit");
+  const [kind, setKind] = useState("parse_link");
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [modal, setModal] = useState(null); // { segment, row }
+  const [tick, setTick] = useState(0);
+  const [refGroups, setRefGroups] = useState([]);
+  useEffect(() => {
+    if (!supabase) return;
+    supabase
+      .from("sale_groups")
+      .select("name")
+      .then(({ data }) =>
+        setRefGroups([
+          ...new Set((data || []).map((r) => r.name).filter(Boolean)),
+        ]),
+      );
+  }, [tick]);
+  useEffect(() => {
+    let alive = true;
+    if (!supabase) {
+      setLoading(false);
+      return undefined;
+    }
+    supabase
+      .from("commission_tiers")
+      .select("*")
+      .order("rate", { ascending: true })
+      .then(({ data, error }) => {
+        if (!alive) return;
+        if (error) notify?.("Cannot load commissions", error.message, "err");
+        setRows(data || []);
+        setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [tick]);
+  const isPl = kind === "parse_link";
+  const groupNames = [
+    ...new Set([...refGroups, ...rows.map((r) => r.segment)]),
+  ].sort();
+  async function remove(r) {
+    const ok = await confirmDialog({
+      title: "Delete this tier?",
+      message: isPl
+        ? `${r.rate}% tier (${r.min_customers} customers, $${Number(r.min_amount).toLocaleString("en-US")}) will be removed.`
+        : `$${r.rate} per CBM tier (${r.min_cbm} CBM) will be removed.`,
+      confirmText: "Delete",
+      cancelText: "Cancel",
+    });
+    if (!ok) return;
+    const { error } = await supabase
+      .from("commission_tiers")
+      .delete()
+      .eq("id", r.id);
+    if (error) return emitCBToast("err", "Cannot delete tier", error.message);
+    emitCBToast("ok", "Tier deleted", `${r.segment}`);
+    setTick((n) => n + 1);
+  }
+  const money = (v) =>
+    `$${Number(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const SegCard = ({ segment }) => {
+    const list = rows
+      .filter((r) => r.kind === kind && r.segment === segment)
+      .sort((a, b) => Number(a.rate) - Number(b.rate));
+    return (
+      <section className="rounded-2xl border border-slate-200 bg-white">
+        <div className="flex items-center justify-between gap-3 px-5 py-4">
+          <div className="flex items-center gap-2">
+            <h3 className="text-base font-bold text-slate-900">
+              Sale Group {segment}
+            </h3>
+            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+              {segment}
+            </span>
+          </div>
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => setModal({ segment, row: null })}
+              className="cbx-btn bg-blue-600 text-white border-transparent hover:bg-blue-700"
+            >
+              <Icons.Plus size={15} /> Create
+            </button>
+          )}
+        </div>
+        <div className="overflow-x-auto border-t border-slate-100">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-5 py-2.5">Rate</th>
+                {isPl ? (
+                  <>
+                    <th className="px-5 py-2.5">Total customer</th>
+                    <th className="px-5 py-2.5">Amount</th>
+                  </>
+                ) : (
+                  <th className="px-5 py-2.5">CBM</th>
+                )}
+                <th className="px-5 py-2.5 text-right" />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {!loading && list.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={isPl ? 4 : 3}
+                    className="px-5 py-8 text-center text-slate-400"
+                  >
+                    No tiers yet.
+                  </td>
+                </tr>
+              )}
+              {list.map((r) => (
+                <tr key={r.id}>
+                  <td className="px-5 py-3 font-semibold text-slate-900">
+                    {isPl
+                      ? `${Number(r.rate)}%`
+                      : `$${Number(r.rate).toFixed(2)}`}
+                  </td>
+                  {isPl ? (
+                    <>
+                      <td className="px-5 py-3 tabular-nums">
+                        {r.min_customers}
+                      </td>
+                      <td className="px-5 py-3 tabular-nums">
+                        {money(r.min_amount)}
+                      </td>
+                    </>
+                  ) : (
+                    <td className="px-5 py-3 tabular-nums">
+                      {Number(r.min_cbm)} m³
+                    </td>
+                  )}
+                  <td className="px-5 py-3 text-right">
+                    {canEdit && (
+                      <div className="inline-flex gap-1">
+                        <button
+                          type="button"
+                          title="Edit"
+                          onClick={() => setModal({ segment, row: r })}
+                          className="grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-blue-50 hover:text-blue-700"
+                        >
+                          <Icons.Pencil size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          title="Delete"
+                          onClick={() => remove(r)}
+                          className="grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-600"
+                        >
+                          <Icons.Trash2 size={15} />
+                        </button>
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    );
+  };
+  return (
+    <>
+      <div className="border-b border-slate-100 px-6 py-5">
+        <h2 className="text-lg font-bold text-slate-900">Commissions</h2>
+        <p className="mt-1 text-sm text-slate-500">
+          Monthly commission tiers for Parse Link and Shipment, counted when the
+          order is Complete. Each Sale Group is the name given on the Referral
+          (e.g. CS-001).
+        </p>
+      </div>
+      <div className="space-y-4 p-6">
+        <div className="inline-flex rounded-xl bg-slate-100 p-1">
+          {[
+            ["parse_link", "Parse Link"],
+            ["shipment", "Shipment"],
+          ].map(([k, l]) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setKind(k)}
+              className={`rounded-lg px-4 py-1.5 text-sm font-semibold transition ${kind === k ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
+            >
+              {l}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-slate-500">
+          {isPl
+            ? "A tier applies only when BOTH the monthly total customers AND the monthly amount are reached. The highest matching rate is used."
+            : "The highest tier whose monthly CBM is reached gives the $ per CBM rate."}
+        </p>
+        {loading && (
+          <SkeletonRegion label="Loading commissions…" className="space-y-4">
+            {[0, 1].map((i) => (
+              <div
+                key={i}
+                className="rounded-2xl border border-slate-200 bg-white"
+              >
+                <div className="flex items-center justify-between px-5 py-4">
+                  <Skeleton className="h-5 w-40" delay={i * 80} />
+                  <Skeleton className="h-9 w-24 rounded-xl" delay={i * 80} />
+                </div>
+                <div className="space-y-3 border-t border-slate-100 px-5 py-4">
+                  {[0, 1, 2].map((j) => (
+                    <Skeleton
+                      key={j}
+                      className="h-3.5"
+                      style={{ width: skWidth(i + j) }}
+                      delay={j * 70}
+                    />
+                  ))}
+                </div>
+              </div>
+            ))}
+          </SkeletonRegion>
+        )}
+        {groupNames.length === 0 && !loading && (
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-10 text-center text-sm text-slate-500">
+            No Sale Group yet. Create one in Customers → Referrals → Sale Groups
+            (e.g. CS-001); it then appears here.
+          </div>
+        )}
+        {!loading && groupNames.map((g) => <SegCard key={g} segment={g} />)}
+      </div>
+      {modal && (
+        <CommissionTierModal
+          kind={kind}
+          segment={modal.segment}
+          row={modal.row}
+          onClose={() => setModal(null)}
+          onSaved={() => setTick((n) => n + 1)}
+        />
+      )}
+    </>
+  );
+}
+
 function CustomerPushSettingsPanel({ notify }) {
   const { user } = useAuth();
   const [rows, setRows] = useState(null);
@@ -87422,6 +89249,7 @@ function SettingsPage() {
     ["company", "Company Profile", Icons.Building2],
     ["support", "Help & Support", Icons.Headset],
     ["shipping", "Shipping & Pricing", Icons.BadgeDollarSign],
+    ["commissions", "Commissions", Icons.PieChart || Icons.BadgeDollarSign],
     ["history", "Policy History", Icons.History],
     ["label", "Print Label", Icons.Printer],
     ["slaTransport", "Transport SLA", Icons.Truck],
@@ -87446,7 +89274,10 @@ function SettingsPage() {
     settings.company.logoUrl || settings.company.logoDataUrl || "";
 
   // ---- Layout helpers (plain functions, NOT components, so inputs keep focus) ----
-  const showSave = !String(tab).startsWith("sla") && tab !== "pushCustomer";
+  const showSave =
+    !String(tab).startsWith("sla") &&
+    tab !== "pushCustomer" &&
+    tab !== "commissions";
   const reload = async () => {
     if (supabase) {
       try {
@@ -88060,6 +89891,7 @@ function SettingsPage() {
             <SlaRulesPanel kind="warehouse" notify={notify} />
           )}
           {tab === "slaLog" && <SlaChangeLogPanel notify={notify} />}
+          {tab === "commissions" && <CommissionSettingsPanel notify={notify} />}
           {tab === "slaNotif" && (
             <SlaNotificationSettingsPanel notify={notify} />
           )}
@@ -97874,6 +99706,153 @@ async function setStaffDisabled(row, updateRow) {
   }
 }
 
+function StaffReferralSection({ userId, canEdit }) {
+  const [refs, setRefs] = useState([]);
+  const [loaded, setLoaded] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [team, setTeam] = useState("");
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!supabase || !userId) return;
+    supabase
+      .from("referrals")
+      .select("id,name,code,segment,team,user_id,is_company,status")
+      .eq("is_company", false)
+      .order("name")
+      .then(({ data }) => {
+        setRefs(data || []);
+        setLoaded(true);
+      });
+  }, [userId, tick]);
+  const mine = refs.find((r) => r.user_id === userId) || null;
+  useEffect(() => {
+    setTeam(mine?.team || "");
+  }, [mine?.id, mine?.team]);
+  const options = refs.filter(
+    (r) => r.user_id === userId || (!r.user_id && r.status === "active"),
+  );
+  const [teamList, setTeamList] = useState([]);
+  useEffect(() => {
+    if (!supabase) return;
+    supabase
+      .from("sale_teams")
+      .select("name")
+      .order("name")
+      .then(({ data }) => setTeamList((data || []).map((t) => t.name)));
+  }, []);
+  async function pick(id) {
+    setBusy(true);
+    try {
+      if (mine) {
+        const { error } = await supabase
+          .from("referrals")
+          .update({ user_id: null })
+          .eq("id", mine.id);
+        if (error) throw error;
+      }
+      if (id) {
+        const { error } = await supabase
+          .from("referrals")
+          .update({ user_id: userId })
+          .eq("id", id);
+        if (error) throw error;
+      }
+      emitCBToast(
+        "ok",
+        "Referral updated",
+        id
+          ? "Referral linked to this user."
+          : "Referral removed from this user.",
+      );
+    } catch (e) {
+      emitCBToast("err", "Cannot update referral", e.message || String(e));
+    }
+    setBusy(false);
+    setTick((n) => n + 1);
+  }
+  async function saveTeam(value) {
+    if (!mine) return;
+    const v = String(value || "").trim();
+    if (v === (mine.team || "")) return;
+    setBusy(true);
+    const { error } = await supabase
+      .from("referrals")
+      .update({ team: v || null })
+      .eq("id", mine.id);
+    setBusy(false);
+    if (error) return emitCBToast("err", "Cannot update team", error.message);
+    emitCBToast("ok", v ? "Team updated" : "Removed from team", v || mine.name);
+    setTick((n) => n + 1);
+  }
+  return (
+    <section className="pt-6 border-t border-slate-100">
+      <h2 className="text-sm font-bold text-slate-900 mb-4">
+        Team &amp; Referral
+      </h2>
+      {!loaded ? (
+        <SkeletonRegion
+          label="Loading referral…"
+          className="grid grid-cols-1 gap-4 md:grid-cols-2"
+        >
+          {[0, 1, 2].map((i) => (
+            <div key={i}>
+              <Skeleton className="mb-1.5 h-3 w-20" delay={i * 70} />
+              <Skeleton className="h-11 w-full rounded-xl" delay={i * 70} />
+            </div>
+          ))}
+        </SkeletonRegion>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <div className="text-xs font-semibold text-slate-500 mb-1.5">
+              Referral
+            </div>
+            <CbSelect
+              compact
+              value={mine?.id || ""}
+              disabled={!canEdit || busy}
+              allowClear
+              clearLabel="— None —"
+              placeholder="— None —"
+              options={options.map((r) => ({
+                value: r.id,
+                label: `${r.name} (${r.code})`,
+              }))}
+              onChange={(v) => pick(v || "")}
+            />
+            <div className="mt-1 text-[11px] text-slate-400">
+              Create new referral codes in Customers → Referrals.
+            </div>
+          </div>
+          <div>
+            <div className="text-xs font-semibold text-slate-500 mb-1.5">
+              Sale Group
+            </div>
+            <div className="min-h-[44px] flex items-center rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 text-sm text-slate-800">
+              {mine?.segment || <span className="text-slate-400">—</span>}
+            </div>
+          </div>
+          <div>
+            <div className="text-xs font-semibold text-slate-500 mb-1.5">
+              Team
+            </div>
+            <CbSelect
+              compact
+              value={team}
+              disabled={!canEdit || busy || !mine}
+              allowClear
+              clearLabel="Remove from team"
+              placeholder={mine ? "— None —" : "Select a Referral first"}
+              options={teamList.map((t) => ({ value: t, label: t }))}
+              onChange={(v) => saveTeam(v || "")}
+            />
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function StaffField({ label, children }) {
   return (
     <div>
@@ -98274,6 +100253,10 @@ function StaffDetailPage() {
               )}
             </div>
           </section>
+          <StaffReferralSection
+            userId={row.id}
+            canEdit={canEdit && hasPermission(user, "customer.edit")}
+          />
         </div>
       </div>
 
@@ -100201,6 +102184,16 @@ function CustomerDetailPage() {
                 label="Date of Birth"
                 icon="Cake"
                 value={cust.date_of_birth || "—"}
+              />
+              <CustomerReferralRow
+                cust={cust}
+                canEdit={hasPermission(user, "customer.edit")}
+                onSaved={(id) =>
+                  setState((st) => ({
+                    ...st,
+                    cust: { ...st.cust, referral_id: id },
+                  }))
+                }
               />
               <CustomerRoleRow
                 cust={cust}
@@ -112764,7 +114757,7 @@ function FeeRatesModal({ open, onClose }) {
               {loading && (
                 <tr>
                   <td
-                    colSpan={6}
+                    colSpan={7}
                     className="px-4 py-6 text-center text-slate-500"
                   >
                     Loading...
@@ -112774,7 +114767,7 @@ function FeeRatesModal({ open, onClose }) {
               {!loading && pageRows.length === 0 && (
                 <tr>
                   <td
-                    colSpan={6}
+                    colSpan={7}
                     className="px-4 py-6 text-center text-slate-500"
                   >
                     No rates yet. Press Create to add one.
@@ -113687,7 +115680,7 @@ function DeliverySalesReport({ rows, onClose }) {
             {!data.length && (
               <tr>
                 <td
-                  colSpan={6}
+                  colSpan={7}
                   className="text-center text-[15px] text-slate-600 py-8"
                 >
                   No delivered orders in this range
@@ -115703,6 +117696,27 @@ const CR_BTN_PRIMARY =
   "inline-flex h-11 items-center gap-1.5 rounded-lg bg-blue-600 px-7 text-sm font-bold text-white transition hover:bg-blue-700 disabled:opacity-40";
 const CR_BTN_GHOST =
   "inline-flex h-11 items-center gap-1.5 rounded-lg border border-slate-300 px-5 text-sm font-semibold text-slate-900 shadow-sm transition hover:bg-slate-50 disabled:opacity-50";
+
+function CrField({ label, required, optional, hint, htmlFor, children }) {
+  return (
+    <div>
+      <div className="mb-2 flex items-baseline justify-between">
+        <label
+          className="text-[15px] font-semibold text-slate-900"
+          htmlFor={htmlFor}
+        >
+          {label}
+          {required && <span className="ml-1 text-red-500">*</span>}
+        </label>
+        {optional && <span className="text-sm text-slate-500">optional</span>}
+      </div>
+      {children}
+      {hint && (
+        <p className="mt-2 text-sm leading-relaxed text-slate-600">{hint}</p>
+      )}
+    </div>
+  );
+}
 
 function CrModalShell({
   title,
@@ -126680,6 +128694,14 @@ function AdminApp() {
                 path="/customer-features"
                 element={<CustomerFeaturesPage />}
               />
+              <Route
+                path="/referrals"
+                element={<Navigate to="/roles?tab=referrals" replace />}
+              />
+              <Route
+                path="/sale-commissions"
+                element={<SaleCommissionsPage />}
+              />
               <Route path="/telegram-bots" element={<TelegramBotsPage />} />
               <Route path="/banners" element={<BannerManagementPage />} />
               <Route path="/announcements" element={<AnnouncementPage />} />
@@ -127102,6 +129124,14 @@ html.cb-admin-dark .cb-app :is(input,select,textarea){color:var(--cbx-text,#e2e8
 :root{--jz-font-xs:12px;--jz-font-sm:13px;--jz-font-body:14px;--jz-font-control:14px;--jz-font-section:18px;--jz-font-page:26px;--cbx-side-w:264px;}
 .cb-app{height:100dvh;min-height:0;background:var(--cbx-page);font-size:14px;line-height:1.6;}
 .cb-app main{padding:24px;scrollbar-gutter:stable;}
+/* Readability (v1.10.1): small text slightly larger and secondary text darker, matching the Delivery page */
+.cb-app main .text-xs{font-size:13px;line-height:1.5;}
+.cb-app main .text-\[11px\]{font-size:12px;}
+.cb-app main .text-\[10px\]{font-size:11px;}
+.cb-app main .text-slate-400{color:#64748b;}
+.cb-app main .text-slate-500{color:#475569;}
+.cb-app main .text-slate-600{color:#334155;}
+.cb-app main :is(th){color:#475569;}
 .cb-page-enter{width:100%;min-width:0;margin-inline:auto;}
 .cb-page-enter.is-settings{max-width:1120px;}
 .cb-app :is(h1,.cb-page-title,.cbx-page-title){font-size:26px;line-height:1.35;letter-spacing:-.02em;}
