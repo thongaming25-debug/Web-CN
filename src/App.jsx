@@ -3363,11 +3363,6 @@ const NAV_SECTIONS = [
         icon: "BarChart3",
         path: "/overview",
       },
-      {
-        label: "Sale Commissions",
-        icon: "BadgeDollarSign",
-        path: "/sale-commissions",
-      },
     ],
   },
   {
@@ -3559,10 +3554,6 @@ const PERMISSION_GROUPS = [
       ["customer.restore", "Restore Archived Customer"],
       ["customer.phone_change", "Change Customer Phone Number"],
       [
-        "commission.view",
-        "View Sale Commissions report (a role with 'own Referral only' sees just own numbers)",
-      ],
-      [
         "referral.own_only",
         "Sale: see ONLY customers (and their orders / reports) under own Referral",
       ],
@@ -3685,6 +3676,10 @@ const PERMISSION_GROUPS = [
       ["report.retention", "Business Overview: Customer Retention report"],
       ["report.shop", "Business Overview: Shop Sales report"],
       ["report.throughput", "Business Overview: Warehouse Throughput report"],
+      [
+        "commission.view",
+        "Business Overview: Sale Commissions report (a role with 'own Referral only' sees just own numbers)",
+      ],
       ["order_completed.view", "View Order Completed (menu & list)"],
       ["payment.manage", "Top Up Wallet & Record Shipping Payments"],
       ["shipping_fee.pay_wallet", "Shipping Fee: Pay from Customer Wallet"],
@@ -5425,6 +5420,12 @@ const visInterval = (fn, ms) =>
 // Rule: every feature/fix bumps this (MAJOR.MINOR.PATCH — feature = MINOR,
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
+//  1.15.4 (2026-12-22) Customer Detail orders table: Shipment "Order ID" shows the real Order ID (JZE…), not the Tracking Number
+//  1.15.3 (2026-12-22) Referral name + code also on the Delivery detail and Shop order detail Customer cards
+//  1.15.2 (2026-12-22) Referral name + code shown on the Customer card (order / shipment detail) and in Customer Detail
+//  1.15.1 (2026-12-22) Customers: Referral dropdown removed from Customer Detail (now in the list ⋮ menu); action column neutral grey with ⋯ header
+//  1.15.0 (2026-12-22) Customers list: one sticky "⋮" action menu (Open details, Update Referral, Reset Password/PIN, Archive)
+//  1.14.0 (2026-12-22) Sale Commissions moved into Business Overview (report card) and its permission into the Business Overview group
 //  1.13.0 (2026-12-22) Customer register: referral code asked in a popup ("Have a referral code? Enter it here"), checked when applied
 //  1.12.1 (2026-12-22) W.H Arrived / Shipping To Branch list every package for roles with that page permission (not limited by own Referral)
 //  1.12.0 (2026-12-22) Referral filter on Packages / Inbound / Outbound (More filters), Parse Link Orders and W.H Received
@@ -5451,7 +5452,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.13.0";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.15.4";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -18281,7 +18282,20 @@ function DataTable({
                 scope="col"
                 className={`cbx-th w-24 px-4 py-3 ${actionsClassName}`}
               >
-                <span className="sr-only">Actions</span>
+                {actionsClassName.includes("cb-cust-act") ? (
+                  <span
+                    title="Actions"
+                    aria-label="Actions"
+                    className="inline-grid place-items-center text-slate-900"
+                  >
+                    {(() => {
+                      const I = Icons.Ellipsis || Icons.MoreHorizontal;
+                      return <I size={20} />;
+                    })()}
+                  </span>
+                ) : (
+                  <span className="sr-only">Actions</span>
+                )}
               </th>
             )}
           </tr>
@@ -27460,6 +27474,7 @@ function ListPage({
   const [editingRow, setEditingRow] = useState(null);
   const [deletingRow, setDeletingRow] = useState(null);
   const [resetPwRow, setResetPwRow] = useState(null);
+  const [refRow, setRefRow] = useState(null);
   const [resetPinRow, setResetPinRow] = useState(null);
   // Customers only: how many Orders (TK + AIR) lose their owner if this
   // Customer is deleted (the DB trigger keeps them as "Deleted account").
@@ -28890,45 +28905,102 @@ function ListPage({
               ? { label: "Clear filters", onClick: clearAllFilters }
               : undefined
           }
+          actionsClassName={path === "/customers" ? "cb-cust-act" : ""}
           rowActions={
-            !isUsersModule &&
-            (canEditRows || canDeleteRows || canResetPassword || canResetPin) &&
-            !isExceptionsModule &&
-            !isTransferModule
+            path === "/customers"
               ? (row) => (
-                  <div className="inline-flex items-center gap-1">
-                    {canResetPassword && (
-                      <RowAction
-                        label="Reset Password"
-                        subject={row.id}
-                        icon="KeyRound"
-                        tone="warn"
-                        onClick={() => setResetPwRow(row)}
-                      />
-                    )}
-                    {canResetPin && (
-                      <RowAction
-                        label="Reset PIN"
-                        subject={row.id}
-                        icon="ShieldCheck"
-                        tone="warn"
-                        onClick={() => setResetPinRow(row)}
-                      />
-                    )}
-                    {canDeleteRows && (
-                      <RowAction
-                        label="Delete"
-                        subject={isLinkedTk ? row.tk : (row.id ?? row.name)}
-                        icon="Trash2"
-                        tone="danger"
-                        onClick={() => setDeletingRow(row)}
-                      />
-                    )}
-                  </div>
+                  <RowKebabMenu
+                    label={`Actions ${row.id}`}
+                    items={[
+                      {
+                        label: "Open full details",
+                        icon: "ExternalLink",
+                        onClick: () =>
+                          navigateTo(
+                            `/customers/${encodeURIComponent(row.id)}`,
+                          ),
+                      },
+                      {
+                        label: "Update Referral",
+                        icon: "UserCheck",
+                        hidden: !hasPermission(user, "customer.edit"),
+                        onClick: () => setRefRow(row),
+                      },
+                      {
+                        label: "Reset Password",
+                        icon: "KeyRound",
+                        hidden: !canResetPassword,
+                        onClick: () => setResetPwRow(row),
+                      },
+                      {
+                        label: "Reset PIN",
+                        icon: "ShieldCheck",
+                        hidden: !canResetPin,
+                        onClick: () => setResetPinRow(row),
+                      },
+                      ...(canDeleteRows
+                        ? [
+                            "sep",
+                            {
+                              label: "Archive",
+                              icon: "Trash2",
+                              tone: "danger",
+                              onClick: () => setDeletingRow(row),
+                            },
+                          ]
+                        : []),
+                    ]}
+                  />
                 )
-              : undefined
+              : !isUsersModule &&
+                  (canEditRows ||
+                    canDeleteRows ||
+                    canResetPassword ||
+                    canResetPin) &&
+                  !isExceptionsModule &&
+                  !isTransferModule
+                ? (row) => (
+                    <div className="inline-flex items-center gap-1">
+                      {canResetPassword && (
+                        <RowAction
+                          label="Reset Password"
+                          subject={row.id}
+                          icon="KeyRound"
+                          tone="warn"
+                          onClick={() => setResetPwRow(row)}
+                        />
+                      )}
+                      {canResetPin && (
+                        <RowAction
+                          label="Reset PIN"
+                          subject={row.id}
+                          icon="ShieldCheck"
+                          tone="warn"
+                          onClick={() => setResetPinRow(row)}
+                        />
+                      )}
+                      {canDeleteRows && (
+                        <RowAction
+                          label="Delete"
+                          subject={isLinkedTk ? row.tk : (row.id ?? row.name)}
+                          icon="Trash2"
+                          tone="danger"
+                          onClick={() => setDeletingRow(row)}
+                        />
+                      )}
+                    </div>
+                  )
+                : undefined
           }
         />
+        {path === "/customers" && refRow && (
+          <CustomerReferralModal
+            key={refRow.id}
+            row={refRow}
+            onClose={() => setRefRow(null)}
+            onSaved={() => refetch()}
+          />
+        )}
         {canResetPassword && resetPwRow && (
           <CustomerResetPasswordModal
             key={resetPwRow.id}
@@ -38116,7 +38188,7 @@ function CustomerDetailsCard({ customerId }) {
       const [{ data: cust }, { data: addrs }, { count }] = await Promise.all([
         supabase
           .from("customers")
-          .select("id, name, customer_code, phone, email")
+          .select("id, name, customer_code, phone, email, referrals(name,code)")
           .eq("id", customerId)
           .maybeSingle(),
         supabase
@@ -38208,6 +38280,17 @@ function CustomerDetailsCard({ customerId }) {
               className="text-ink-600/40 shrink-0 mt-0.5"
             />
             <span>{addrText}</span>
+          </div>
+        )}
+        {info.referrals && (
+          <div className="flex items-center gap-2 text-sm text-ink-700">
+            <Icons.UserPlus size={14} className="text-ink-600/40 shrink-0" />
+            <span className="font-semibold text-ink-900">
+              {info.referrals.name}
+            </span>
+            <span className="font-mono text-xs text-ink-600/60">
+              {info.referrals.code}
+            </span>
           </div>
         )}
         {!info.phone && !info.email && !addrText && (
@@ -66554,7 +66637,7 @@ function ReferralFormModal({ row, onClose, onSaved, groups, teams }) {
 // (Parse Link order = "Complete Order", Shipment = "Completed"), by month tier.
 // A role with "own Referral only" sees just their own row (enforced by RLS).
 // ------------------------------------------------------------
-function SaleCommissionsPage() {
+function SaleCommissionsPage({ embedded = false }) {
   const { user } = useAuth();
   const ownOnly =
     user?.role !== "Super Admin" && hasPermission(user, "referral.own_only");
@@ -66690,7 +66773,7 @@ function SaleCommissionsPage() {
   ].map((k) => ({ key: k }));
   return (
     <div className="w-full min-w-0">
-      <div className="mb-5">
+      <div className={embedded ? "hidden" : "mb-5"}>
         <h1 className="cb-page-title text-3xl font-extrabold tracking-tight text-slate-900">
           {ownOnly ? "My Sales Overview" : "Sale Commissions"}
         </h1>
@@ -67110,67 +67193,249 @@ function ReferralsPage() {
   );
 }
 
-// Referral line on Customer Detail: shows the referral and lets staff move the
-// customer to another (active) referral.
-function CustomerReferralRow({ cust, canEdit, onSaved }) {
-  const { rows } = useReferrals(false);
-  const [busy, setBusy] = useState(false);
-  const [all, setAll] = useState(null);
+// One "⋮" button that opens a small action menu (used by the Customers list).
+// items: [{ label, icon, onClick, tone: "danger", hidden }, "sep"]
+function RowKebabMenu({ items, label = "Actions" }) {
+  const [pos, setPos] = useState(null);
+  const btnRef = useRef(null);
+  const menuRef = useRef(null);
+  const list = items.filter((i) => i === "sep" || !i.hidden);
   useEffect(() => {
-    if (!supabase || !cust.referral_id) return;
-    supabase
-      .from("referrals")
-      .select("id,name,code,status")
-      .eq("id", cust.referral_id)
-      .maybeSingle()
-      .then(({ data }) => setAll(data || null));
-  }, [cust.referral_id]);
-  const current = all || rows.find((r) => r.id === cust.referral_id) || null;
-  const options = [...rows];
-  if (current && !options.some((r) => r.id === current.id))
-    options.unshift(current);
-  async function change(e) {
-    const next = e.target.value;
-    if (!next || next === cust.referral_id || !supabase) return;
+    if (!pos) return undefined;
+    const close = () => setPos(null);
+    const onDown = (e) => {
+      if (
+        menuRef.current?.contains(e.target) ||
+        btnRef.current?.contains(e.target)
+      )
+        return;
+      close();
+    };
+    const onKey = (e) => e.key === "Escape" && close();
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+    };
+  }, [pos]);
+  const toggle = (e) => {
+    e.stopPropagation();
+    if (pos) return setPos(null);
+    const r = btnRef.current.getBoundingClientRect();
+    const h = list.length * 40 + 12;
+    const up = r.bottom + h > window.innerHeight - 8;
+    setPos({
+      right: Math.max(8, window.innerWidth - r.right),
+      top: up ? Math.max(8, r.top - h - 4) : r.bottom + 4,
+    });
+  };
+  return (
+    <>
+      <button
+        ref={btnRef}
+        type="button"
+        title={label}
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={!!pos}
+        onClick={toggle}
+        className={`inline-grid h-8 w-8 place-items-center rounded-lg text-slate-500 transition hover:bg-slate-200/70 hover:text-slate-900 ${pos ? "bg-blue-50 text-blue-600" : ""}`}
+      >
+        <Icons.EllipsisVertical size={18} />
+      </button>
+      {pos &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="menu"
+            className="cbx-menu fixed z-[130] min-w-[210px] py-1.5 text-left"
+            style={{ right: pos.right, top: pos.top }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {list.map((it, i) =>
+              it === "sep" ? (
+                <div key={`s${i}`} className="cbx-menu-sep" />
+              ) : (
+                <button
+                  key={it.label}
+                  type="button"
+                  role="menuitem"
+                  className={`cbx-menu-item ${it.tone === "danger" ? "is-danger" : ""}`}
+                  onClick={() => {
+                    setPos(null);
+                    it.onClick?.();
+                  }}
+                >
+                  {Icons[it.icon]
+                    ? (() => {
+                        const I = Icons[it.icon];
+                        return <I size={17} />;
+                      })()
+                    : null}
+                  {it.label}
+                </button>
+              ),
+            )}
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}
+
+// Customers list -> "Update Referral": move one customer to another active referral.
+function CustomerReferralModal({ row, onClose, onSaved }) {
+  const { rows, loading } = useReferrals(false);
+  const [val, setVal] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const cur = row?.referrals;
+  async function save(e) {
+    e?.preventDefault?.();
+    if (!val || !supabase) return;
     setBusy(true);
+    setErr("");
     const { error } = await supabase
       .from("customers")
-      .update({ referral_id: next })
-      .eq("id", cust.id);
+      .update({ referral_id: val })
+      .eq("customer_code", row.id);
     setBusy(false);
-    if (error)
-      return emitCBToast("err", "Cannot change Referral", error.message);
-    const r = options.find((x) => x.id === next);
-    onSaved(next);
+    if (error) return setErr(error.message);
+    const r = rows.find((x) => x.id === val);
     emitCBToast(
       "ok",
       "Referral updated",
-      `${fmtCustomerId(cust.customer_code)} → ${r ? `${r.name} (${r.code})` : ""}`,
+      `${fmtCustomerId(row.id)} → ${r ? `${r.name} (${r.code})` : ""}`,
     );
+    onSaved?.();
+    onClose();
   }
   return (
-    <div className="flex items-center justify-between gap-3 py-1 text-[13px]">
-      <span className="shrink-0 text-slate-500">Referral</span>
-      {canEdit ? (
-        <select
-          value={cust.referral_id || ""}
-          onChange={change}
-          disabled={busy || !options.length}
-          className="h-8 min-w-0 max-w-[190px] rounded-lg border border-slate-200 bg-white px-2 text-[13px] font-semibold disabled:opacity-60"
-        >
-          {!cust.referral_id && <option value="">—</option>}
-          {options.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.name} ({r.code})
-            </option>
-          ))}
-        </select>
-      ) : (
-        <b className="text-right">
-          {current ? `${current.name} (${current.code})` : "—"}
-        </b>
-      )}
+    <CrModalShell
+      title="Update Referral"
+      subtitle={`${fmtCustomerId(row?.id) || ""} ${row?.name || ""}`.trim()}
+      maxW="max-w-[520px]"
+      onClose={onClose}
+      busy={busy}
+      error={err}
+      footer={
+        <>
+          <button
+            type="submit"
+            form="cust-ref-form"
+            disabled={busy || !val}
+            className={CR_BTN_PRIMARY}
+          >
+            {busy ? (
+              <Icons.Loader2 size={15} className="animate-spin" />
+            ) : (
+              <Icons.Check size={15} />
+            )}
+            {busy ? "Saving..." : "Save"}
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={busy}
+            className={CR_BTN_GHOST}
+          >
+            <Icons.X size={14} />
+            Cancel
+          </button>
+        </>
+      }
+    >
+      <form id="cust-ref-form" onSubmit={save} className="space-y-5">
+        <CrField label="Current referral">
+          <div
+            className={`${CR_FIELD} flex items-center bg-slate-50 text-slate-600`}
+          >
+            {cur ? `${cur.name} (${cur.code})` : "—"}
+          </div>
+        </CrField>
+        <CrField label="New referral" required>
+          <CbSelect
+            value={val}
+            searchable
+            placeholder={loading ? "Loading…" : "Select referral…"}
+            options={rows
+              .filter((r) => r.code !== cur?.code)
+              .map((r) => ({ value: r.id, label: `${r.name} (${r.code})` }))}
+            onChange={(v) => setVal(v || "")}
+          />
+        </CrField>
+      </form>
+    </CrModalShell>
+  );
+}
+
+// Small "Referral: name CODE" line for a customer card (looked up by customer code).
+function CustomerReferralLine({
+  code,
+  className = "mt-1 text-sm text-slate-600",
+}) {
+  const [ref, setRef] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    setRef(null);
+    if (!supabase || !code) return undefined;
+    supabase
+      .from("customers")
+      .select("referrals(name,code)")
+      .eq("customer_code", code)
+      .maybeSingle()
+      .then(({ data }) => alive && setRef(data?.referrals || null));
+    return () => {
+      alive = false;
+    };
+  }, [code]);
+  if (!ref) return null;
+  return (
+    <div className={`${className} flex items-center gap-1.5`}>
+      <Icons.UserPlus size={14} className="shrink-0 text-slate-400" />
+      <span className="font-semibold text-slate-800">{ref.name}</span>
+      <span className="font-mono text-xs text-slate-500">{ref.code}</span>
     </div>
+  );
+}
+
+// Referral line on Customer Detail: shows the referral and lets staff move the
+// customer to another (active) referral.
+function CustomerReferralRow({ cust }) {
+  const [ref, setRef] = useState(null);
+  useEffect(() => {
+    if (!supabase || !cust.referral_id) return setRef(null);
+    let alive = true;
+    supabase
+      .from("referrals")
+      .select("name,code")
+      .eq("id", cust.referral_id)
+      .maybeSingle()
+      .then(({ data }) => alive && setRef(data || null));
+    return () => {
+      alive = false;
+    };
+  }, [cust.referral_id]);
+  return (
+    <CdRow
+      label="Referral"
+      icon="UserCheck"
+      value={
+        ref ? (
+          <>
+            {ref.name}{" "}
+            <span className="ml-1 font-mono text-[12px] font-medium text-slate-500">
+              {ref.code}
+            </span>
+          </>
+        ) : null
+      }
+    />
   );
 }
 
@@ -94577,6 +94842,14 @@ const BO_REPORTS = [
     desc: "Each announcement sent: recipients, how many opened it and push delivered.",
   },
   {
+    key: "commissions",
+    group: "People",
+    title: "Sale Commissions",
+    icon: "BadgeDollarSign",
+    tone: "#059669",
+    desc: "Completed Parse Link orders and Shipments of each sale's customers, with the commission earned (monthly tiers).",
+  },
+  {
     key: "top",
     group: "People",
     title: "Top Customers",
@@ -94689,6 +94962,7 @@ const BO_REPORT_PERM = {
   shop: "report.shop",
   throughput: "report.throughput",
   late: "order_audit.view",
+  commissions: "commission.view",
 };
 function BusinessOverviewPage() {
   const { user } = useAuth();
@@ -94746,7 +95020,13 @@ function BusinessOverviewPage() {
 
   // Show cached numbers instantly; go back to the server only when something changed.
   useEffect(() => {
-    if (!tab || tab === "orders" || BO_LIST_KINDS.includes(tab)) return;
+    if (
+      !tab ||
+      tab === "orders" ||
+      tab === "commissions" ||
+      BO_LIST_KINDS.includes(tab)
+    )
+      return;
     const cached = BO_CACHE.get(rangeKey);
     if (cached) {
       setData(cached);
@@ -94806,34 +95086,41 @@ function BusinessOverviewPage() {
               <Icons.ChevronLeft size={16} /> Business Overview
             </button>
             <h1 className="cb-page-title text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
-              {BO_REPORTS.find((r) => r.key === tab)?.title}
+              {tab === "commissions" &&
+              hasPermission(user, "referral.own_only") &&
+              user?.role !== "Super Admin"
+                ? "My Sales Overview"
+                : BO_REPORTS.find((r) => r.key === tab)?.title}
             </h1>
             <p className="mt-1 text-sm text-slate-500">
               {BO_REPORTS.find((r) => r.key === tab)?.desc}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {!["unpaid", "stock", "cash"].includes(tab) && (
-              <DateRangeFilter
-                label="Period"
-                value={range}
-                onChange={setRange}
-              />
+            {tab !== "commissions" &&
+              !["unpaid", "stock", "cash"].includes(tab) && (
+                <DateRangeFilter
+                  label="Period"
+                  value={range}
+                  onChange={setRange}
+                />
+              )}
+            {tab !== "commissions" && (
+              <button
+                type="button"
+                title="Refresh"
+                aria-label="Refresh"
+                disabled={rSpin}
+                onClick={rClick}
+                className="cbx-chip justify-center"
+                style={{ width: 44, padding: 0 }}
+              >
+                <Icons.RefreshCw
+                  size={16}
+                  className={rSpin ? "animate-spin" : ""}
+                />
+              </button>
             )}
-            <button
-              type="button"
-              title="Refresh"
-              aria-label="Refresh"
-              disabled={rSpin}
-              onClick={rClick}
-              className="cbx-chip justify-center"
-              style={{ width: 44, padding: 0 }}
-            >
-              <Icons.RefreshCw
-                size={16}
-                className={rSpin ? "animate-spin" : ""}
-              />
-            </button>
           </div>
         </div>
       ) : (
@@ -94853,6 +95140,8 @@ function BusinessOverviewPage() {
           reports={BO_REPORTS.filter((r) => canReport(r.key))}
           onOpen={openReport}
         />
+      ) : tab === "commissions" ? (
+        <SaleCommissionsPage embedded />
       ) : tab === "orders" ? (
         <OrderCompletedTab from={from} to={to} nonce={ocNonce} />
       ) : BO_LIST_KINDS.includes(tab) ? (
@@ -101511,12 +101800,12 @@ function CustomerDetailPage() {
       key: "order_reference",
       label: "Order ID",
       search: (r) =>
-        `${r.order_id || ""} ${r.tk || ""} ${r.tracking_number || ""} ${r._tks || ""}`,
+        `${r.order_id || ""} ${r.order_no || ""} ${r.tk || ""} ${r.tracking_number || ""} ${r._tks || ""}`,
       render: (r) => {
         const v =
           r._orderKind === "cn"
             ? r.order_id || "—"
-            : r.tk || r.tracking_number || "—";
+            : r.order_no || r.tk || r.tracking_number || "—";
         return (
           <div className="group/oid flex items-center gap-1.5">
             <Link
@@ -102185,16 +102474,7 @@ function CustomerDetailPage() {
                 icon="Cake"
                 value={cust.date_of_birth || "—"}
               />
-              <CustomerReferralRow
-                cust={cust}
-                canEdit={hasPermission(user, "customer.edit")}
-                onSaved={(id) =>
-                  setState((st) => ({
-                    ...st,
-                    cust: { ...st.cust, referral_id: id },
-                  }))
-                }
-              />
+              <CustomerReferralRow cust={cust} />
               <CustomerRoleRow
                 cust={cust}
                 canEdit={hasPermission(user, "customer.edit")}
@@ -113379,6 +113659,7 @@ function DeliveryDetailView({
               {row.customer_phone || "—"} · Order ID{" "}
               {fmtCustomerId(row.customer_code)}
             </div>
+            <CustomerReferralLine code={row.customer_code} />
           </div>
           <div className={`${card} p-4`}>
             <span className={cap}>Courier</span>
@@ -123953,6 +124234,10 @@ function ShopOrderDetailPage() {
                     {fmtCustomerId(o.customers?.customer_code)}{" "}
                     {o.customers?.phone ? `· ${o.customers.phone}` : ""}
                   </div>
+                  <CustomerReferralLine
+                    code={o.customers?.customer_code}
+                    className="mt-1 text-xs text-slate-600"
+                  />
                   {o.customer_note && (
                     <p className="mt-3 rounded-lg bg-slate-50 p-2 text-sm text-slate-600">
                       “{o.customer_note}”
@@ -128700,7 +128985,7 @@ function AdminApp() {
               />
               <Route
                 path="/sale-commissions"
-                element={<SaleCommissionsPage />}
+                element={<Navigate to="/overview?report=commissions" replace />}
               />
               <Route path="/telegram-bots" element={<TelegramBotsPage />} />
               <Route path="/banners" element={<BannerManagementPage />} />
@@ -129124,6 +129409,7 @@ html.cb-admin-dark .cb-app :is(input,select,textarea){color:var(--cbx-text,#e2e8
 :root{--jz-font-xs:12px;--jz-font-sm:13px;--jz-font-body:14px;--jz-font-control:14px;--jz-font-section:18px;--jz-font-page:26px;--cbx-side-w:264px;}
 .cb-app{height:100dvh;min-height:0;background:var(--cbx-page);font-size:14px;line-height:1.6;}
 .cb-app main{padding:24px;scrollbar-gutter:stable;}
+.cb-app .cb-cust-act{position:sticky;right:0;z-index:2;width:56px;min-width:56px;padding-left:6px!important;padding-right:6px!important;text-align:center!important;background:#f8f9fb;border-left:0;}
 /* Readability (v1.10.1): small text slightly larger and secondary text darker, matching the Delivery page */
 .cb-app main .text-xs{font-size:13px;line-height:1.5;}
 .cb-app main .text-\[11px\]{font-size:12px;}
