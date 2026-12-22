@@ -5359,6 +5359,14 @@ const visInterval = (fn, ms) =>
       fn();
   }, ms);
 
+// App version shown in the admin header and the customer Settings page.
+// Bump this string on each release (or set VITE_APP_VERSION at build time).
+// Rule: every feature/fix bumps this (MAJOR.MINOR.PATCH — feature = MINOR,
+// fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
+// Changelog:
+//  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
+//  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.1.0";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -22980,11 +22988,9 @@ function Topbar({ title, onMenuClick }) {
           {shortcutLabel}
         </kbd>
 
-        {import.meta.env?.VITE_APP_VERSION && (
-          <span className="cbx-version hidden lg:inline-flex">
-            Version {import.meta.env.VITE_APP_VERSION}
-          </span>
-        )}
+        <span className="cbx-version hidden lg:inline-flex">
+          Version {APP_VERSION}
+        </span>
 
         <AdminLangDropdown />
 
@@ -58997,6 +59003,9 @@ const CustomerApp = (() => {
             <span className="text-[14px] font-semibold text-[color:var(--jz-c-text,#14284b)]">
               {tr("Proudly built in Cambodia", "ផលិតដោយមោទនភាពនៅកម្ពុជា")}
             </span>
+          </div>
+          <div className="pb-3 text-center text-[12px] font-semibold text-slate-400">
+            {tr("Version", "ជំនាន់")} {APP_VERSION}
           </div>
           <SignOutConfirm
             open={signOutOpen}
@@ -96859,6 +96868,17 @@ const cdAgo = (v) => {
 const cdAddr = (a) =>
   [a.address, a.commune, a.district, a.province].filter(Boolean).join(", ");
 
+function CdSec({ title, icon, children }) {
+  const Ic = Icons[icon] || Icons.Info;
+  return (
+    <section className="px-3.5 py-3">
+      <h3 className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-slate-500">
+        <Ic size={13} className="text-slate-400" /> {title}
+      </h3>
+      {children}
+    </section>
+  );
+}
 function CdCard({ title, icon, children }) {
   const Ic = Icons[icon] || Icons.Info;
   return (
@@ -96873,7 +96893,7 @@ function CdCard({ title, icon, children }) {
 const CdRow = ({ label, value, icon }) => {
   const Ic = icon ? Icons[icon] : null;
   return (
-    <div className="flex items-start justify-between gap-4 py-2 text-sm">
+    <div className="flex items-start justify-between gap-4 py-1 text-[13px]">
       <span className="inline-flex items-center gap-2 text-slate-500">
         {Ic && <Ic size={14} className="shrink-0 text-slate-400" />}
         {label}
@@ -99909,113 +99929,82 @@ function CustomerDetailPage() {
           />
         )}
 
-        {/* Summary header */}
-        <div>
-          <div className="flex flex-wrap items-stretch gap-3">
-            <div className="flex items-center gap-3.5 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-              {cust.avatar_url ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setAvatarViewer(true)}
-                    aria-label="View profile photo"
-                    title="View photo"
-                    className="relative flex h-14 w-14 shrink-0 cursor-zoom-in items-center justify-center rounded-full overflow-hidden bg-slate-100 text-lg font-semibold leading-none whitespace-nowrap text-slate-600 ring-4 ring-slate-50 transition hover:ring-blue-200 focus:outline-none focus-visible:ring-blue-300"
-                  >
-                    <UserAvatar
-                      url={cust.avatar_url}
-                      initials={nameInitials(cust.name)}
-                    />
-                  </button>
-                  {avatarViewer && (
-                    <AirImageViewer
-                      images={[
-                        {
-                          url: cust.avatar_url,
-                          name: `${cust.name || fmtCustomerId(cust.customer_code)} (${fmtCustomerId(cust.customer_code)})`,
-                        },
-                      ]}
-                      onClose={() => setAvatarViewer(false)}
-                    />
-                  )}
-                </>
-              ) : (
-                <div className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-full overflow-hidden bg-slate-100 text-lg font-semibold leading-none whitespace-nowrap text-slate-600 ring-4 ring-slate-50">
+        {/* Summary header (compact) */}
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-sm">
+            {cust.avatar_url ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setAvatarViewer(true)}
+                  aria-label="View profile photo"
+                  title="View photo"
+                  className="relative flex h-11 w-11 shrink-0 cursor-zoom-in items-center justify-center rounded-full overflow-hidden bg-slate-100 text-base font-semibold leading-none whitespace-nowrap text-slate-600 ring-2 ring-slate-50 transition hover:ring-blue-200 focus:outline-none focus-visible:ring-blue-300"
+                >
                   <UserAvatar
                     url={cust.avatar_url}
                     initials={nameInitials(cust.name)}
                   />
-                </div>
-              )}
-              <div className="min-w-0">
-                <div className="text-xs font-medium text-slate-500">
-                  {fmtCustomerId(cust.customer_code)}
-                </div>
-                <div className="mt-0.5 flex flex-wrap items-center gap-2">
-                  <span className="truncate text-lg font-bold text-slate-900">
-                    {cust.name || "—"}
-                  </span>
-                  <span
-                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${isActive ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}
-                  >
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ${isActive ? "bg-emerald-500" : "bg-slate-400"}`}
-                    />
-                    {isActive ? "Active" : cust.status}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-stretch gap-3">
-              <div
-                className="relative flex flex-col justify-center overflow-hidden rounded-2xl px-4 py-2.5 text-white shadow-sm"
-                style={{
-                  background:
-                    Number(cust.balance) < 0
-                      ? "linear-gradient(135deg,#ef4444,#b91c1c)"
-                      : "linear-gradient(135deg,#3b82f6,#1d4ed8)",
-                }}
-              >
-                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-white/80">
-                  <Icons.Wallet size={13} /> Current Balance
-                </div>
-                <div className="mt-0.5 text-2xl font-extrabold leading-tight text-white">
-                  {moneyS(cust.balance || 0)}
-                </div>
-              </div>
-              <div className="flex flex-wrap items-stretch gap-3">
-                <CdMetric
-                  label="Total Tracking Number"
-                  value={packages.length}
-                  tone="text-blue-700"
-                />
-                {canViewAir && (
-                  <CdMetric
-                    label="AIR Orders"
-                    value={airList.length}
-                    tone="text-violet-700"
+                </button>
+                {avatarViewer && (
+                  <AirImageViewer
+                    images={[
+                      {
+                        url: cust.avatar_url,
+                        name: `${cust.name || fmtCustomerId(cust.customer_code)} (${fmtCustomerId(cust.customer_code)})`,
+                      },
+                    ]}
+                    onClose={() => setAvatarViewer(false)}
                   />
                 )}
-                <CdMetric
-                  label="In Progress"
-                  value={active}
-                  tone="text-amber-600"
-                />
-                <CdMetric
-                  label="Completed"
-                  value={done}
-                  tone="text-emerald-600"
+              </>
+            ) : (
+              <div className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full overflow-hidden bg-slate-100 text-base font-semibold leading-none whitespace-nowrap text-slate-600 ring-2 ring-slate-50">
+                <UserAvatar
+                  url={cust.avatar_url}
+                  initials={nameInitials(cust.name)}
                 />
               </div>
+            )}
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="truncate text-base font-bold text-slate-900">
+                  {cust.name || "—"}
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${isActive ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${isActive ? "bg-emerald-500" : "bg-slate-400"}`}
+                  />
+                  {isActive ? "Active" : cust.status}
+                </span>
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs text-slate-600">
+                  <Icons.Hash size={12} className="text-slate-400" />
+                  {fmtCustomerId(cust.customer_code)}
+                </span>
+                {cust.phone && (
+                  <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs text-slate-600">
+                    <Icons.Phone size={12} className="text-slate-400" />
+                    {cust.phone}
+                  </span>
+                )}
+                {cust.default_kh_branch && (
+                  <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs text-slate-600">
+                    <Icons.Warehouse size={12} className="text-slate-400" />
+                    {whLabel(cust.default_kh_branch)}
+                  </span>
+                )}
+              </div>
             </div>
-
-            <div className="ml-auto flex items-center gap-2 self-center">
+            <div className="ml-auto flex items-center gap-2">
               {canTopUp && (
                 <button
                   type="button"
                   onClick={() => setTopUp(true)}
-                  className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white shadow-sm hover:bg-blue-700"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700"
                 >
                   <Icons.Plus size={15} /> Top up
                 </button>
@@ -100027,7 +100016,7 @@ function CustomerDetailPage() {
                     aria-label="More actions"
                     aria-haspopup="menu"
                     onClick={() => setCustMenuOpen((v) => !v)}
-                    className="grid h-10 w-10 place-items-center rounded-xl border border-slate-300 bg-white text-slate-700 shadow-sm hover:bg-slate-50"
+                    className="grid h-9 w-9 place-items-center rounded-lg border border-slate-300 bg-white text-slate-700 shadow-sm hover:bg-slate-50"
                   >
                     <Icons.EllipsisVertical size={18} />
                   </button>
@@ -100039,7 +100028,7 @@ function CustomerDetailPage() {
                       />
                       <div
                         role="menu"
-                        className="absolute right-0 top-12 z-40 w-max min-w-[15rem] rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl"
+                        className="absolute right-0 top-11 z-40 w-max min-w-[15rem] rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl"
                       >
                         {canResetPin && (
                           <button
@@ -100082,9 +100071,60 @@ function CustomerDetailPage() {
               )}
             </div>
           </div>
+
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-[repeat(auto-fit,minmax(120px,1fr))]">
+            <div
+              className={`rounded-lg px-3 py-1.5 ${Number(cust.balance) < 0 ? "bg-red-50" : "bg-blue-50"}`}
+            >
+              <div
+                className={`flex items-center gap-1 text-[11px] font-medium ${Number(cust.balance) < 0 ? "text-red-700" : "text-blue-700"}`}
+              >
+                <Icons.Wallet size={12} /> Current Balance
+              </div>
+              <div
+                className={`text-lg font-bold leading-tight ${Number(cust.balance) < 0 ? "text-red-700" : "text-blue-700"}`}
+              >
+                {moneyS(cust.balance || 0)}
+              </div>
+            </div>
+            <div className="rounded-lg bg-slate-50 px-3 py-1.5">
+              <div className="text-[11px] font-medium text-slate-500">
+                Total Tracking Number
+              </div>
+              <div className="text-lg font-bold leading-tight text-slate-900">
+                {packages.length}
+              </div>
+            </div>
+            {canViewAir && (
+              <div className="rounded-lg bg-slate-50 px-3 py-1.5">
+                <div className="text-[11px] font-medium text-slate-500">
+                  AIR Orders
+                </div>
+                <div className="text-lg font-bold leading-tight text-violet-700">
+                  {airList.length}
+                </div>
+              </div>
+            )}
+            <div className="rounded-lg bg-slate-50 px-3 py-1.5">
+              <div className="text-[11px] font-medium text-slate-500">
+                In Progress
+              </div>
+              <div className="text-lg font-bold leading-tight text-amber-600">
+                {active}
+              </div>
+            </div>
+            <div className="rounded-lg bg-slate-50 px-3 py-1.5">
+              <div className="text-[11px] font-medium text-slate-500">
+                Completed
+              </div>
+              <div className="text-lg font-bold leading-tight text-emerald-600">
+                {done}
+              </div>
+            </div>
+          </div>
         </div>
 
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
           {/* Main: tabs */}
           <div className="space-y-3">
             <div className="flex gap-1 border-b border-slate-200">
@@ -100093,7 +100133,7 @@ function CustomerDetailPage() {
                   key={k}
                   type="button"
                   onClick={() => setTab(k)}
-                  className={`-mb-px inline-flex items-center gap-2 cbx-tabline border-b-2 px-4 py-2.5 text-sm font-semibold transition ${tab === k ? "border-blue-600 text-blue-700" : "border-transparent text-slate-500 hover:border-blue-600 hover:text-blue-700"}`}
+                  className={`-mb-px inline-flex items-center gap-2 cbx-tabline border-b-2 px-3 py-2 text-sm font-semibold transition ${tab === k ? "border-blue-600 text-blue-700" : "border-transparent text-slate-500 hover:border-blue-600 hover:text-blue-700"}`}
                 >
                   {label}
                   <span
@@ -100171,23 +100211,13 @@ function CustomerDetailPage() {
             )}
           </div>
 
-          {/* Side: separate cards */}
-          <div className="space-y-4">
-            <CdCard title="Customer Details" icon="User">
-              <CdRow
-                label="Customer ID"
-                icon="Hash"
-                value={fmtCustomerId(cust.customer_code)}
-              />
+          {/* Side: one compact card */}
+          <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white shadow-sm">
+            <CdSec title="Customer Details" icon="User">
               <CdRow
                 label="Registered"
                 icon="CalendarDays"
                 value={cdDate(cust.created_at)}
-              />
-              <CdRow
-                label="Status"
-                icon="CircleDot"
-                value={isActive ? "Active" : cust.status}
               />
               <CdRow label="Gender" icon="User" value={cust.gender || "—"} />
               <CdRow
@@ -100205,8 +100235,8 @@ function CustomerDetailPage() {
                   }))
                 }
               />
-            </CdCard>
-            <CdCard title="Contact Information" icon="Phone">
+            </CdSec>
+            <CdSec title="Contact Information" icon="Phone">
               <div className="flex flex-col items-start gap-2">
                 <span className="inline-flex max-w-full items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm text-slate-700">
                   <Icons.Phone size={14} className="shrink-0 text-slate-400" />
@@ -100221,8 +100251,8 @@ function CustomerDetailPage() {
                   </HoverCopy>
                 </span>
               </div>
-            </CdCard>
-            <CdCard title="Warehouse Route" icon="Warehouse">
+            </CdSec>
+            <CdSec title="Warehouse Route" icon="Warehouse">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <CdRow
@@ -100245,8 +100275,8 @@ function CustomerDetailPage() {
                   </button>
                 )}
               </div>
-            </CdCard>
-            <CdCard title="Address" icon="MapPin">
+            </CdSec>
+            <CdSec title="Address" icon="MapPin">
               <div className="flex items-center justify-between gap-3 mb-3">
                 <div className="text-xs font-semibold text-slate-500">
                   {addrs.length
@@ -100333,7 +100363,7 @@ function CustomerDetailPage() {
                   View all {addrs.length} locations
                 </button>
               )}
-            </CdCard>
+            </CdSec>
           </div>
         </div>
       </div>
@@ -128146,6 +128176,59 @@ function JenzGlobalDatePicker() {
   );
 }
 
+// Floating "back to top" button (all pages). Dim like iOS AssistiveTouch while
+// idle; fully coloured on hover / focus / press. Works for window scroll and
+// for the inner scroll container (<main>) used by the admin layout.
+const SCROLL_TOP_CSS = `.cb-totop{position:fixed;right:20px;bottom:24px;z-index:60;width:44px;height:44px;border-radius:9999px;border:1px solid rgba(255,255,255,.18);display:grid;place-items:center;cursor:pointer;color:#fff;background:rgba(51,65,85,.42);opacity:.55;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);transform:translateY(12px) scale(.9);pointer-events:none;visibility:hidden;transition:opacity .2s,transform .2s,background-color .2s,box-shadow .2s,visibility 0s .2s}.cb-totop.on{transform:none;pointer-events:auto;visibility:visible;transition:opacity .2s,transform .2s,background-color .2s,box-shadow .2s}.cb-totop:hover,.cb-totop:focus-visible,.cb-totop:active{opacity:1;background:#2563eb;box-shadow:0 6px 16px rgba(37,99,235,.38)}.cb-totop:active{transform:scale(.94)}@media (max-width:820px){.cb-totop{right:14px;bottom:84px;width:40px;height:40px}}@media print{.cb-totop{display:none}}`;
+function ScrollToTopButton() {
+  const [show, setShow] = useState(false);
+  const tgt = useRef(null);
+  useEffect(() => {
+    const onScroll = (e) => {
+      const t = e.target;
+      let top;
+      if (t === document || t === window || t === document.documentElement) {
+        tgt.current = window;
+        top = window.scrollY || document.documentElement.scrollTop || 0;
+      } else if (t && t.nodeType === 1) {
+        if (t.closest('[role="dialog"],.cbx-modal-body,.cb-drawer-panel'))
+          return;
+        if (t.scrollHeight - t.clientHeight < 200) return;
+        tgt.current = t;
+        top = t.scrollTop;
+      } else return;
+      setShow(top > 300);
+    };
+    document.addEventListener("scroll", onScroll, {
+      capture: true,
+      passive: true,
+    });
+    return () => document.removeEventListener("scroll", onScroll, true);
+  }, []);
+  return (
+    <>
+      <style>{SCROLL_TOP_CSS}</style>
+      <button
+        type="button"
+        aria-label="Back to top"
+        title="Back to top"
+        tabIndex={show ? 0 : -1}
+        className={`cb-totop${show ? " on" : ""}`}
+        onClick={() => {
+          const t = tgt.current || window;
+          try {
+            t.scrollTo({ top: 0, behavior: "smooth" });
+          } catch {
+            t.scrollTop = 0;
+          }
+        }}
+      >
+        <Icons.ArrowUp size={20} strokeWidth={2.4} />
+      </button>
+    </>
+  );
+}
+
 function App() {
   return (
     <>
@@ -128154,6 +128237,7 @@ function App() {
       <GlobalToastHost />
       <GlobalConfirmHost />
       <JenzGlobalDatePicker />
+      <ScrollToTopButton />
       <Routes>
         <Route path="/customer/*" element={<CustomerApp />} />
         <Route path="/*" element={<AdminApp />} />
