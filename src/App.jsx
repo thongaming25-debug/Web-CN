@@ -2748,6 +2748,8 @@ const DEFAULT_SYSTEM_SETTINGS = {
     website: "",
     currency: "USD",
     support: { serviceText: "", phones: [], socials: [] },
+    // Parse Link pricing (Settings → Company). The create-order form is read-only.
+    parseLink: { cnyPerUsd: "", serviceFeePct: "0" },
   },
   shipping: {
     pricingMethod: "fixed_size",
@@ -2812,6 +2814,10 @@ function mergeSystemSettings(saved) {
       ...DEFAULT_SYSTEM_SETTINGS.company,
       ...(value.company || {}),
       logoDataUrl: value.company?.logoDataUrl || "",
+      parseLink: {
+        cnyPerUsd: value.company?.parseLink?.cnyPerUsd ?? "",
+        serviceFeePct: value.company?.parseLink?.serviceFeePct ?? "0",
+      },
       support: {
         serviceText: value.company?.support?.serviceText || "",
         phones: Array.isArray(value.company?.support?.phones)
@@ -5364,10 +5370,17 @@ const visInterval = (fn, ms) =>
 // Rule: every feature/fix bumps this (MAJOR.MINOR.PATCH — feature = MINOR,
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
+//  1.4.0 (2026-12-22) Financial overview: one date filter (Monthly Overview) controls the whole page; Reporting period card removed
+//  1.3.2 (2026-12-22) Financial cards polish: coloured top bar on headline figures, tinted list headers, no stretched cards
+//  1.3.1 (2026-12-22) Financial overview: removed Revenue Trend, Wallet Activity, Source Breakdown sections
+//  1.3.0 (2026-12-22) Financial overview: 4 headline figures + compact list cards (was ~20 large cards)
+//  1.2.0 (2026-12-22) Parse Link rate (CNY/USD) + service fee % set in Settings → Company; read-only in New Parse Link Order form
+//  1.1.3 (2026-12-22) Audit Logs: server-side pagination/search/filter (no row cap)
+//  1.1.2 (2026-12-22) Audit Logs: load all logs (was capped at 1000), refresh every 60s
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.1.1";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.4.0";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -30354,6 +30367,56 @@ const FIN_GROUP_PALETTE = [
   "#4f46e5",
 ];
 const FIN_GROUP_ICONS = ["Wallet", "Receipt", "CircleDollarSign", "Coins"];
+// Compact financial layout: 4 headline figures + small list cards.
+function FinKpi({ label, value, detail, color }) {
+  return (
+    <div className="cb-surface relative min-w-0 overflow-hidden rounded-2xl border border-mist-100 px-4 pb-3.5 pt-4">
+      <span
+        aria-hidden="true"
+        className="absolute inset-x-0 top-0 block h-[3px]"
+        style={{ background: color }}
+      />
+      <p className="text-xs font-medium text-ink-600/70">{label}</p>
+      <p className="mt-1 text-[26px] font-semibold leading-tight tabular-nums text-ink-900">
+        {value}
+      </p>
+      {detail && (
+        <p className="mt-0.5 truncate text-[11px] text-ink-600/50">{detail}</p>
+      )}
+    </div>
+  );
+}
+function FinList({ title, note, rows }) {
+  return (
+    <section className="cb-surface min-w-0 overflow-hidden rounded-2xl border border-mist-100">
+      <div className="flex items-center justify-between gap-2 border-b border-mist-100 bg-mist-50/60 px-4 py-2.5">
+        <h3 className="text-sm font-semibold text-ink-900">{title}</h3>
+        {note && <span className="text-[11px] text-ink-600/50">{note}</span>}
+      </div>
+      {rows.map((r) => (
+        <div
+          key={r.label}
+          title={r.hint || undefined}
+          className={`flex items-center justify-between gap-3 border-b border-mist-100 px-4 py-2 text-[13px] last:border-b-0 ${r.grand ? "bg-blue-50/60" : ""}`}
+        >
+          <span
+            className={
+              r.grand ? "font-semibold text-ink-900" : "text-ink-600/80"
+            }
+          >
+            {r.label}
+          </span>
+          <span
+            className={`font-semibold tabular-nums ${r.tone === "red" ? "text-red-700" : r.tone === "amber" ? "text-amber-700" : r.tone === "green" ? "text-emerald-700" : "text-ink-900"}`}
+          >
+            {r.value}
+          </span>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 function FinancialGroup({ icon, title, items, note }) {
   const gi =
     [...String(title)].reduce((n, c) => n + c.charCodeAt(0), 0) %
@@ -30595,12 +30658,26 @@ function finNiceStep(v) {
   return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * pow;
 }
 
-function FinancialMonthlyChart({ cn, wallet, refundDates, loading }) {
+function FinancialMonthlyChart({
+  cn,
+  wallet,
+  refundDates,
+  loading,
+  period,
+  onPeriod,
+}) {
   const [mode, setMode] = useState("amount"); // "amount" | "count"
   // Same date picker as every list page (presets + two-month calendar), with
   // 6 months / 12 months / This year added. Opens on Today; clearing the
   // filter falls back to the last 6 calendar months.
-  const [range, setRange] = useState({ preset: "today", from: "", to: "" });
+  const [localRange, setLocalRange] = useState({
+    preset: "today",
+    from: "",
+    to: "",
+  });
+  // When the dashboard passes `period`, this picker drives the whole page.
+  const range = period ?? localRange;
+  const setRange = onPeriod ?? setLocalRange;
   const [hidden, setHidden] = useState([]);
   const [hovered, setHovered] = useState(null);
   // Real plot width, so the value labels can adapt to the room each bar has.
@@ -31025,48 +31102,43 @@ function FinancialMonthlyChart({ cn, wallet, refundDates, loading }) {
 
 // Dashboard reporting period: the same picker as every list page, mapped onto
 // the dashboard's own (range, from, to) state.
-function FinancialPeriodPicker({ range, from, to, setRange, setFrom, setTo }) {
-  const dayKey = (d) => localDayKey(d);
-  const today = dayKey(new Date());
+// Shared by the Monthly Overview picker: the dashboard keeps one period
+// (range/from/to); these convert it to / from the DateRangeFilter value.
+function finPeriodValue(range, from, to) {
+  const today = localDayKey(new Date());
   const [start, end] = financialRangeBounds(range, from, to);
-  const startKey = start ? dayKey(start) : "";
-  const endKey = end ? dayKey(new Date(end.getTime() - 86400000)) : "";
-  let value;
+  const startKey = start ? localDayKey(start) : "";
+  const endKey = end ? localDayKey(new Date(end.getTime() - 86400000)) : "";
   if (range === "date" && startKey === today)
-    value = { preset: "today", from: "", to: "" };
-  else if (["yesterday", "last7", "last30"].includes(range))
-    value = { preset: range, from: "", to: "" };
-  else value = { preset: "", from: startKey, to: endKey };
-  return (
-    <DateRangeFilter
-      label="Period"
-      value={value}
-      onChange={(v) => {
-        if (v.preset === "today") {
-          setRange("date");
-          setFrom(today);
-          setTo("");
-        } else if (["yesterday", "last7", "last30"].includes(v.preset)) {
-          setRange(v.preset);
-          setFrom("");
-          setTo("");
-        } else if (v.preset) {
-          const r = resolveDateRange(v);
-          setRange("custom");
-          setFrom(r.from);
-          setTo(r.to);
-        } else if (v.from || v.to) {
-          setRange("custom");
-          setFrom(v.from);
-          setTo(v.to);
-        } else {
-          setRange("date");
-          setFrom(today);
-          setTo("");
-        }
-      }}
-    />
-  );
+    return { preset: "today", from: "", to: "" };
+  if (["yesterday", "last7", "last30"].includes(range))
+    return { preset: range, from: "", to: "" };
+  return { preset: "", from: startKey, to: endKey };
+}
+function finApplyPeriod(v, setRange, setFrom, setTo) {
+  const today = localDayKey(new Date());
+  if (v.preset === "today") {
+    setRange("date");
+    setFrom(today);
+    setTo("");
+  } else if (["yesterday", "last7", "last30"].includes(v.preset)) {
+    setRange(v.preset);
+    setFrom("");
+    setTo("");
+  } else if (v.preset) {
+    const r = resolveDateRange(v);
+    setRange("custom");
+    setFrom(r.from);
+    setTo(r.to);
+  } else if (v.from || v.to) {
+    setRange("custom");
+    setFrom(v.from);
+    setTo(v.to);
+  } else {
+    setRange("date");
+    setFrom(today);
+    setTo("");
+  }
 }
 
 function FinancialDashboard({ showChina, onRefresh, refreshing }) {
@@ -31576,33 +31648,17 @@ function FinancialDashboard({ showChina, onRefresh, refreshing }) {
         wallet={rows.wallet}
         refundDates={refundDates}
         loading={loading}
+        period={finPeriodValue(range, from, to)}
+        onPeriod={(v) => finApplyPeriod(v, setRange, setFrom, setTo)}
       />
 
-      <div className="cb-surface rounded-2xl border border-mist-100 p-3 sm:p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="text-sm font-semibold text-ink-900">
-              Reporting period
-            </p>
-            <p className="mt-0.5 text-xs text-ink-600/55">
-              {dateText}
-              {lastUpdated
-                ? ` · Updated ${lastUpdated.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`
-                : ""}
-            </p>
-          </div>
-          <div className="flex items-end gap-2.5">
-            <FinancialPeriodPicker
-              range={range}
-              from={from}
-              to={to}
-              setRange={setRange}
-              setFrom={setFrom}
-              setTo={setTo}
-            />
-          </div>
-        </div>
-      </div>
+      <p className="px-1 text-xs text-ink-600/55">
+        Showing {dateText}
+        {lastUpdated
+          ? ` · Updated ${lastUpdated.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`
+          : ""}{" "}
+        · change the date in Monthly Overview above
+      </p>
 
       {errors.length > 0 && (
         <div
@@ -31634,304 +31690,162 @@ function FinancialDashboard({ showChina, onRefresh, refreshing }) {
           ))}
         </div>
       ) : (
-        <div className="space-y-8">
-          <FinancialSection
-            tone="green"
-            title="Customer Paid"
-            subtitle="Money already received from customers"
-          >
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {paidCards.map((card) => (
-                <FinancialStat key={card.label} {...card} />
-              ))}
-            </div>
-            <FinancialGroup
-              icon="ShoppingCart"
-              title="Paid Parse Link Purchase"
-              items={[
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+            <FinKpi
+              label="Total Collected"
+              value={finMoney(totalCollected)}
+              detail="Recorded customer payments"
+              color="#059669"
+            />
+            <FinKpi
+              label="Outstanding (unpaid)"
+              value={finMoney(unpaidCnAmount + unpaidShipAmount)}
+              detail="Unpaid orders + shipping fees"
+              color="#d97706"
+            />
+            <FinKpi
+              label="Net Top Up"
+              value={finMoney(topUpGrand)}
+              detail="Admin + online minus reversals"
+              color="#2563eb"
+            />
+            <FinKpi
+              label="Paid by Wallet"
+              value={finMoney(walletPayGrand)}
+              detail="Product + Parse Link + shipping"
+              color="#dc2626"
+            />
+          </div>
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+            <FinList
+              title="Customer Paid"
+              rows={[
                 {
-                  label: "Total In-Progress Purchase",
+                  label: "Parse Link orders",
+                  value: finMoney(inProgressPurchase + completedPurchase),
+                  hint: "Amount paid on Parse Link orders",
+                },
+                {
+                  label: "Shipping fees",
+                  value: finMoney(shippingPaidAmount),
+                  hint: `${paidShippingRowsN.toLocaleString("en-US")} packages with the fee paid`,
+                },
+                {
+                  label: "Purchase in progress",
                   value: finMoney(inProgressPurchase),
                   hint: "Paid Parse Link orders not yet completed",
                 },
                 {
-                  label: "Total Completed Purchase",
+                  label: "Purchase completed",
                   value: finMoney(completedPurchase),
                   hint: "Paid Parse Link orders with status Complete Order",
                 },
               ]}
             />
-            <FinancialGroup
-              icon="Wallet"
+            <FinList
               title="Top Up"
-              items={[
+              rows={[
+                { label: "Admin (cash)", value: finMoney(adminTopUp) },
                 {
-                  label: "Total Admin Top Up (Cash)",
-                  value: finMoney(adminTopUp),
-                },
-                {
-                  label: "Online Top Up (ABA PayWay)",
+                  label: "Online (ABA PayWay)",
                   value: finMoney(onlineTopUp),
                   hint: "Paid by customers through the app",
                 },
+                { label: "Reversed", value: finMoney(topUpReversed) },
                 {
-                  label: "Top Up Reversed",
-                  value: finMoney(topUpReversed),
-                },
-                {
-                  label: "Grand Total",
+                  label: "Net top up",
                   value: finMoney(topUpGrand),
                   hint: "Admin + online top up minus reversals",
                   grand: true,
                 },
               ]}
             />
-            <FinancialGroup
-              icon="CreditCard"
+            <FinList
               title="Payment By Wallet"
-              items={[
+              rows={[
                 {
-                  label: "Product Order",
+                  label: "Product order",
                   value: finMoney(productOrderWallet),
                   hint: "Shop orders, net of refunds",
                 },
                 {
-                  label: "Parse Link Order",
+                  label: "Parse Link order",
                   value: finMoney(cnOrderWallet),
                   hint: "Parse Link orders, net of refunds",
                 },
-                { label: "Shipping Fee", value: finMoney(shippingFeeWallet) },
+                { label: "Shipping fee", value: finMoney(shippingFeeWallet) },
                 {
-                  label: "Grand Total",
+                  label: "Total",
                   value: finMoney(walletPayGrand),
                   grand: true,
                   tone: "red",
                 },
               ]}
             />
-          </FinancialSection>
-
-          <FinancialSection
-            tone="amber"
-            title="Not Yet Paid"
-            subtitle="Customers who ordered but have not paid, or have not paid the shipping fee. Once paid, they move to Customer Paid."
-          >
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {unpaidCards.map((card) => (
-                <FinancialStat key={card.label} {...card} />
-              ))}
-            </div>
-            <p className="px-1 text-[11px] leading-4 text-ink-600/55">
-              Shows every unpaid order and package of all dates (not limited by
-              the reporting period) until it is paid.
-            </p>
-          </FinancialSection>
-
-          <FinancialSection
-            tone="blue"
-            title="Billing, Cost & Refunds"
-            subtitle="Billed amounts, purchase cost and refunds in the selected reporting period"
-          >
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              {billingCards.map((card) => (
-                <FinancialStat key={card.label} {...card} />
-              ))}
-            </div>
-          </FinancialSection>
+          </div>
+          <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2">
+            <FinList
+              title="Not Yet Paid"
+              note="all dates, until paid"
+              rows={[
+                {
+                  label: "Unpaid Parse Link orders",
+                  value: finMoney(unpaidCnAmount),
+                  hint: `${unpaidCnCount.toLocaleString("en-US")} orders placed, not paid yet`,
+                  tone: "amber",
+                },
+                {
+                  label: "Unpaid shipping fees",
+                  value: finMoney(unpaidShipAmount),
+                  hint: `${unpaidShipRows.length.toLocaleString("en-US")} packages with an unpaid shipping fee`,
+                  tone: "amber",
+                },
+              ]}
+            />
+            <FinList
+              title="Billing, Cost & Refunds"
+              note="selected period"
+              rows={[
+                {
+                  label: "Total billed",
+                  value: finMoney(totalRevenue),
+                  hint: "Parse Link orders + shipping fees, incl. unpaid",
+                },
+                {
+                  label: "Purchase amount (cost)",
+                  value: finMoney(purchaseAmount),
+                  hint: costComplete
+                    ? "Actual costs available"
+                    : `${costCount} of ${purchaseCosts.length} Parse Link orders have cost`,
+                },
+                {
+                  label: "Purchase profit",
+                  value:
+                    purchaseProfit === null
+                      ? "Cost pending"
+                      : finMoney(purchaseProfit),
+                  hint:
+                    purchaseProfit === null
+                      ? "Record cost in Parse Link Orders → Actual Cost"
+                      : "Billed amount less actual cost",
+                  tone:
+                    purchaseProfit === null
+                      ? undefined
+                      : purchaseProfit >= 0
+                        ? "green"
+                        : "red",
+                },
+                {
+                  label: "Refunds",
+                  value: finMoney(refunds),
+                  hint: "Refunded Parse Link orders",
+                },
+              ]}
+            />
+          </div>
         </div>
       )}
-
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
-        <section className="cb-surface overflow-hidden rounded-2xl border border-mist-100 xl:col-span-2">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-mist-100 px-4 py-4 sm:px-5">
-            <div>
-              <h2 className="font-semibold text-ink-900">Revenue Trend</h2>
-              <p className="mt-0.5 text-xs text-ink-600/55">
-                Daily billed revenue from Parse Link orders and Shipment
-                shipping fees
-              </p>
-            </div>
-            <div className="inline-flex rounded-lg border border-mist-200 p-1">
-              <button
-                type="button"
-                onClick={() => setView("chart")}
-                className={`rounded-md px-3 py-1.5 text-xs font-semibold ${view === "chart" ? "bg-blue-600 text-white" : "text-ink-600"}`}
-              >
-                Chart View
-              </button>
-              <button
-                type="button"
-                onClick={() => setView("table")}
-                className={`rounded-md px-3 py-1.5 text-xs font-semibold ${view === "table" ? "bg-blue-600 text-white" : "text-ink-600"}`}
-              >
-                Table View
-              </button>
-            </div>
-          </div>
-          {loading ? (
-            <div className="h-64 animate-pulse bg-mist-50" />
-          ) : view === "chart" ? (
-            <FinancialRevenueChart
-              points={chartPoints}
-              onSelectPoint={(point) => {
-                setRange("date");
-                setFrom(point.key);
-                setTo("");
-              }}
-            />
-          ) : (
-            <div className="max-h-72 overflow-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="sticky top-0 bg-mist-50 text-xs text-ink-600/65">
-                  <tr>
-                    <th className="px-4 py-3 font-semibold">Date</th>
-                    <th className="px-4 py-3 text-right font-semibold">
-                      Revenue
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-mist-100">
-                  {chartPoints
-                    .filter((p) => p.value > 0)
-                    .slice()
-                    .reverse()
-                    .map((p) => (
-                      <tr key={p.key}>
-                        <td className="px-4 py-3">{p.key}</td>
-                        <td className="px-4 py-3 text-right font-semibold tabular-nums">
-                          {finMoney(p.value)}
-                        </td>
-                      </tr>
-                    ))}
-                  {chartPoints.every((p) => p.value === 0) && (
-                    <tr>
-                      <td
-                        colSpan={2}
-                        className="px-4 py-8 text-center text-ink-600/55"
-                      >
-                        No revenue recorded for this period.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-
-        <section className="cb-surface overflow-hidden rounded-2xl border border-mist-100">
-          <div className="border-b border-mist-100 px-4 py-4">
-            <h2 className="font-semibold text-ink-900">Wallet Activity</h2>
-            <p className="mt-0.5 text-xs text-ink-600/55">
-              Recorded wallet transactions in the selected period
-            </p>
-          </div>
-          <div className="space-y-4 p-4">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <span className="grid h-9 w-9 place-items-center rounded-xl bg-emerald-50 text-emerald-600">
-                  <Icon name="ArrowDownLeft" size={17} />
-                </span>
-                <div>
-                  <p className="text-sm font-medium text-ink-800">
-                    Top-ups / Deposits
-                  </p>
-                  <p className="text-xs text-ink-600/50">Wallet funding</p>
-                </div>
-              </div>
-              <p className="font-semibold tabular-nums text-emerald-600">
-                {finMoney(walletTopups)}
-              </p>
-            </div>
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <span className="grid h-9 w-9 place-items-center rounded-xl bg-amber-50 text-amber-700">
-                  <Icon name="ArrowUpRight" size={17} />
-                </span>
-                <div>
-                  <p className="text-sm font-medium text-ink-800">
-                    Withdrawals / Reversals
-                  </p>
-                  <p className="text-xs text-ink-600/50">Wallet outflow</p>
-                </div>
-              </div>
-              <p className="font-semibold tabular-nums text-amber-700">
-                {finMoney(walletWithdrawals)}
-              </p>
-            </div>
-            <div className="border-t border-mist-100 pt-3">
-              <p className="text-xs text-ink-600/55">Transactions loaded</p>
-              <p className="mt-1 text-lg font-bold text-ink-900">
-                {wallet.length.toLocaleString("en-US")}
-              </p>
-              <p className="mt-1 text-[11px] leading-4 text-ink-600/50">
-                Wallet funding is shown separately from customer order revenue
-                to avoid double counting.
-              </p>
-            </div>
-          </div>
-        </section>
-      </div>
-
-      <section className="cb-surface overflow-hidden rounded-2xl border border-mist-100">
-        <div className="border-b border-mist-100 px-4 py-4 sm:px-5">
-          <h2 className="font-semibold text-ink-900">
-            Financial Source Breakdown
-          </h2>
-          <p className="mt-0.5 text-xs text-ink-600/55">
-            Actual rows returned by Supabase for the selected reporting period
-          </p>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[560px] text-left text-sm">
-            <thead className="bg-mist-50 text-xs uppercase tracking-wide text-ink-600/60">
-              <tr>
-                <th className="px-4 py-3 font-semibold">Source</th>
-                <th className="px-4 py-3 text-right font-semibold">
-                  Orders / Rows
-                </th>
-                <th className="px-4 py-3 text-right font-semibold">Revenue</th>
-                <th className="px-4 py-3 text-right font-semibold">
-                  Collected
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-mist-100">
-              <tr>
-                <td className="px-4 py-3 font-medium">Parse Link Orders</td>
-                <td className="px-4 py-3 text-right tabular-nums">
-                  {cn.length.toLocaleString("en-US")}
-                </td>
-                <td className="px-4 py-3 text-right tabular-nums">
-                  {finMoney(cnRevenue)}
-                </td>
-                <td className="px-4 py-3 text-right tabular-nums">
-                  {finMoney(activeCn.reduce((s, r) => s + finPaid(r), 0))}
-                </td>
-              </tr>
-              <tr>
-                <td className="px-4 py-3 font-medium">
-                  Shipping Fees (Shipment)
-                </td>
-                <td className="px-4 py-3 text-right tabular-nums">
-                  {shippingRows.length.toLocaleString("en-US")}
-                </td>
-                <td className="px-4 py-3 text-right tabular-nums">
-                  {finMoney(shippingRevenue)}
-                </td>
-                <td className="px-4 py-3 text-right tabular-nums">
-                  {finMoney(
-                    shippingRows.reduce(
-                      (s, r) => s + Math.max(0, finNum(r.paid_amount) ?? 0),
-                      0,
-                    ),
-                  )}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
     </div>
   );
 }
@@ -74733,8 +74647,15 @@ function CnOrderCreateModal({ open, onClose, onSaved }) {
     setDomShipUsd("");
     setAdditionalServices([]);
     // the last rate / fee % used are remembered so staff don't retype them
-    setRate(String(lsRead("cb_cn_rate", "") || ""));
-    setFeePct(String(lsRead("cb_cn_fee", "0") || "0"));
+    const applyPl = (st) => {
+      const pl = st?.company?.parseLink || {};
+      setRate(String(pl.cnyPerUsd ?? ""));
+      setFeePct(String(pl.serviceFeePct ?? "0"));
+    };
+    applyPl(getSystemSettings());
+    fetchSystemSettingsRemote()
+      .then((st) => st && applyPl(st))
+      .catch(() => {});
     setPaidNow(false);
     setMethod(CN_PAYMENT_METHODS[0]);
     setRef("");
@@ -75022,8 +74943,6 @@ function CnOrderCreateModal({ open, onClose, onSaved }) {
           if (pe) emitCBToast("err", "Tracking not saved", pe.message);
         }
       }
-      lsWrite("cb_cn_rate", String(rn));
-      lsWrite("cb_cn_fee", String(fn));
       emitCBToast("ok", "Parse Link Order created", data.order_id);
       onSaved(data);
       onClose();
@@ -75407,11 +75326,18 @@ function CnOrderCreateModal({ open, onClose, onSaved }) {
             type="number"
             min="0"
             step="0.0001"
-            className={INPUT_CLS}
+            className={`${INPUT_CLS} cursor-not-allowed bg-slate-50 text-slate-600`}
             value={rate}
-            onChange={(e) => setRate(e.target.value)}
-            placeholder="e.g. 7.20"
+            readOnly
+            tabIndex={-1}
+            title="Set in Settings → Company → Parse Link Pricing"
+            placeholder="Not set in Settings"
           />
+          <p className="mt-1 text-[11px] text-slate-400">
+            {Number(rate) > 0
+              ? "Set in Settings"
+              : "Rate is not set — ask an admin to set it in Settings."}
+          </p>
         </div>
         <div className={isDirect || pricingMode !== "usd" ? "hidden" : ""}>
           <label className={LABEL_CLS}>China Shipping (USD)</label>
@@ -75432,10 +75358,13 @@ function CnOrderCreateModal({ open, onClose, onSaved }) {
             min="0"
             max="100"
             step="0.01"
-            className={INPUT_CLS}
+            className={`${INPUT_CLS} cursor-not-allowed bg-slate-50 text-slate-600`}
             value={feePct}
-            onChange={(e) => setFeePct(e.target.value)}
+            readOnly
+            tabIndex={-1}
+            title="Set in Settings → Company → Parse Link Pricing"
           />
+          <p className="mt-1 text-[11px] text-slate-400">Set in Settings</p>
         </div>
       </div>
 
@@ -87719,6 +87648,48 @@ function SettingsPage() {
                       )}
                     </div>
                   ))}
+                </div>,
+              )}
+              {section(
+                "Parse Link Pricing",
+                "Exchange rate and service fee used by every new Parse Link order. Staff cannot change them in the order form.",
+                <div className="grid gap-5 md:grid-cols-2">
+                  {field(
+                    "CNY per 1 USD",
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.0001"
+                      className={input}
+                      placeholder="e.g. 7.20"
+                      value={settings.company.parseLink?.cnyPerUsd ?? ""}
+                      onChange={(e) =>
+                        update("company", "parseLink", {
+                          ...settings.company.parseLink,
+                          cnyPerUsd: e.target.value,
+                        })
+                      }
+                    />,
+                    "Applies to new orders only; existing orders keep their own rate.",
+                  )}
+                  {field(
+                    "Service fee %",
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.01"
+                      className={input}
+                      value={settings.company.parseLink?.serviceFeePct ?? "0"}
+                      onChange={(e) =>
+                        update("company", "parseLink", {
+                          ...settings.company.parseLink,
+                          serviceFeePct: e.target.value,
+                        })
+                      }
+                    />,
+                    "Percent of goods value, 0–100.",
+                  )}
                 </div>,
               )}
               {section(
@@ -103328,6 +103299,16 @@ function AuditLogsPage() {
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(15);
 
+  const [total, setTotal] = useState(0);
+  const [modules, setModules] = useState([]);
+  const [qd, setQd] = useState("");
+  // debounce typing so each keystroke does not hit the database
+  useEffect(() => {
+    const t = setTimeout(() => setQd(q), 350);
+    return () => clearTimeout(t);
+  }, [q]);
+
+  // one page at a time, filtered + counted on the server
   useEffect(() => {
     let alive = true;
     if (!supabase) {
@@ -103336,11 +103317,35 @@ function AuditLogsPage() {
       return undefined;
     }
     (async () => {
-      const { data, error: e1 } = await supabase
+      const term = qd
+        .trim()
+        .replace(/[%*,()\\]/g, " ")
+        .trim();
+      let query = supabase
         .from("audit_logs")
-        .select("*")
-        .order("created_at", { ascending: false })
-        .limit(3000);
+        .select("*", { count: "exact" })
+        .order("created_at", { ascending: false });
+      if (moduleF) query = query.eq("module", moduleF);
+      if (term) {
+        const like = `%${term}%`;
+        query = query.or(
+          [
+            "action",
+            "summary",
+            "module",
+            "target_id",
+            "actor_name",
+            "actor_email",
+          ]
+            .map((c) => `${c}.ilike.${like}`)
+            .join(","),
+        );
+      }
+      const {
+        data,
+        error: e1,
+        count,
+      } = await query.range(page * pageSize, page * pageSize + pageSize - 1);
       if (!alive) return;
       if (e1) {
         setError(e1.message || "Could not load audit logs.");
@@ -103348,9 +103353,30 @@ function AuditLogsPage() {
       } else {
         setError("");
         setRows(data || []);
+        setTotal(count || 0);
       }
       setLoading(false);
     })();
+    return () => {
+      alive = false;
+    };
+  }, [reload, page, pageSize, qd, moduleF]);
+
+  // module list for the filter (small, loaded once per refresh)
+  useEffect(() => {
+    if (!supabase) return;
+    let alive = true;
+    supabase
+      .from("audit_logs")
+      .select("module")
+      .not("module", "is", null)
+      .limit(5000)
+      .then(({ data }) => {
+        if (alive && data)
+          setModules(
+            [...new Set(data.map((r) => r.module).filter(Boolean))].sort(),
+          );
+      });
     return () => {
       alive = false;
     };
@@ -103358,39 +103384,15 @@ function AuditLogsPage() {
 
   // new entries appear on their own while the page is open
   useEffect(() => {
-    const iv = setInterval(() => setReload((n) => n + 1), 30000);
+    const iv = visInterval(() => setReload((n) => n + 1), 60000);
     return () => clearInterval(iv);
   }, []);
 
-  const modules = useMemo(
-    () => [...new Set(rows.map((r) => r.module).filter(Boolean))].sort(),
-    [rows],
-  );
-  const filtered = useMemo(() => {
-    const term = q.trim().toLowerCase();
-    return rows.filter((r) => {
-      if (moduleF && r.module !== moduleF) return false;
-      if (!term) return true;
-      return [
-        r.action,
-        r.summary,
-        r.module,
-        r.target_id,
-        r.actor_name,
-        r.actor_email,
-        JSON.stringify(r.metadata || {}),
-      ].some((v) =>
-        String(v || "")
-          .toLowerCase()
-          .includes(term),
-      );
-    });
-  }, [rows, q, moduleF]);
   useEffect(() => {
     setPage(0);
-  }, [q, moduleF, pageSize]);
-  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const view = filtered.slice(page * pageSize, page * pageSize + pageSize);
+  }, [qd, moduleF, pageSize]);
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const view = rows;
 
   // Compact cell: the first two items on one line each (cut short), the rest
   // lives in the popup that opens on click.
@@ -103525,7 +103527,7 @@ function AuditLogsPage() {
           Audit Logs
         </h1>
         <span className="rounded-full bg-slate-100 px-3 py-1 text-[11px] font-bold text-slate-600">
-          {filtered.length} log(s)
+          {total} log(s)
         </span>
       </div>
       <p className="-mt-3 mb-5 text-sm text-slate-500">
@@ -103580,7 +103582,7 @@ function AuditLogsPage() {
         <PaginationBar
           page={page}
           pageCount={pageCount}
-          total={filtered.length}
+          total={total}
           shown={view.length}
           onPage={setPage}
           pageSize={pageSize}
