@@ -2240,6 +2240,9 @@ html.cb-admin-dark .cbx-act.is-on{ background:rgba(74,222,128,.14); border-color
 @keyframes cbx-modal-out{ from{ opacity:1; transform:none; } to{ opacity:0; transform:translate3d(0,8px,0) scale(.985); } }
 .cb-modal-backdrop{ animation:cbx-backdrop-in .2s ease-out both; }
 .cb-modal-panel{ animation:cbx-modal-in .24s cubic-bezier(.22,1,.36,1) both; will-change:transform,opacity; }
+/* Every other centered dialog (hand-built overlays) gets the same smooth fade + rise. */
+.fixed.inset-0:is(.items-center,.place-items-center):is([class*="bg-slate-900/4"],[class*="bg-slate-900/5"],[class*="bg-slate-950/4"],[class*="bg-ink-900/4"]):not(.cb-modal-backdrop):not(.cb-ghost-out){ animation:cbx-backdrop-in .2s ease-out both; }
+.fixed.inset-0:is(.items-center,.place-items-center):is([class*="bg-slate-900/4"],[class*="bg-slate-900/5"],[class*="bg-slate-950/4"],[class*="bg-ink-900/4"]):not(.cb-modal-backdrop):not(.cb-ghost-out) > :first-child:not(.cb-modal-panel){ animation:cbx-modal-in .24s cubic-bezier(.22,1,.36,1) both; will-change:transform,opacity; }
 /* A closed dialog is kept on screen for ~0.18s as a "ghost" so it fades out instead of vanishing. */
 .cb-ghost-out{ animation:cbx-backdrop-out .18s ease-in forwards !important; pointer-events:none !important; }
 .cb-ghost-out > *{ animation:cbx-modal-out .18s ease-in forwards !important; }
@@ -2247,6 +2250,7 @@ html.cb-admin-dark .cbx-act.is-on{ background:rgba(74,222,128,.14); border-color
 .cb-ghost-out > aside, .cb-ghost-out > .cb-drawer-panel, .cb-ghost-out > .cb-th-panel{ animation:cbx-side-out .2s ease-in forwards !important; }
 @media (prefers-reduced-motion: reduce){
   .cb-modal-backdrop, .cbx-modal, .cb-modal-panel{ animation:none !important; }
+  .fixed.inset-0:is(.items-center,.place-items-center), .fixed.inset-0:is(.items-center,.place-items-center) > :first-child{ animation:none !important; }
   .cb-ghost-out, .cb-ghost-out > *{ animation:none !important; }
 }
 @keyframes cbx-result-in{ from{ opacity:0; transform:translateY(8px); } to{ opacity:1; transform:none; } }
@@ -3746,6 +3750,17 @@ const PERMISSION_GROUPS = [
       ["support.rollback", "Rollback Completed Orders to Inbound Warehouse"],
       ["support.rollback_refund", "Rollback Refunded Parse Link Orders"],
       ["support.fix_order_id", "Fix Duplicate Order IDs"],
+      ["support.move_referral", "Move Customers to another Referral"],
+      [
+        "support.rollback_status",
+        "Rollback Shipment Status (any earlier stage)",
+      ],
+      ["support.resend_notification", "Resend Telegram / Push Notification"],
+      ["support.move_arrived", "Move shipments to Arrived Destination (bulk)"],
+      [
+        "support.force_warehouse",
+        "Force shipments into Inbound Warehouse (bulk)",
+      ],
     ],
   },
   {
@@ -3846,6 +3861,12 @@ const PATH_VIEW = {
   "/support/rollback-completed": "support.rollback",
   "/support/rollback-refund": "support.rollback_refund",
   "/support/fix-duplicate-order-id": "support.fix_order_id",
+  "/support/move-referral": "support.move_referral",
+  "/support/wallet-adjustment": "support.view",
+  "/support/rollback-status": "support.rollback_status",
+  "/support/move-arrived": "support.move_arrived",
+  "/support/force-warehouse": "support.force_warehouse",
+  "/support/resend-notification": "support.resend_notification",
 };
 
 // Generic list pages: which permission creates / edits / deletes a row.
@@ -5420,6 +5441,17 @@ const visInterval = (fn, ms) =>
 // Rule: every feature/fix bumps this (MAJOR.MINOR.PATCH — feature = MINOR,
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
+//  1.21.2 (2026-12-22) Parse Link order detail: "Complete Order" no longer flashes before "Pay Now" (button waits until the shipping-fee data is loaded)
+//  1.21.1 (2026-12-22) Parse Link timeline: after a rollback, stages beyond the current one no longer show an old date (matches Shipment timeline); Rollback Status also rolls the Parse Link order back (DB)
+//  1.21.0 (2026-12-22) Support: new tool "Force Inbound Warehouse" (Auto lookup up to 5000 / Manual TKs; Arrived Destination -> Inbound Warehouse in bulk, skipped Shipping To Branch + history actor "System"); permission support.force_warehouse
+//  1.20.2 (2026-12-22) Support hub cards: fix oversized text (global CSS was enlarging 13px text), tighter cards
+//  1.20.1 (2026-12-22) Smoother dialogs: Confirm dialog redesigned (icon, Cancel | Confirm) and all centered pop-ups fade/rise in instead of popping
+//  1.20.0 (2026-12-22) Support: new tool "Move to Arrived Destination" (Inbound/Outbound Origin with a shipping fee -> Arrived Destination in bulk, Tracking History shows "System"); permission support.move_arrived
+//  1.19.0 (2026-12-22) Support hub redesigned: tools grouped (Shipments & Orders / Customers & Wallet / Notifications), full descriptions, badges, "Recently used" row
+//  1.18.1 (2026-12-22) Wallet Adjustment: search by Customer ID from 1 digit; Enter opens the exact Customer ID straight away
+//  1.18.0 (2026-12-22) Support: Wallet Adjustment (Super Admin only) - add/deduct customer wallet by hand with reason, preview, audit
+//  1.17.0 (2026-12-22) Support: new tools "Rollback Status" (any earlier stage) and "Resend Notification" (Telegram / Push); permissions support.rollback_status, support.resend_notification
+//  1.16.0 (2026-12-22) Support: new tool "Move Customers to another Referral" (bulk, reason, audit) + shortcut card to Customer Transfer; new permission support.move_referral
 //  1.15.5 (2026-12-22) Customer app Log In / Sign Up: plain placeholders (Name, Phone number, Email, Password) instead of example values
 //  1.15.4 (2026-12-22) Customer Detail orders table: Shipment "Order ID" shows the real Order ID (JZE…), not the Tracking Number
 //  1.15.3 (2026-12-22) Referral name + code also on the Delivery detail and Shop order detail Customer cards
@@ -5453,7 +5485,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.15.5";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.21.2";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -54450,6 +54482,7 @@ const CustomerApp = (() => {
       shop_order_payment_wallet: tr("Shop order payment", "ការបង់ប្រាក់ហាង"),
       shop_order_refund_wallet: tr("Shop order refund", "សងប្រាក់ហាងវិញ"),
       withdraw: tr("Withdraw", "ដកប្រាក់"),
+      adjustment: tr("Balance adjustment", "ការកែតម្រូវសមតុល្យ"),
     };
     // Money in / out over the rows the customer can see.
     const totalIn = rows.reduce(
@@ -71499,7 +71532,7 @@ function GlobalConfirmHost() {
   if (req.variant === "signout") {
     return (
       <div
-        className="fixed inset-0 z-[200] bg-slate-900/45 backdrop-blur-[3px] flex items-center justify-center p-4"
+        className="cb-modal-backdrop fixed inset-0 z-[200] bg-slate-900/45 backdrop-blur-[3px] flex items-center justify-center p-4"
         onClick={() => close(false)}
         role="presentation"
       >
@@ -71508,7 +71541,7 @@ function GlobalConfirmHost() {
           aria-modal="true"
           aria-labelledby="cb-confirm-title"
           onClick={(e) => e.stopPropagation()}
-          className="cb-confirm-card cb-fade-in relative w-full max-w-[460px] rounded-2xl bg-white p-6 shadow-[0_30px_70px_-20px_rgba(15,23,42,.45)]"
+          className="cb-confirm-card cb-modal-panel relative w-full max-w-[460px] rounded-2xl bg-white p-6 shadow-[0_30px_70px_-20px_rgba(15,23,42,.45)]"
         >
           <button
             type="button"
@@ -71576,7 +71609,7 @@ function GlobalConfirmHost() {
         }}
       >
         <div
-          className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/55 p-5 backdrop-blur-[3px] text-slate-900"
+          className="cb-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/55 p-5 backdrop-blur-[3px] text-slate-900"
           onClick={() => close(false)}
           role="presentation"
         >
@@ -71585,7 +71618,7 @@ function GlobalConfirmHost() {
             aria-modal="true"
             aria-labelledby="cb-confirm-title"
             onClick={(e) => e.stopPropagation()}
-            className="cb-fade-in w-full max-w-sm overflow-hidden rounded-3xl bg-white shadow-[0_30px_70px_-20px_rgba(0,0,0,.5)]"
+            className="cb-modal-panel w-full max-w-sm overflow-hidden rounded-3xl bg-white shadow-[0_30px_70px_-20px_rgba(0,0,0,.5)]"
           >
             <div className="px-6 pb-2 pt-6 text-center">
               <span
@@ -71634,7 +71667,7 @@ function GlobalConfirmHost() {
   }
   return (
     <div
-      className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[3px]"
+      className="cb-modal-backdrop fixed inset-0 z-[200] flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[3px]"
       onClick={() => close(false)}
       role="presentation"
     >
@@ -71643,47 +71676,55 @@ function GlobalConfirmHost() {
         aria-modal="true"
         aria-labelledby="cb-confirm-title"
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[92vh] w-full max-w-[560px] flex-col rounded-2xl bg-white shadow-2xl"
+        className="cb-confirm-card cb-modal-panel relative flex max-h-[92vh] w-full max-w-[480px] flex-col rounded-2xl bg-white p-6 shadow-[0_30px_70px_-20px_rgba(15,23,42,.45)]"
       >
-        <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-7 py-5">
-          <h3
-            id="cb-confirm-title"
-            className={`text-xl font-bold leading-snug ${danger ? "text-red-700" : "text-slate-950"}`}
+        <button
+          type="button"
+          onClick={() => close(false)}
+          aria-label="Close"
+          className="cb-confirm-x absolute right-4 top-4 grid h-8 w-8 place-items-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600"
+        >
+          <Icons.X size={18} />
+        </button>
+        <div className="flex items-start gap-4 pr-6">
+          <div
+            className={`grid h-11 w-11 shrink-0 place-items-center rounded-full ${danger ? "cb-confirm-icon-danger bg-red-100 text-red-600" : "bg-blue-100 text-blue-600"}`}
           >
-            {req.title || "Are you sure?"}
-          </h3>
-          <button
-            type="button"
-            onClick={() => close(false)}
-            aria-label="Close"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-slate-700 transition hover:bg-slate-100"
-          >
-            <Icons.X size={18} />
-          </button>
-        </div>
-        {req.message && (
-          <div className="overflow-y-auto px-7 py-6">
-            <p className="break-words text-[15px] leading-relaxed text-slate-700">
-              {req.message}
-            </p>
+            {danger ? (
+              <Icons.AlertTriangle size={21} />
+            ) : (
+              <Icons.HelpCircle size={21} />
+            )}
           </div>
-        )}
-        <div className="flex justify-end gap-2 border-t border-slate-100 px-7 py-4">
-          <button
-            type="button"
-            onClick={() => close(true)}
-            className={`inline-flex h-11 items-center gap-1.5 rounded-lg px-7 text-sm font-bold text-white transition ${danger ? "bg-red-600 hover:bg-red-700" : "bg-blue-600 hover:bg-blue-700"}`}
-          >
-            {req.confirmText || "Delete"}
-          </button>
+          <div className="min-w-0 pt-0.5">
+            <h3
+              id="cb-confirm-title"
+              className="text-lg font-bold leading-snug text-slate-900"
+            >
+              {req.title || "Are you sure?"}
+            </h3>
+            {req.message && (
+              <p className="mt-1.5 max-h-[50vh] overflow-y-auto break-words text-[14.5px] leading-relaxed text-slate-500">
+                {req.message}
+              </p>
+            )}
+          </div>
+        </div>
+        <div className="mt-6 flex justify-end gap-3">
           <button
             type="button"
             autoFocus
             onClick={() => close(false)}
-            className={CR_BTN_GHOST}
+            className="cb-confirm-cancel h-11 min-w-[96px] rounded-lg border border-slate-200 bg-white px-5 text-[15px] font-semibold text-slate-800 shadow-sm transition-colors hover:bg-slate-50"
           >
-            <Icons.X size={14} />
             {req.cancelText || "Cancel"}
+          </button>
+          <button
+            type="button"
+            onClick={() => close(true)}
+            className={`h-11 min-w-[104px] rounded-lg px-5 text-[15px] font-bold text-white transition active:scale-[.98] ${danger ? "bg-red-600 shadow-[0_8px_18px_-8px_rgba(220,38,38,.8)] hover:bg-red-700" : "bg-blue-600 shadow-[0_8px_18px_-8px_rgba(37,99,235,.8)] hover:bg-blue-700"}`}
+          >
+            {req.confirmText || "Confirm"}
           </button>
         </div>
       </div>
@@ -79290,10 +79331,12 @@ function CnStatusTimeline({
         `}</style>
       )}
       {timelineSteps.map(({ status: s, flowIndex: i }, displayIndex) => {
-        const t =
+        const tRaw =
           timeOf(s) || (s === "Order Processing" ? row.created_at : null);
         const done = refunded ? !!timeOf(s) : i < flowIndex || isComplete;
         const active = !refunded && !isComplete && i === flowIndex;
+        // After a rollback, stages beyond the current one keep old history rows: do not show their date/actor.
+        const t = refunded || done || active ? tRaw : null;
         const isLastVisible =
           displayIndex === timelineSteps.length - 1 && !refunded;
         const delay = displayIndex * 110;
@@ -82500,6 +82543,8 @@ function CnOrderDetailPage() {
     setDetailTab("details");
   }, [id]);
   const [parcels, setParcels] = useState([]);
+  // False until the order's parcels (shipping fee state) are loaded, so "Complete Order" never flashes before "Pay Now".
+  const [parcelsReady, setParcelsReady] = useState(false);
   const [partial, setPartial] = useState(false);
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -82666,7 +82711,10 @@ function CnOrderDetailPage() {
     canDelete = hasPermission(user, "cn_order.delete") && !isPlaceholder;
 
   const load = React.useCallback(async () => {
-    if (!supabase) return setLoading(false);
+    if (!supabase) {
+      setParcelsReady(true);
+      return setLoading(false);
+    }
     const { data } = await supabase
       .from("cn_orders")
       .select("*")
@@ -82748,9 +82796,11 @@ function CnOrderDetailPage() {
       );
       setHistory(h || []);
     }
+    setParcelsReady(true);
     setLoading(false);
   }, [id]);
   useEffect(() => {
+    setParcelsReady(false);
     load();
   }, [load]);
   const reloadCnImages = React.useCallback(async (orderRowId) => {
@@ -83661,7 +83711,7 @@ function CnOrderDetailPage() {
                 onConfirm={toggleCustoms}
               />
             )}
-            {canAdvance && !shipFeeBlocked && (
+            {canAdvance && parcelsReady && !shipFeeBlocked && (
               <button
                 onClick={() => setUpdateOpen(true)}
                 disabled={shipFeeBlocked}
@@ -84815,25 +84865,139 @@ const SUPPORT_TOOLS = [
     desc: "Shipment and Parse Link share the same Order ID? Search it and renumber one of them.",
     perm: "support.fix_order_id",
   },
+  {
+    key: "move-referral",
+    code: "MR",
+    color: "bg-blue-600",
+    title: "Move Customers to another Referral",
+    desc: "A sale left or changed team? Move many customers to another referral at once, with a reason.",
+    perm: "support.move_referral",
+  },
+  {
+    key: "rollback-status",
+    code: "RS",
+    color: "bg-teal-600",
+    title: "Rollback Status",
+    desc: "Shipment moved to the wrong stage? Enter the TK and move it back to an earlier stage, with a reason.",
+    perm: "support.rollback_status",
+  },
+  {
+    key: "move-arrived",
+    code: "MA",
+    color: "bg-blue-500",
+    title: "Move to Arrived Destination",
+    desc: "Shipments at Inbound / Outbound Origin that already have a shipping fee: move them to Arrived Destination in bulk (history shows System).",
+    perm: "support.move_arrived",
+  },
+  {
+    key: "force-warehouse",
+    code: "FW",
+    color: "bg-indigo-500",
+    title: "Force Inbound Warehouse",
+    desc: "Shipments at Arrived Destination: move many into Inbound Warehouse at once (Auto lookup or pasted TKs). History shows System.",
+    perm: "support.force_warehouse",
+  },
+  {
+    key: "resend-notification",
+    code: "RN",
+    color: "bg-sky-500",
+    title: "Resend Notification",
+    desc: "Customer did not get the Telegram / Push message? Send the current status message again.",
+    perm: "support.resend_notification",
+  },
+  {
+    key: "wallet-adjustment",
+    code: "WA",
+    color: "bg-rose-600",
+    title: "Wallet Adjustment",
+    desc: "Super Admin only. Add or deduct money in a customer's wallet by hand, with a reason (recorded).",
+    perm: "support.view",
+    superOnly: true,
+  },
+  {
+    key: "customer-transfer",
+    to: "/customer-transfer",
+    code: "CT",
+    color: "bg-violet-500",
+    title: "Customer Transfer (change TK owner)",
+    desc: "A TK was put on the wrong customer? Transfer it to the right customer (shortcut to the Customer Transfer page).",
+    perm: "customer_transfer.view",
+  },
 ];
+
+const SUPPORT_GROUPS = [
+  "Shipments & Orders",
+  "Customers & Wallet",
+  "Notifications",
+];
+const SUPPORT_GROUP_OF = {
+  "rollback-status": "Shipments & Orders",
+  "move-arrived": "Shipments & Orders",
+  "force-warehouse": "Shipments & Orders",
+  "rollback-completed": "Shipments & Orders",
+  "rollback-refund": "Shipments & Orders",
+  "fix-duplicate-order-id": "Shipments & Orders",
+  "customer-transfer": "Shipments & Orders",
+  "move-referral": "Customers & Wallet",
+  "wallet-adjustment": "Customers & Wallet",
+  "resend-notification": "Notifications",
+};
+const SUPPORT_RECENT_KEY = "jz_support_recent";
+function readSupportRecent() {
+  try {
+    const v = JSON.parse(localStorage.getItem(SUPPORT_RECENT_KEY) || "[]");
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
+function pushSupportRecent(key) {
+  try {
+    const next = [key, ...readSupportRecent().filter((k) => k !== key)].slice(
+      0,
+      4,
+    );
+    localStorage.setItem(SUPPORT_RECENT_KEY, JSON.stringify(next));
+  } catch {
+    /* storage blocked: the recent row is only a convenience */
+  }
+}
 
 function SupportHubPage() {
   const { user } = useAuth();
   const [q, setQ] = useState("");
+  const [recent, setRecent] = useState(readSupportRecent);
   const query = q.trim().toLowerCase();
-  const tools = SUPPORT_TOOLS.filter((t) => hasPermission(user, t.perm)).filter(
+  const allowed = SUPPORT_TOOLS.filter(
+    (t) =>
+      hasPermission(user, t.perm) &&
+      (!t.superOnly || user?.role === "Super Admin"),
+  );
+  const tools = allowed.filter(
     (t) => !query || `${t.title} ${t.desc}`.toLowerCase().includes(query),
   );
+  const groupOf = (t) => SUPPORT_GROUP_OF[t.key] || "Other";
+  const groups = [...SUPPORT_GROUPS, "Other"].filter((g) =>
+    tools.some((t) => groupOf(t) === g),
+  );
+  const recentTools = recent
+    .map((k) => allowed.find((t) => t.key === k))
+    .filter(Boolean);
+  const open = (t) => {
+    pushSupportRecent(t.key);
+    setRecent(readSupportRecent());
+  };
   return (
     <div className="min-h-full bg-slate-50/70">
-      <div className="mx-auto max-w-[1400px] space-y-5 p-5 md:p-7">
+      <div className="mx-auto max-w-[1180px] space-y-6 p-5 md:p-7">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
               Support
             </h1>
             <p className="text-sm text-slate-500">
-              Admin tools to fix mistakes and handle special cases.
+              Admin tools to fix mistakes and handle special cases. Every action
+              asks for a reason and is recorded in Audit Logs.
             </p>
           </div>
           <div className="relative w-full sm:w-80">
@@ -84849,6 +85013,22 @@ function SupportHubPage() {
             />
           </div>
         </div>
+        {!query && recentTools.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 text-sm text-slate-500">
+            Recently used:
+            {recentTools.map((t) => (
+              <Link
+                key={t.key}
+                to={t.to || `/support/${t.key}`}
+                onClick={() => open(t)}
+                style={{ fontSize: 13 }}
+                className="rounded-full border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-700 transition hover:border-blue-300 hover:text-blue-700"
+              >
+                {t.title}
+              </Link>
+            ))}
+          </div>
+        )}
         {!tools.length ? (
           <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-400">
             {query
@@ -84856,35 +85036,1826 @@ function SupportHubPage() {
               : "No support tool is available for your role."}
           </div>
         ) : (
-          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm md:p-6">
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {tools.map((t) => (
-                <Link
-                  key={t.key}
-                  to={`/support/${t.key}`}
-                  title={t.desc}
-                  className="group flex min-h-[56px] overflow-hidden rounded-md border border-slate-200 bg-white shadow-sm transition hover:border-blue-300 hover:shadow focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-500/20"
-                >
-                  <span
-                    className={`flex w-11 shrink-0 items-center justify-center text-xs font-semibold text-white ${t.color}`}
-                  >
-                    {t.code}
+          groups.map((g) => {
+            const list = tools.filter((t) => groupOf(t) === g);
+            return (
+              <section key={g}>
+                <div className="mb-3 flex items-center gap-2.5">
+                  <span className="h-[18px] w-1 rounded-full bg-blue-600" />
+                  <h2 className="text-base font-bold text-slate-900">{g}</h2>
+                  <span className="text-slate-400" style={{ fontSize: 13 }}>
+                    {list.length} tool{list.length === 1 ? "" : "s"}
                   </span>
-                  <span className="flex min-w-0 flex-1 flex-col justify-center px-3.5 py-2">
-                    <span className="block truncate text-sm font-semibold leading-tight text-slate-900 transition group-hover:text-blue-700">
-                      {t.title}
-                    </span>
-                    <span className="mt-0.5 block truncate text-xs text-slate-500">
-                      {t.desc}
-                    </span>
-                  </span>
-                </Link>
-              ))}
+                </div>
+                <div className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-3">
+                  {list.map((t) => (
+                    <Link
+                      key={t.key}
+                      to={t.to || `/support/${t.key}`}
+                      onClick={() => open(t)}
+                      className="group flex gap-3.5 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm transition hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                    >
+                      <span
+                        className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl text-sm font-extrabold text-white ${t.color}`}
+                      >
+                        {t.code}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span
+                          className="block font-bold text-slate-900 transition group-hover:text-blue-700"
+                          style={{ fontSize: 15, lineHeight: 1.3 }}
+                        >
+                          {t.title}
+                        </span>
+                        <span
+                          className="mt-1 block text-slate-500"
+                          style={{ fontSize: 13, lineHeight: 1.45 }}
+                        >
+                          {t.desc}
+                        </span>
+                        {t.superOnly && (
+                          <span
+                            className="mt-2 inline-block rounded-md bg-red-100 px-2 py-0.5 font-bold text-red-700"
+                            style={{ fontSize: 11, lineHeight: 1.4 }}
+                          >
+                            Super Admin only
+                          </span>
+                        )}
+                        {t.to && (
+                          <span
+                            className="mt-2 inline-block rounded-md bg-violet-100 px-2 py-0.5 font-bold text-violet-700"
+                            style={{ fontSize: 11, lineHeight: 1.4 }}
+                          >
+                            Opens another page
+                          </span>
+                        )}
+                      </span>
+                      <Icons.ChevronRight
+                        size={18}
+                        className="shrink-0 self-center text-slate-300 transition group-hover:text-blue-500"
+                      />
+                    </Link>
+                  ))}
+                </div>
+              </section>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+}
+
+// Support -> Move Customers to another Referral (bulk, with a reason; audit-logged).
+function MoveReferralPage() {
+  const { user } = useAuth();
+  const can = hasPermission(user, "support.move_referral");
+  const { rows: activeRefs } = useReferrals(false);
+  const { rows: allRefs } = useReferrals(true);
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [custs, setCusts] = useState(null);
+  const [picked, setPicked] = useState(new Set());
+  const [q, setQ] = useState("");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+
+  async function load(refId) {
+    setCusts(null);
+    setPicked(new Set());
+    setErr("");
+    if (!refId || !supabase) return;
+    const { data, error } = await fetchAllRows((o) =>
+      supabase
+        .from("customers")
+        .select("id, customer_code, name, phone, created_at", {
+          count: o.count ? "exact" : undefined,
+        })
+        .eq("referral_id", refId)
+        .order("created_at", { ascending: false }),
+    );
+    if (error) return setErr(error.message);
+    setCusts(data || []);
+  }
+  useEffect(() => {
+    load(from);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [from]);
+
+  const term = q.trim().toLowerCase();
+  const shown = (custs || []).filter(
+    (c) =>
+      !term ||
+      `${c.customer_code} ${c.name} ${c.phone}`.toLowerCase().includes(term),
+  );
+  const allShownPicked =
+    shown.length > 0 && shown.every((c) => picked.has(c.id));
+  const toggleAll = () =>
+    setPicked((p) => {
+      const n = new Set(p);
+      if (allShownPicked) shown.forEach((c) => n.delete(c.id));
+      else shown.forEach((c) => n.add(c.id));
+      return n;
+    });
+  const toRef = activeRefs.find((r) => r.id === to);
+  const fromRef = allRefs.find((r) => r.id === from);
+  const ready =
+    can &&
+    picked.size > 0 &&
+    to &&
+    to !== from &&
+    reason.trim().length >= 3 &&
+    !busy;
+
+  async function run() {
+    const ok = await confirmDialog({
+      title: "Move customers",
+      message: `Move ${picked.size} customer(s) from ${fromRef?.name || "—"} to ${toRef?.name} (${toRef?.code})? Their future Parse Link and Shipment commission will count for the new referral. This is recorded in Audit Logs.`,
+      confirmText: "Move",
+      cancelText: "Cancel",
+    });
+    if (!ok) return;
+    setBusy(true);
+    setErr("");
+    const { data, error } = await supabase.rpc(
+      "support_move_customers_referral",
+      {
+        p_customer_ids: [...picked],
+        p_to: to,
+        p_reason: reason.trim(),
+      },
+    );
+    setBusy(false);
+    if (error) return setErr(error.message);
+    emitCBToast(
+      "ok",
+      "Customers moved",
+      `${data?.moved ?? 0} customer(s) → ${data?.to_name} (${data?.to_code})`,
+    );
+    setReason("");
+    load(from);
+  }
+
+  const refLabel = (r) =>
+    `${r.name} (${r.code})${r.status !== "active" ? " · inactive" : ""}`;
+  return (
+    <div className="min-h-full bg-slate-50/70">
+      <div className="mx-auto max-w-[900px] space-y-5 p-5 md:p-7">
+        <div className="flex items-start gap-3">
+          <Link
+            to="/support"
+            className="mt-1 rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+            aria-label="Back to Support"
+          >
+            <Icons.ArrowLeft size={18} />
+          </Link>
+          <div>
+            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
+              Move Customers to another Referral
+            </h1>
+            <p className="text-sm text-slate-500">
+              A sale left or changed team? Pick the referral, tick the customers
+              and move them to another referral in one step.
+            </p>
+          </div>
+        </div>
+        {!can ? (
+          <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+            You do not have permission. Ask a Super Admin to grant "Move
+            Customers to another Referral" in Role Management.
+          </div>
+        ) : (
+          <>
+            <div className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:grid-cols-2">
+              <div>
+                <label className="mb-1.5 block text-sm font-semibold text-slate-900">
+                  From referral
+                </label>
+                <CbSelect
+                  searchable
+                  value={from}
+                  placeholder="Select referral…"
+                  options={allRefs.map((r) => ({
+                    value: r.id,
+                    label: refLabel(r),
+                  }))}
+                  onChange={(v) => {
+                    setFrom(v || "");
+                    if (v && v === to) setTo("");
+                  }}
+                />
+              </div>
+              <div>
+                <label className="mb-1.5 block text-sm font-semibold text-slate-900">
+                  To referral
+                </label>
+                <CbSelect
+                  searchable
+                  value={to}
+                  placeholder="Select referral…"
+                  options={activeRefs
+                    .filter((r) => r.id !== from)
+                    .map((r) => ({ value: r.id, label: refLabel(r) }))}
+                  onChange={(v) => setTo(v || "")}
+                />
+              </div>
             </div>
+
+            {from && (
+              <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-4">
+                  <div className="text-sm font-semibold text-slate-900">
+                    Customers {custs ? `(${custs.length})` : ""}
+                    <span className="ml-2 font-normal text-slate-500">
+                      {picked.size} selected
+                    </span>
+                  </div>
+                  <div className="relative w-full sm:w-64">
+                    <Icons.Search
+                      size={15}
+                      className="absolute left-3 top-2.5 text-slate-400"
+                    />
+                    <input
+                      value={q}
+                      onChange={(e) => setQ(e.target.value)}
+                      placeholder="Search name, ID or phone…"
+                      className="h-9 w-full rounded-lg border border-slate-200 pl-9 pr-3 text-sm outline-none focus:border-blue-500"
+                    />
+                  </div>
+                </div>
+                {custs === null ? (
+                  <div className="space-y-2 p-4">
+                    {[0, 1, 2, 3].map((i) => (
+                      <div
+                        key={i}
+                        className="h-10 animate-pulse rounded-lg bg-slate-100"
+                      />
+                    ))}
+                  </div>
+                ) : !custs.length ? (
+                  <div className="p-8 text-center text-sm text-slate-500">
+                    No customers under this referral.
+                  </div>
+                ) : (
+                  <div className="max-h-[420px] overflow-auto">
+                    <table className="w-full text-sm">
+                      <thead className="sticky top-0 bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                        <tr>
+                          <th className="w-10 px-4 py-2.5">
+                            <input
+                              type="checkbox"
+                              checked={allShownPicked}
+                              onChange={toggleAll}
+                              aria-label="Select all"
+                            />
+                          </th>
+                          <th className="px-2 py-2.5">Customer</th>
+                          <th className="px-2 py-2.5">Phone</th>
+                          <th className="px-2 py-2.5">Registered</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {shown.map((c) => (
+                          <tr
+                            key={c.id}
+                            className="cursor-pointer hover:bg-slate-50"
+                            onClick={() =>
+                              setPicked((p) => {
+                                const n = new Set(p);
+                                n.has(c.id) ? n.delete(c.id) : n.add(c.id);
+                                return n;
+                              })
+                            }
+                          >
+                            <td className="px-4 py-2.5">
+                              <input
+                                type="checkbox"
+                                checked={picked.has(c.id)}
+                                readOnly
+                              />
+                            </td>
+                            <td className="px-2 py-2.5">
+                              <b className="text-slate-900">{c.name}</b>{" "}
+                              <span className="text-slate-500">
+                                {fmtCustomerId(c.customer_code)}
+                              </span>
+                            </td>
+                            <td className="px-2 py-2.5 text-slate-600">
+                              {c.phone || "—"}
+                            </td>
+                            <td className="px-2 py-2.5 text-slate-500">
+                              {String(c.created_at || "").slice(0, 10)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <label className="mb-1.5 block text-sm font-semibold text-slate-900">
+                Reason <span className="text-red-500">*</span>
+              </label>
+              <textarea
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                rows={2}
+                placeholder="e.g. Sale resigned, customers reassigned"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-blue-500"
+              />
+              {err && (
+                <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700">
+                  {err}
+                </div>
+              )}
+              <div className="mt-4 flex items-center gap-3">
+                <button
+                  type="button"
+                  disabled={!ready}
+                  onClick={run}
+                  className={CR_BTN_PRIMARY}
+                >
+                  {busy ? (
+                    <Icons.Loader2 size={15} className="animate-spin" />
+                  ) : (
+                    <Icons.UserCheck size={15} />
+                  )}
+                  {busy
+                    ? "Moving..."
+                    : `Move ${picked.size || ""} customer${picked.size === 1 ? "" : "s"}`}
+                </button>
+                <span className="text-xs text-slate-500">
+                  Recorded in Audit Logs with your reason.
+                </span>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// Shared by two Support tools: find one package by Tracking Number.
+async function supportFindPackage(raw) {
+  const q = String(raw || "").trim();
+  if (!q) throw new Error("Enter a tracking number.");
+  const { data, error } = await supabase
+    .from("packages")
+    .select(
+      "id, tk, order_no, status, customer, customer_id, cn_order_id, updated_at",
+    )
+    .ilike("tk", escLike(q))
+    .limit(1);
+  if (error) throw error;
+  if (!data?.length) throw new Error(`No shipment found for "${q}".`);
+  const pk = data[0];
+  const { data: hist } = await supabase
+    .from("status_history")
+    .select("status, remark, created_by, created_at")
+    .eq("tk", pk.tk)
+    .order("created_at", { ascending: false })
+    .limit(8);
+  return { pk, hist: hist || [] };
+}
+
+function SupportTkShell({ title, desc, can, noPermText, children }) {
+  return (
+    <div className="min-h-full bg-slate-50/70">
+      <div className="mx-auto max-w-[900px] space-y-5 p-5 md:p-7">
+        <div className="flex items-start gap-3">
+          <Link
+            to="/support"
+            className="mt-1 rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+            aria-label="Back to Support"
+          >
+            <Icons.ArrowLeft size={18} />
+          </Link>
+          <div>
+            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
+              {title}
+            </h1>
+            <p className="text-sm text-slate-500">{desc}</p>
+          </div>
+        </div>
+        {can ? (
+          children
+        ) : (
+          <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+            {noPermText}
           </div>
         )}
       </div>
     </div>
+  );
+}
+
+function SupportTkSearch({ onSearch, busy, error }) {
+  const [v, setV] = useState("");
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSearch(v);
+      }}
+      className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+    >
+      <label className="mb-1.5 block text-sm font-semibold text-slate-900">
+        Tracking Number <span className="text-red-500">*</span>
+      </label>
+      <div className="flex gap-2">
+        <input
+          value={v}
+          onChange={(e) => setV(e.target.value)}
+          placeholder="Scan or type the Tracking Number"
+          autoFocus
+          className="h-11 min-w-0 flex-1 rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-blue-500"
+        />
+        <button
+          type="submit"
+          disabled={busy || !v.trim()}
+          className={CR_BTN_PRIMARY}
+        >
+          {busy ? (
+            <Icons.Loader2 size={15} className="animate-spin" />
+          ) : (
+            <Icons.Search size={15} />
+          )}
+          Search
+        </button>
+      </div>
+      {error && (
+        <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700">
+          {error}
+        </div>
+      )}
+    </form>
+  );
+}
+
+function SupportPkgCard({ pk, hist }) {
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="font-mono text-base font-bold text-slate-900">
+            {pk.tk}
+          </div>
+          <div className="text-sm text-slate-500">
+            Order {pk.order_no || "—"} · {pk.customer || "—"}
+            {pk.cn_order_id ? " · Parse Link" : " · Shipment"}
+          </div>
+        </div>
+        <span className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1 text-sm font-semibold text-slate-800">
+          {pk.status}
+        </span>
+      </div>
+      {hist?.length > 0 && (
+        <div className="mt-4 border-t border-slate-100 pt-3">
+          <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Recent history
+          </div>
+          <ul className="space-y-1.5 text-sm">
+            {hist.map((h, i) => (
+              <li key={i} className="flex flex-wrap gap-x-2 text-slate-600">
+                <span className="font-mono text-xs text-slate-400">
+                  {new Date(h.created_at).toLocaleString("en-GB", {
+                    timeZone: "Asia/Phnom_Penh",
+                  })}
+                </span>
+                <b className="text-slate-800">{h.status}</b>
+                <span className="text-slate-500">
+                  {h.remark}
+                  {h.created_by ? ` · ${h.created_by}` : ""}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Support -> Move to Arrived Destination (bulk). Only TKs at Inbound/Outbound Origin that
+// already have a shipping fee can move. Tracking History records the actor as "System";
+// the real admin is kept in Audit Logs.
+function MoveToArrivedPage() {
+  const { user } = useAuth();
+  const { refetch } = usePackageTracking();
+  const can = hasPermission(user, "support.move_arrived");
+  const [raw, setRaw] = useState("");
+  const [statusF, setStatusF] = useState("");
+  const [rows, setRows] = useState(null);
+  const [sel, setSel] = useState(() => new Set());
+  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState("");
+  const [done, setDone] = useState(null);
+
+  const parseTks = (t) => [
+    ...new Set(
+      String(t || "")
+        .split(/[\s,;]+/)
+        .map((x) => x.trim())
+        .filter(Boolean),
+    ),
+  ];
+
+  async function search() {
+    setBusy(true);
+    setErr("");
+    setDone(null);
+    const { data, error } = await supabase.rpc("support_arrived_candidates", {
+      p_tks: parseTks(raw),
+      p_status: statusF || null,
+    });
+    setBusy(false);
+    if (error) return setErr(error.message || "Search failed.");
+    const list = data || [];
+    setRows(list);
+    setSel(new Set(list.filter((r) => r.ok).map((r) => r.tk)));
+  }
+  function clearAll() {
+    setRaw("");
+    setStatusF("");
+    setRows(null);
+    setSel(new Set());
+    setErr("");
+    setDone(null);
+  }
+  const movable = (rows || []).filter((r) => r.ok);
+  const blocked = (rows || []).filter((r) => !r.ok);
+  const allOn = movable.length > 0 && movable.every((r) => sel.has(r.tk));
+  const toggle = (tk) =>
+    setSel((o) => {
+      const n = new Set(o);
+      n.has(tk) ? n.delete(tk) : n.add(tk);
+      return n;
+    });
+
+  async function run() {
+    const tks = movable.filter((r) => sel.has(r.tk)).map((r) => r.tk);
+    if (!tks.length) return;
+    const ok = await confirmDialog({
+      title: "Move to Arrived Destination",
+      message: `Move ${tks.length} shipment(s) to Arrived Destination now? Tracking History will show "System". Customers may receive a status message. This is recorded in Audit Logs.`,
+      confirmText: "Move",
+      cancelText: "Cancel",
+      tone: "primary",
+    });
+    if (!ok) return;
+    setSaving(true);
+    setErr("");
+    const { data, error } = await supabase.rpc("support_move_to_arrived", {
+      p_tks: tks,
+    });
+    setSaving(false);
+    if (error) return setErr(error.message || "Move failed.");
+    emitCBToast(
+      "ok",
+      "Moved to Arrived Destination",
+      `${data?.moved || 0} shipment(s) moved.`,
+    );
+    try {
+      await refetch?.();
+    } catch {
+      /* lists refresh later */
+    }
+    setDone(data);
+    setRows(null);
+    setSel(new Set());
+  }
+
+  return (
+    <SupportTkShell
+      title="Move to Arrived Destination"
+      desc="Move shipments at Inbound / Outbound Origin that already have a shipping fee to Arrived Destination."
+      can={can}
+      noPermText="You do not have permission to use this tool."
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          search();
+        }}
+        className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+      >
+        <div className="grid gap-4 md:grid-cols-[1fr_260px]">
+          <div>
+            <label className="mb-1.5 flex items-center justify-between text-sm font-semibold text-slate-900">
+              Tracking Numbers{" "}
+              <span className="text-xs font-normal text-slate-400">
+                optional
+              </span>
+            </label>
+            <textarea
+              value={raw}
+              onChange={(e) => setRaw(e.target.value)}
+              rows={4}
+              placeholder="Paste or scan tracking numbers (separated by new lines, spaces, or commas). Leave empty to list every shipment that can be moved."
+              className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+            />
+            {parseTks(raw).length > 0 && (
+              <div className="mt-1 text-xs text-slate-400">
+                {parseTks(raw).length} tracking number(s) entered
+              </div>
+            )}
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-semibold text-slate-900">
+              Current status (optional)
+            </label>
+            <select
+              value={statusF}
+              onChange={(e) => setStatusF(e.target.value)}
+              className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+            >
+              <option value="">Inbound + Outbound Origin</option>
+              <option value="Inbound Origin">Inbound Origin</option>
+              <option value="Outbound Origin">Outbound Origin</option>
+            </select>
+          </div>
+        </div>
+        <div className="mt-4 flex gap-2">
+          <button type="submit" disabled={busy} className={CR_BTN_PRIMARY}>
+            {busy ? (
+              <Icons.Loader2 size={15} className="animate-spin" />
+            ) : (
+              <Icons.Search size={15} />
+            )}
+            Search
+          </button>
+          <button type="button" onClick={clearAll} className={CR_BTN_GHOST}>
+            Clear
+          </button>
+        </div>
+        {err && (
+          <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700">
+            {err}
+          </div>
+        )}
+      </form>
+
+      {done && (
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
+          <b>{done.moved}</b> shipment(s) moved to Arrived Destination.
+          {done.skipped?.length > 0 && (
+            <div className="mt-1 text-amber-700">
+              Skipped {done.skipped.length}:{" "}
+              {done.skipped.map((x) => `${x.tk} (${x.reason})`).join(", ")}
+            </div>
+          )}
+        </div>
+      )}
+
+      {rows && (
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          {movable.length === 0 ? (
+            <div className="text-sm text-slate-500">
+              No shipment can be moved. Only Inbound / Outbound Origin shipments
+              with a shipping fee are allowed.
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-sm font-semibold text-slate-700">
+                  {movable.length} shipment(s) can be moved — select to proceed:
+                </div>
+                <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-blue-700">
+                  <input
+                    type="checkbox"
+                    checked={allOn}
+                    onChange={() =>
+                      setSel(
+                        allOn ? new Set() : new Set(movable.map((r) => r.tk)),
+                      )
+                    }
+                    className="h-4 w-4 accent-blue-600"
+                  />
+                  Select all
+                </label>
+              </div>
+              <div className="overflow-x-auto rounded-xl border border-slate-200">
+                <table className="w-full text-sm">
+                  <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                    <tr>
+                      <th className="w-10 px-3 py-2.5" />
+                      <th className="px-3 py-2.5">Tracking number</th>
+                      <th className="px-3 py-2.5">Order ID</th>
+                      <th className="px-3 py-2.5">Customer</th>
+                      <th className="px-3 py-2.5">Shipping fee</th>
+                      <th className="px-3 py-2.5">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {movable.map((r) => (
+                      <tr
+                        key={r.tk}
+                        onClick={() => toggle(r.tk)}
+                        className={`cursor-pointer border-t border-slate-100 ${sel.has(r.tk) ? "bg-blue-50/60" : "hover:bg-slate-50"}`}
+                      >
+                        <td className="px-3 py-2.5">
+                          <input
+                            type="checkbox"
+                            checked={sel.has(r.tk)}
+                            onChange={() => toggle(r.tk)}
+                            onClick={(e) => e.stopPropagation()}
+                            className="h-4 w-4 accent-blue-600"
+                          />
+                        </td>
+                        <td className="px-3 py-2.5 font-semibold text-slate-900">
+                          {r.tk}
+                        </td>
+                        <td className="px-3 py-2.5 text-slate-600">
+                          {r.order_no || "—"}
+                        </td>
+                        <td className="px-3 py-2.5 text-slate-600">
+                          {r.customer || "—"}
+                        </td>
+                        <td className="px-3 py-2.5 font-semibold text-slate-900">
+                          $
+                          {Number(r.freight_fee || 0).toLocaleString(
+                            undefined,
+                            { maximumFractionDigits: 2 },
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <StatusBadge label={r.status} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={run}
+                  disabled={saving || sel.size === 0}
+                  className={CR_BTN_PRIMARY}
+                >
+                  {saving ? (
+                    <Icons.Loader2 size={15} className="animate-spin" />
+                  ) : (
+                    <Icons.ArrowRight size={15} />
+                  )}
+                  Move {sel.size} to Arrived Destination
+                </button>
+              </div>
+            </>
+          )}
+          {blocked.length > 0 && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+              <div className="mb-1 font-semibold">
+                {blocked.length} cannot be moved:
+              </div>
+              <ul className="space-y-0.5">
+                {blocked.map((r) => (
+                  <li key={r.tk}>
+                    <b>{r.tk}</b> — {r.reason}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+    </SupportTkShell>
+  );
+}
+
+// Support -> Force Inbound Warehouse (bulk shortcut). Arrived Destination -> Inbound Warehouse,
+// passing "Shipping To Branch" as a skipped stage. Tracking History actor = "System";
+// the real admin is kept in Audit Logs. Normal scanning still records the staff name.
+function ForceInboundWarehousePage() {
+  const { user } = useAuth();
+  const { refetch } = usePackageTracking();
+  const can = hasPermission(user, "support.force_warehouse");
+  const [tab, setTab] = useState("auto");
+  const [limit, setLimit] = useState("100");
+  const [raw, setRaw] = useState("");
+  const [rows, setRows] = useState(null);
+  const [sel, setSel] = useState(() => new Set());
+  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [prog, setProg] = useState("");
+  const [err, setErr] = useState("");
+  const [done, setDone] = useState(null);
+
+  const parseTks = (t) => [
+    ...new Set(
+      String(t || "")
+        .split(/[\s,;]+/)
+        .map((x) => x.trim())
+        .filter(Boolean),
+    ),
+  ];
+
+  async function lookup() {
+    const tks = tab === "manual" ? parseTks(raw) : [];
+    const n = Math.min(5000, Math.max(1, parseInt(limit, 10) || 0));
+    if (tab === "manual" && !tks.length)
+      return setErr("Enter at least one tracking number.");
+    if (tab === "auto" && !(parseInt(limit, 10) > 0))
+      return setErr("Enter how many orders to look up.");
+    setBusy(true);
+    setErr("");
+    setDone(null);
+    const { data, error } = await supabase.rpc("support_force_wh_candidates", {
+      p_tks: tks,
+      p_limit: n,
+    });
+    setBusy(false);
+    if (error) return setErr(error.message || "Lookup failed.");
+    const list = data || [];
+    setRows(list);
+    setSel(new Set(list.filter((r) => r.ok).map((r) => r.tk)));
+  }
+  function switchTab(t) {
+    setTab(t);
+    setRows(null);
+    setSel(new Set());
+    setErr("");
+    setDone(null);
+  }
+  const movable = (rows || []).filter((r) => r.ok);
+  const blocked = (rows || []).filter((r) => !r.ok);
+  const allOn = movable.length > 0 && movable.every((r) => sel.has(r.tk));
+  const toggle = (tk) =>
+    setSel((o) => {
+      const n = new Set(o);
+      n.has(tk) ? n.delete(tk) : n.add(tk);
+      return n;
+    });
+
+  async function run() {
+    const tks = movable.filter((r) => sel.has(r.tk)).map((r) => r.tk);
+    if (!tks.length) return;
+    const ok = await confirmDialog({
+      title: "Force Inbound Warehouse",
+      message: `Move ${tks.length} shipment(s) from Arrived Destination to Inbound Warehouse now? "Shipping To Branch" is skipped, and Tracking History will show "System". Customers may receive a status message. This is recorded in Audit Logs.`,
+      confirmText: "Start Processing",
+      cancelText: "Cancel",
+      tone: "primary",
+    });
+    if (!ok) return;
+    setSaving(true);
+    setErr("");
+    let moved = 0;
+    const skipped = [];
+    try {
+      for (let i = 0; i < tks.length; i += 200) {
+        setProg(`Processing ${Math.min(i + 200, tks.length)} / ${tks.length}…`);
+        const { data, error } = await supabase.rpc(
+          "support_force_to_warehouse",
+          { p_tks: tks.slice(i, i + 200) },
+        );
+        if (error) throw error;
+        moved += data?.moved || 0;
+        skipped.push(...(data?.skipped || []));
+      }
+    } catch (e) {
+      setErr(
+        `${e.message || "Processing failed."} ${moved} shipment(s) were already moved before the error.`,
+      );
+    }
+    setSaving(false);
+    setProg("");
+    if (moved) {
+      emitCBToast(
+        "ok",
+        "Moved to Inbound Warehouse",
+        `${moved} shipment(s) moved.`,
+      );
+      try {
+        await refetch?.();
+      } catch {
+        /* lists refresh later */
+      }
+    }
+    setDone({ moved, skipped });
+    setRows(null);
+    setSel(new Set());
+  }
+
+  const tabBtn = (k, label, icon) => (
+    <button
+      type="button"
+      onClick={() => switchTab(k)}
+      className={`-mb-px inline-flex items-center gap-2 border-b-2 px-4 py-2.5 font-semibold transition ${tab === k ? "border-blue-600 text-blue-700" : "border-transparent text-slate-500 hover:text-slate-800"}`}
+      style={{ fontSize: 15 }}
+    >
+      {icon}
+      {label}
+    </button>
+  );
+
+  return (
+    <SupportTkShell
+      title="Force Inbound Warehouse"
+      desc="Shortcut: move shipments from Arrived Destination into Inbound Warehouse in bulk."
+      can={can}
+      noPermText="You do not have permission to use this tool."
+    >
+      <div className="flex border-b border-slate-200">
+        {tabBtn("auto", "Auto", <Icons.Zap size={16} />)}
+        {tabBtn(
+          "manual",
+          "Manual",
+          (() => {
+            const PenI = Icons.SquarePen || Icons.PenSquare || Icons.Pencil;
+            return <PenI size={16} />;
+          })(),
+        )}
+      </div>
+
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          lookup();
+        }}
+        className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+      >
+        {tab === "auto" ? (
+          <>
+            <h2 className="text-base font-bold text-slate-900">Auto Process</h2>
+            <p
+              className="mt-1 text-slate-500"
+              style={{ fontSize: 13, lineHeight: 1.5 }}
+            >
+              Look up shipments at Arrived Destination (oldest first), review
+              them, then move them all into Inbound Warehouse.
+            </p>
+            <label className="mb-1.5 mt-4 block text-sm font-semibold text-slate-900">
+              Orders to look up <span className="text-red-500">*</span>
+            </label>
+            <div className="flex gap-2">
+              <input
+                type="number"
+                min={1}
+                max={5000}
+                value={limit}
+                onChange={(e) => setLimit(e.target.value)}
+                className="h-11 min-w-0 flex-1 rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+              />
+              <button type="submit" disabled={busy} className={CR_BTN_PRIMARY}>
+                {busy ? (
+                  <Icons.Loader2 size={15} className="animate-spin" />
+                ) : (
+                  <Icons.Search size={15} />
+                )}
+                Lookup
+              </button>
+            </div>
+            <p className="mt-2 text-slate-400" style={{ fontSize: 12 }}>
+              Fetches up to this many eligible orders (max 5000). Review the
+              result before processing.
+            </p>
+          </>
+        ) : (
+          <>
+            <label className="mb-1.5 block text-sm font-semibold text-slate-900">
+              Tracking Numbers
+            </label>
+            <textarea
+              value={raw}
+              onChange={(e) => setRaw(e.target.value)}
+              rows={5}
+              placeholder="Paste or scan tracking numbers (separated by new lines, spaces, or commas)"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+            />
+            {parseTks(raw).length > 0 && (
+              <div className="mt-1 text-xs text-slate-400">
+                {parseTks(raw).length} tracking number(s) entered
+              </div>
+            )}
+            <div className="mt-4 flex gap-2">
+              <button type="submit" disabled={busy} className={CR_BTN_PRIMARY}>
+                {busy ? (
+                  <Icons.Loader2 size={15} className="animate-spin" />
+                ) : (
+                  <Icons.Search size={15} />
+                )}
+                Lookup
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setRaw("");
+                  setRows(null);
+                  setErr("");
+                  setDone(null);
+                }}
+                className={CR_BTN_GHOST}
+              >
+                Clear
+              </button>
+            </div>
+          </>
+        )}
+        {err && (
+          <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700">
+            {err}
+          </div>
+        )}
+      </form>
+
+      {done && (
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
+          <b>{done.moved}</b> shipment(s) moved to Inbound Warehouse.
+          {done.skipped?.length > 0 && (
+            <div className="mt-1 text-amber-700">
+              Skipped {done.skipped.length}:{" "}
+              {done.skipped
+                .slice(0, 20)
+                .map((x) => `${x.tk} (${x.reason})`)
+                .join(", ")}
+              {done.skipped.length > 20 ? " …" : ""}
+            </div>
+          )}
+        </div>
+      )}
+
+      {rows && (
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          {movable.length === 0 ? (
+            <div className="text-sm text-slate-500">
+              No shipment can be moved. Only shipments at Arrived Destination
+              are allowed.
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap gap-2">
+                  <span
+                    className="rounded-full bg-blue-50 px-3 py-1 font-semibold text-blue-700"
+                    style={{ fontSize: 13 }}
+                  >
+                    Orders found: {movable.length}
+                  </span>
+                  <span
+                    className="rounded-full bg-amber-50 px-3 py-1 font-semibold text-amber-700"
+                    style={{ fontSize: 13 }}
+                  >
+                    Selected: {sel.size}
+                  </span>
+                </div>
+                <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-blue-700">
+                  <input
+                    type="checkbox"
+                    checked={allOn}
+                    onChange={() =>
+                      setSel(
+                        allOn ? new Set() : new Set(movable.map((r) => r.tk)),
+                      )
+                    }
+                    className="h-4 w-4 accent-blue-600"
+                  />
+                  Select all
+                </label>
+              </div>
+              <div className="max-h-[420px] overflow-auto rounded-xl border border-slate-200">
+                <table className="w-full text-sm">
+                  <thead className="sticky top-0 bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                    <tr>
+                      <th className="w-10 px-3 py-2.5" />
+                      <th className="px-3 py-2.5">Tracking number</th>
+                      <th className="px-3 py-2.5">Order ID</th>
+                      <th className="px-3 py-2.5">Customer</th>
+                      <th className="px-3 py-2.5">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {movable.map((r) => (
+                      <tr
+                        key={r.tk}
+                        onClick={() => toggle(r.tk)}
+                        className={`cursor-pointer border-t border-slate-100 ${sel.has(r.tk) ? "bg-blue-50/60" : "hover:bg-slate-50"}`}
+                      >
+                        <td className="px-3 py-2.5">
+                          <input
+                            type="checkbox"
+                            checked={sel.has(r.tk)}
+                            onChange={() => toggle(r.tk)}
+                            onClick={(e) => e.stopPropagation()}
+                            className="h-4 w-4 accent-blue-600"
+                          />
+                        </td>
+                        <td className="px-3 py-2.5 font-semibold text-slate-900">
+                          {r.tk}
+                        </td>
+                        <td className="px-3 py-2.5 text-slate-600">
+                          {r.order_no || "—"}
+                        </td>
+                        <td className="px-3 py-2.5 text-slate-600">
+                          {r.customer || "—"}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <StatusBadge label={r.status} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="flex items-center justify-end gap-3">
+                {prog && <span className="text-sm text-slate-500">{prog}</span>}
+                <button
+                  type="button"
+                  onClick={run}
+                  disabled={saving || sel.size === 0}
+                  className={CR_BTN_PRIMARY}
+                >
+                  {saving ? (
+                    <Icons.Loader2 size={15} className="animate-spin" />
+                  ) : (
+                    <Icons.Zap size={15} />
+                  )}
+                  Start Processing ({sel.size})
+                </button>
+              </div>
+            </>
+          )}
+          {blocked.length > 0 && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+              <div className="mb-1 font-semibold">
+                {blocked.length} cannot be moved:
+              </div>
+              <ul className="space-y-0.5">
+                {blocked.map((r) => (
+                  <li key={r.tk}>
+                    <b>{r.tk}</b> — {r.reason}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+    </SupportTkShell>
+  );
+}
+
+// Support -> Rollback Status: move a Shipment back to an EARLIER stage (reason required, audit-logged).
+function RollbackStatusPage() {
+  const { user } = useAuth();
+  const { refetch } = usePackageTracking();
+  const can = hasPermission(user, "support.rollback_status");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [found, setFound] = useState(null);
+  const [to, setTo] = useState("");
+  const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  async function search(v) {
+    setBusy(true);
+    setErr("");
+    setFound(null);
+    setTo("");
+    try {
+      setFound(await supportFindPackage(v));
+    } catch (e) {
+      setErr(e.message || "Search failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const idx = found ? PACKAGE_STAGES.indexOf(found.pk.status) : -1;
+  const options = idx > 0 ? PACKAGE_STAGES.slice(0, idx) : [];
+  async function run() {
+    const ok = await confirmDialog({
+      title: "Rollback status",
+      message: `Move ${found.pk.tk} from ${found.pk.status} to ${to}? The customer may receive a status message again. This is recorded in Audit Logs.`,
+      confirmText: "Rollback",
+      cancelText: "Cancel",
+    });
+    if (!ok) return;
+    setSaving(true);
+    setErr("");
+    const { error } = await supabase.rpc("support_rollback_package_status", {
+      p_tk: found.pk.tk,
+      p_to: to,
+      p_reason: reason.trim(),
+    });
+    setSaving(false);
+    if (error) return setErr(error.message);
+    emitCBToast(
+      "ok",
+      "Status rolled back",
+      `${found.pk.tk}: ${found.pk.status} → ${to}`,
+    );
+    setReason("");
+    try {
+      await refetch?.();
+    } catch {
+      /* lists refresh later */
+    }
+    search(found.pk.tk);
+  }
+  return (
+    <SupportTkShell
+      title="Rollback Status"
+      desc="Moved to the wrong stage? Enter the Tracking Number and move it back to an earlier stage."
+      can={can}
+      noPermText='You do not have permission. Ask a Super Admin to grant "Rollback Shipment Status" in Role Management.'
+    >
+      <SupportTkSearch
+        onSearch={search}
+        busy={busy}
+        error={err && !found ? err : ""}
+      />
+      {found && (
+        <>
+          <SupportPkgCard pk={found.pk} hist={found.hist} />
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            {!options.length ? (
+              <div className="text-sm text-slate-500">
+                {found.pk.status === "Inbound Origin"
+                  ? "This shipment is at the first stage, there is nothing earlier to go back to."
+                  : `The status "${found.pk.status}" cannot be rolled back here.`}
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div>
+                  <label className="mb-1.5 block text-sm font-semibold text-slate-900">
+                    Move back to
+                  </label>
+                  <CbSelect
+                    value={to}
+                    placeholder="Select an earlier status…"
+                    options={options.map((o) => ({ value: o, label: o }))}
+                    onChange={(v) => setTo(v || "")}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-sm font-semibold text-slate-900">
+                    Reason <span className="text-red-500">*</span>
+                  </label>
+                  <textarea
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                    rows={2}
+                    placeholder="e.g. Scanned by mistake"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-blue-500"
+                  />
+                </div>
+                {err && (
+                  <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700">
+                    {err}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  disabled={!to || reason.trim().length < 3 || saving}
+                  onClick={run}
+                  className={CR_BTN_PRIMARY}
+                >
+                  {saving ? (
+                    <Icons.Loader2 size={15} className="animate-spin" />
+                  ) : (
+                    <Icons.Undo2 size={15} />
+                  )}
+                  {saving ? "Rolling back..." : "Rollback status"}
+                </button>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </SupportTkShell>
+  );
+}
+
+// Support -> Resend Notification: send the current-status Telegram / Push message to the customer again.
+function ResendNotificationPage() {
+  const { user } = useAuth();
+  const can = hasPermission(user, "support.resend_notification");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [found, setFound] = useState(null);
+  const [sending, setSending] = useState("");
+  const [result, setResult] = useState(null);
+  async function search(v) {
+    setBusy(true);
+    setErr("");
+    setFound(null);
+    setResult(null);
+    try {
+      setFound(await supportFindPackage(v));
+    } catch (e) {
+      setErr(e.message || "Search failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function send(channel) {
+    setSending(channel);
+    setErr("");
+    setResult(null);
+    const { data, error } = await supabase.rpc(
+      "support_resend_package_notification",
+      { p_tk: found.pk.tk, p_channel: channel },
+    );
+    setSending("");
+    if (error) return setErr(error.message);
+    setResult(data);
+  }
+  const msg = {
+    queued: ["ok", "Queued — it will be delivered within a minute."],
+    not_linked: ["warn", "The customer has not linked Telegram."],
+    disabled: [
+      "warn",
+      "This message is turned off in the notification settings.",
+    ],
+    no_message_for_status: ["warn", "There is no message for this status."],
+  };
+  const line = (label, key) =>
+    result?.[key] ? (
+      <div
+        className={`rounded-lg border px-3 py-2 text-sm font-medium ${msg[result[key]]?.[0] === "ok" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-amber-200 bg-amber-50 text-amber-800"}`}
+      >
+        <b>{label}:</b> {msg[result[key]]?.[1] || result[key]}
+      </div>
+    ) : null;
+  return (
+    <SupportTkShell
+      title="Resend Notification"
+      desc="Customer did not get the message? Send the current status message again by Telegram and/or Push."
+      can={can}
+      noPermText='You do not have permission. Ask a Super Admin to grant "Resend Notification" in Role Management.'
+    >
+      <SupportTkSearch
+        onSearch={search}
+        busy={busy}
+        error={err && !found ? err : ""}
+      />
+      {found && (
+        <>
+          <SupportPkgCard pk={found.pk} hist={found.hist} />
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="mb-3 text-sm text-slate-600">
+              The message for the current status <b>{found.pk.status}</b> will
+              be sent again to <b>{found.pk.customer || "the customer"}</b>.
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {[
+                ["telegram", "Send Telegram", "Send"],
+                ["push", "Send Push", "Bell"],
+                ["both", "Send both", "BellRing"],
+              ].map(([k, label, ic]) => {
+                const I = Icons[ic] || Icons.Send;
+                return (
+                  <button
+                    key={k}
+                    type="button"
+                    disabled={!!sending}
+                    onClick={() => send(k)}
+                    className={k === "both" ? CR_BTN_PRIMARY : CR_BTN_GHOST}
+                  >
+                    {sending === k ? (
+                      <Icons.Loader2 size={15} className="animate-spin" />
+                    ) : (
+                      <I size={15} />
+                    )}
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+            {err && (
+              <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700">
+                {err}
+              </div>
+            )}
+            {result && (
+              <div className="mt-4 space-y-2">
+                {line("Telegram", "telegram")}
+                {line("Push", "push")}
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </SupportTkShell>
+  );
+}
+
+// Support -> Wallet Adjustment (Super Admin only): add / deduct money in a customer's wallet by hand.
+function WalletAdjustmentPage() {
+  const { user } = useAuth();
+  const can = user?.role === "Super Admin";
+  const [q, setQ] = useState("");
+  const [hits, setHits] = useState([]);
+  const [cust, setCust] = useState(null);
+  const [dir, setDir] = useState("add");
+  const [amount, setAmount] = useState("");
+  const [ref, setRef] = useState("");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [recent, setRecent] = useState(null);
+
+  async function loadRecent() {
+    if (!supabase) return;
+    const { data } = await supabase
+      .from("wallet_transactions")
+      .select(
+        "id, amount, note, reference, created_by, created_at, customers(name, customer_code)",
+      )
+      .eq("type", "adjustment")
+      .order("created_at", { ascending: false })
+      .limit(10);
+    setRecent(data || []);
+  }
+  useEffect(() => {
+    if (can) loadRecent();
+  }, [can]);
+
+  useEffect(() => {
+    const t = q.trim();
+    if (!supabase || !t || (t.length < 2 && !/^\d+$/.test(t)) || cust) {
+      setHits([]);
+      return undefined;
+    }
+    const h = setTimeout(async () => {
+      const like = `%${escLike(t)}%`;
+      const { data } = await supabase
+        .from("customers")
+        .select("id, name, customer_code, phone, balance")
+        .or(
+          `name.ilike.${like},phone.ilike.${like},customer_code.ilike.${like}`,
+        )
+        .limit(8);
+      const list = (data || [])
+        .slice()
+        .sort(
+          (a, b) =>
+            (String(b.customer_code) === t) - (String(a.customer_code) === t),
+        );
+      setHits(list);
+    }, 250);
+    return () => clearTimeout(h);
+  }, [q, cust]);
+
+  // Enter: an exact Customer ID opens that customer straight away.
+  async function submitSearch(e) {
+    e.preventDefault();
+    const t = q.trim();
+    if (!t || !supabase) return;
+    const pick = (c) => {
+      setCust(c);
+      setQ("");
+      setHits([]);
+      setErr("");
+    };
+    const exact = await supabase
+      .from("customers")
+      .select("id, name, customer_code, phone, balance")
+      .eq("customer_code", t)
+      .limit(1);
+    if (exact.data?.[0]) return pick(exact.data[0]);
+    if (hits.length === 1) return pick(hits[0]);
+    if (!hits.length)
+      emitCBToast("err", "Customer not found", `No customer matches "${t}".`);
+  }
+  const amt = Math.round((Number(amount) || 0) * 100) / 100;
+  const delta = dir === "add" ? amt : -amt;
+  const before = Number(cust?.balance) || 0;
+  const after = Math.round((before + delta) * 100) / 100;
+  const overdraw = !!cust && after < 0;
+  const ready =
+    can &&
+    cust &&
+    amt > 0 &&
+    amt <= 10000 &&
+    reason.trim().length >= 3 &&
+    !overdraw &&
+    !busy;
+  const money = (n) =>
+    `$${Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+  async function run() {
+    const ok = await confirmDialog({
+      title: "Confirm wallet adjustment",
+      message: `${dir === "add" ? "Add" : "Deduct"} ${money(amt)} ${dir === "add" ? "to" : "from"} ${cust.name} (${fmtCustomerId(cust.customer_code)}). Balance ${money(before)} → ${money(after)}. This is recorded in Audit Logs and cannot be edited later.`,
+      confirmText: "Confirm",
+      cancelText: "Cancel",
+    });
+    if (!ok) return;
+    setBusy(true);
+    setErr("");
+    const { data, error } = await supabase.rpc("support_wallet_adjust", {
+      p_customer: cust.id,
+      p_amount: delta,
+      p_reference: ref.trim() || null,
+      p_reason: reason.trim(),
+    });
+    setBusy(false);
+    if (error) return setErr(error.message);
+    emitCBToast(
+      "ok",
+      "Wallet adjusted",
+      `${data?.name}: ${money(data?.before)} → ${money(data?.after)}`,
+    );
+    setCust({ ...cust, balance: data?.after });
+    setAmount("");
+    setRef("");
+    setReason("");
+    loadRecent();
+  }
+
+  return (
+    <SupportTkShell
+      title="Wallet Adjustment"
+      desc="Add or deduct money in a customer's wallet by hand. Every adjustment needs a reason and is recorded."
+      can={can}
+      noPermText="Only a Super Admin can adjust a customer's wallet."
+    >
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <label className="mb-1.5 block text-sm font-semibold text-slate-900">
+          Customer <span className="text-red-500">*</span>
+        </label>
+        {!cust ? (
+          <form className="relative" onSubmit={submitSearch}>
+            <Icons.Search
+              size={16}
+              className="absolute left-3 top-3.5 text-slate-400"
+            />
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              autoFocus
+              placeholder="Type the Customer ID and press Enter, or search name / phone…"
+              className="h-11 w-full rounded-xl border border-slate-200 pl-10 pr-3 text-sm outline-none focus:border-blue-500"
+            />
+            {hits.length > 0 && (
+              <div className="absolute z-10 mt-1 w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg">
+                {hits.map((h) => (
+                  <button
+                    key={h.id}
+                    type="button"
+                    onClick={() => {
+                      setCust(h);
+                      setQ("");
+                      setHits([]);
+                      setErr("");
+                    }}
+                    className="flex w-full items-center justify-between px-3 py-2.5 text-left text-sm hover:bg-slate-50"
+                  >
+                    <span>
+                      <b className="text-slate-900">{h.name}</b>{" "}
+                      <span className="text-slate-500">
+                        {fmtCustomerId(h.customer_code)} · {h.phone || "—"}
+                      </span>
+                    </span>
+                    <span className="font-semibold text-slate-700">
+                      {money(h.balance || 0)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </form>
+        ) : (
+          <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+            <div>
+              <div className="font-bold text-slate-900">{cust.name}</div>
+              <div className="text-sm text-slate-500">
+                {fmtCustomerId(cust.customer_code)} · {cust.phone || "—"}
+              </div>
+            </div>
+            <div className="flex items-center gap-4">
+              <div className="text-right">
+                <div className="text-xs text-slate-500">Current balance</div>
+                <div className="text-2xl font-extrabold text-slate-900">
+                  {money(before)}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setCust(null);
+                  setAmount("");
+                }}
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-200"
+                aria-label="Change customer"
+              >
+                <Icons.X size={16} />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {cust && (
+        <>
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1.5 block text-sm font-semibold text-slate-900">
+                  Type
+                </label>
+                <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
+                  <button
+                    type="button"
+                    onClick={() => setDir("add")}
+                    className={`h-10 rounded-lg text-sm font-bold ${dir === "add" ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200" : "text-slate-500"}`}
+                  >
+                    ＋ Add money
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDir("sub")}
+                    className={`h-10 rounded-lg text-sm font-bold ${dir === "sub" ? "bg-red-50 text-red-700 ring-1 ring-red-200" : "text-slate-500"}`}
+                  >
+                    − Deduct money
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label className="mb-1.5 block text-sm font-semibold text-slate-900">
+                  Amount (USD) <span className="text-red-500">*</span>
+                </label>
+                <input
+                  value={amount}
+                  onChange={(e) =>
+                    setAmount(e.target.value.replace(/[^0-9.]/g, ""))
+                  }
+                  inputMode="decimal"
+                  placeholder="0.00"
+                  className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-blue-500"
+                />
+              </div>
+              <div>
+                <label className="mb-1.5 flex justify-between text-sm font-semibold text-slate-900">
+                  Reference{" "}
+                  <span className="font-normal text-slate-400">Optional</span>
+                </label>
+                <input
+                  value={ref}
+                  onChange={(e) => setRef(e.target.value)}
+                  placeholder="e.g. ABA transaction number"
+                  className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-blue-500"
+                />
+              </div>
+              <div>
+                <label className="mb-1.5 block text-sm font-semibold text-slate-900">
+                  Reason <span className="text-red-500">*</span>
+                </label>
+                <input
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  placeholder="e.g. Bank transfer received, auto top up failed"
+                  className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-blue-500"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="mb-2 text-sm font-semibold text-slate-900">
+              Preview
+            </div>
+            <div className="flex items-center justify-around rounded-xl border border-blue-200 bg-blue-50 p-4">
+              <div className="text-center">
+                <div className="text-xs uppercase tracking-wide text-slate-500">
+                  Balance now
+                </div>
+                <div className="text-xl font-extrabold">{money(before)}</div>
+              </div>
+              <Icons.ArrowRight size={18} className="text-blue-500" />
+              <div className="text-center">
+                <div className="text-xs uppercase tracking-wide text-slate-500">
+                  Change
+                </div>
+                <div
+                  className={`text-xl font-extrabold ${dir === "add" ? "text-emerald-600" : "text-red-600"}`}
+                >
+                  {dir === "add" ? "+" : "−"} {money(amt)}
+                </div>
+              </div>
+              <Icons.ArrowRight size={18} className="text-blue-500" />
+              <div className="text-center">
+                <div className="text-xs uppercase tracking-wide text-slate-500">
+                  Balance after
+                </div>
+                <div
+                  className={`text-xl font-extrabold ${overdraw ? "text-red-600" : ""}`}
+                >
+                  {money(after)}
+                </div>
+              </div>
+            </div>
+            <p className="mt-2 text-xs text-slate-500">
+              A new "Adjustment" wallet transaction is added; old history is
+              never edited. The customer sees it as "Balance adjustment". A
+              deduction cannot take the balance below $0.
+            </p>
+            {overdraw && (
+              <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700">
+                The balance cannot go below $0.
+              </div>
+            )}
+            {err && (
+              <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700">
+                {err}
+              </div>
+            )}
+            <div className="mt-4 flex gap-2">
+              <button
+                type="button"
+                disabled={!ready}
+                onClick={run}
+                className={CR_BTN_PRIMARY}
+              >
+                {busy ? (
+                  <Icons.Loader2 size={15} className="animate-spin" />
+                ) : (
+                  <Icons.Check size={15} />
+                )}
+                {busy ? "Saving..." : "Confirm adjustment"}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setAmount("");
+                  setRef("");
+                  setReason("");
+                  setErr("");
+                }}
+                className={CR_BTN_GHOST}
+              >
+                Clear
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="mb-2 text-sm font-semibold text-slate-900">
+          Recent adjustments
+        </div>
+        {recent === null ? (
+          <div className="h-16 animate-pulse rounded-lg bg-slate-100" />
+        ) : !recent.length ? (
+          <div className="py-4 text-center text-sm text-slate-500">
+            No adjustments yet.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-left text-xs uppercase tracking-wide text-slate-500">
+                <tr>
+                  <th className="py-2 pr-3">Date</th>
+                  <th className="pr-3">Customer</th>
+                  <th className="pr-3">Amount</th>
+                  <th className="pr-3">Reason</th>
+                  <th>By</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {recent.map((r) => (
+                  <tr key={r.id}>
+                    <td className="whitespace-nowrap py-2 pr-3 text-slate-500">
+                      {new Date(r.created_at).toLocaleString("en-GB", {
+                        timeZone: "Asia/Phnom_Penh",
+                      })}
+                    </td>
+                    <td className="pr-3">
+                      {r.customers?.name || "—"}{" "}
+                      <span className="text-slate-400">
+                        {fmtCustomerId(r.customers?.customer_code)}
+                      </span>
+                    </td>
+                    <td
+                      className={`whitespace-nowrap pr-3 font-bold ${Number(r.amount) < 0 ? "text-red-600" : "text-emerald-600"}`}
+                    >
+                      {Number(r.amount) < 0 ? "−" : "+"}
+                      {money(Math.abs(r.amount))}
+                    </td>
+                    <td className="pr-3 text-slate-600">
+                      {r.note || "—"}
+                      {r.reference ? (
+                        <span className="text-slate-400"> · {r.reference}</span>
+                      ) : null}
+                    </td>
+                    <td className="text-slate-500">{r.created_by || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </SupportTkShell>
   );
 }
 
@@ -90222,6 +92193,7 @@ const REPORT_GROUPS = [
 const BO_TYPE_LABELS = {
   top_up: "Wallet Top Up",
   top_up_reversal: "Top Up Reversal",
+  adjustment: "Balance Adjustment",
   cn_order_payment: "Parse Link Payment",
   cn_order_payment_wallet: "Parse Link (Wallet)",
   cn_order_payment_cash: "Parse Link (Cash)",
@@ -101502,6 +103474,7 @@ function CustomerDetailPage() {
             shop_order_payment_wallet: "Shop order payment (wallet)",
             shop_order_refund_wallet: "Shop order refund (wallet)",
             withdraw: "Withdraw",
+            adjustment: "Balance adjustment",
             cn_order_refund: "Parse Link order refund",
             cn_order_refund_reversal: "Parse Link order refund reversed",
           }[r.type] || r.type;
@@ -129009,6 +130982,30 @@ function AdminApp() {
               <Route
                 path="/support/fix-duplicate-order-id"
                 element={<FixDuplicateOrderIdPage />}
+              />
+              <Route
+                path="/support/move-referral"
+                element={<MoveReferralPage />}
+              />
+              <Route
+                path="/support/wallet-adjustment"
+                element={<WalletAdjustmentPage />}
+              />
+              <Route
+                path="/support/rollback-status"
+                element={<RollbackStatusPage />}
+              />
+              <Route
+                path="/support/move-arrived"
+                element={<MoveToArrivedPage />}
+              />
+              <Route
+                path="/support/force-warehouse"
+                element={<ForceInboundWarehousePage />}
+              />
+              <Route
+                path="/support/resend-notification"
+                element={<ResendNotificationPage />}
               />
               <Route path="/customers/:code" element={<CustomerDetailPage />} />
               <Route path="/users/:id" element={<StaffDetailPage />} />
