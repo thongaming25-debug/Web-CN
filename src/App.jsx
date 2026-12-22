@@ -5364,9 +5364,10 @@ const visInterval = (fn, ms) =>
 // Rule: every feature/fix bumps this (MAJOR.MINOR.PATCH — feature = MINOR,
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
+//  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.1.0";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.1.1";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -96868,12 +96869,15 @@ const cdAgo = (v) => {
 const cdAddr = (a) =>
   [a.address, a.commune, a.district, a.province].filter(Boolean).join(", ");
 
-function CdSec({ title, icon, children }) {
+function CdSec({ title, icon, action, children }) {
   const Ic = Icons[icon] || Icons.Info;
   return (
-    <section className="px-3.5 py-3">
-      <h3 className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-slate-500">
-        <Ic size={13} className="text-slate-400" /> {title}
+    <section className="px-4 py-3.5">
+      <h3 className="mb-2 flex items-center justify-between gap-2 text-[13px] font-bold text-slate-800">
+        <span className="flex items-center gap-2">
+          <Ic size={14} className="text-slate-400" /> {title}
+        </span>
+        {action}
       </h3>
       {children}
     </section>
@@ -96894,11 +96898,11 @@ const CdRow = ({ label, value, icon }) => {
   const Ic = icon ? Icons[icon] : null;
   return (
     <div className="flex items-start justify-between gap-4 py-1 text-[13px]">
-      <span className="inline-flex items-center gap-2 text-slate-500">
+      <span className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap text-slate-500">
         {Ic && <Ic size={14} className="shrink-0 text-slate-400" />}
         {label}
       </span>
-      <span className="text-right font-semibold text-slate-800">
+      <span className="min-w-0 break-words text-right font-semibold text-slate-800">
         {value || "—"}
       </span>
     </div>
@@ -99930,8 +99934,8 @@ function CustomerDetailPage() {
         )}
 
         {/* Summary header (compact) */}
-        <div className="space-y-2.5">
-          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-sm">
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+          <div className="flex flex-wrap items-center gap-3 px-4 py-3">
             {cust.avatar_url ? (
               <>
                 <button
@@ -100072,59 +100076,61 @@ function CustomerDetailPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-[repeat(auto-fit,minmax(120px,1fr))]">
+          <div
+            className={`grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 ${canViewAir ? "sm:grid-cols-5" : "sm:grid-cols-4"} [&>*:nth-child(n+3)]:border-t [&>*:nth-child(n+3)]:border-slate-100 sm:[&>*:nth-child(n+3)]:border-t-0`}
+          >
             <div
-              className={`rounded-lg px-3 py-1.5 ${Number(cust.balance) < 0 ? "bg-red-50" : "bg-blue-50"}`}
+              className={`px-4 py-2.5 ${Number(cust.balance) < 0 ? "bg-red-50/70" : "bg-blue-50/70"}`}
             >
               <div
-                className={`flex items-center gap-1 text-[11px] font-medium ${Number(cust.balance) < 0 ? "text-red-700" : "text-blue-700"}`}
+                className={`flex items-center gap-1.5 text-xs font-medium ${Number(cust.balance) < 0 ? "text-red-700" : "text-blue-700"}`}
               >
-                <Icons.Wallet size={12} /> Current Balance
+                <Icons.Wallet size={13} /> Current Balance
               </div>
               <div
-                className={`text-lg font-bold leading-tight ${Number(cust.balance) < 0 ? "text-red-700" : "text-blue-700"}`}
+                className={`mt-0.5 text-xl font-bold leading-tight ${Number(cust.balance) < 0 ? "text-red-700" : "text-blue-700"}`}
               >
                 {moneyS(cust.balance || 0)}
               </div>
             </div>
-            <div className="rounded-lg bg-slate-50 px-3 py-1.5">
-              <div className="text-[11px] font-medium text-slate-500">
+            <div className="px-4 py-2.5">
+              <div className="text-xs font-medium text-slate-500">
                 Total Tracking Number
               </div>
-              <div className="text-lg font-bold leading-tight text-slate-900">
+              <div className="mt-0.5 text-xl font-bold leading-tight text-slate-900">
                 {packages.length}
               </div>
             </div>
             {canViewAir && (
-              <div className="rounded-lg bg-slate-50 px-3 py-1.5">
-                <div className="text-[11px] font-medium text-slate-500">
+              <div className="px-4 py-2.5">
+                <div className="text-xs font-medium text-slate-500">
                   AIR Orders
                 </div>
-                <div className="text-lg font-bold leading-tight text-violet-700">
+                <div className="mt-0.5 text-xl font-bold leading-tight text-violet-700">
                   {airList.length}
                 </div>
               </div>
             )}
-            <div className="rounded-lg bg-slate-50 px-3 py-1.5">
-              <div className="text-[11px] font-medium text-slate-500">
+            <div className="px-4 py-2.5">
+              <div className="text-xs font-medium text-slate-500">
                 In Progress
               </div>
-              <div className="text-lg font-bold leading-tight text-amber-600">
+              <div className="mt-0.5 text-xl font-bold leading-tight text-amber-600">
                 {active}
               </div>
             </div>
-            <div className="rounded-lg bg-slate-50 px-3 py-1.5">
-              <div className="text-[11px] font-medium text-slate-500">
+            <div className="px-4 py-2.5">
+              <div className="text-xs font-medium text-slate-500">
                 Completed
               </div>
-              <div className="text-lg font-bold leading-tight text-emerald-600">
+              <div className="mt-0.5 text-xl font-bold leading-tight text-emerald-600">
                 {done}
               </div>
             </div>
           </div>
         </div>
 
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
           {/* Main: tabs */}
           <div className="space-y-3">
             <div className="flex gap-1 border-b border-slate-200">
@@ -100237,44 +100243,49 @@ function CustomerDetailPage() {
               />
             </CdSec>
             <CdSec title="Contact Information" icon="Phone">
-              <div className="flex flex-col items-start gap-2">
-                <span className="inline-flex max-w-full items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm text-slate-700">
+              <div className="space-y-1.5 text-[13px] text-slate-800">
+                <div className="flex items-center gap-2.5">
                   <Icons.Phone size={14} className="shrink-0 text-slate-400" />
                   <HoverCopy value={cust.phone || ""} label="Copy phone number">
-                    <span className="truncate">{cust.phone || "—"}</span>
+                    <span className="truncate font-semibold">
+                      {cust.phone || "—"}
+                    </span>
                   </HoverCopy>
-                </span>
-                <span className="inline-flex max-w-full items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm text-slate-700">
+                </div>
+                <div className="flex items-center gap-2.5">
                   <Icons.Mail size={14} className="shrink-0 text-slate-400" />
                   <HoverCopy value={cust.email || ""} label="Copy email">
-                    <span className="truncate">{cust.email || "—"}</span>
+                    <span className="truncate font-semibold">
+                      {cust.email || "—"}
+                    </span>
                   </HoverCopy>
-                </span>
+                </div>
               </div>
             </CdSec>
-            <CdSec title="Warehouse Route" icon="Warehouse">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  <CdRow
-                    label="China Warehouse"
-                    value={whLabel(cust.default_china_wh || cust.warehouse)}
-                  />
-                  <CdRow
-                    label="Cambodia Branch"
-                    value={whLabel(cust.default_kh_branch)}
-                  />
-                </div>
-                {canEditRoute && (
+            <CdSec
+              title="Warehouse Route"
+              icon="Warehouse"
+              action={
+                canEditRoute && (
                   <button
                     type="button"
                     onClick={() => setRouteModal(true)}
-                    className="mt-0.5 h-8 w-8 shrink-0 grid place-items-center rounded-lg text-slate-500 hover:bg-blue-50 hover:text-blue-700"
+                    className="grid h-7 w-7 place-items-center rounded-lg text-slate-500 hover:bg-blue-50 hover:text-blue-700"
                     title="Edit warehouse route"
                   >
-                    <Icons.Pencil size={15} />
+                    <Icons.Pencil size={14} />
                   </button>
-                )}
-              </div>
+                )
+              }
+            >
+              <CdRow
+                label="China Warehouse"
+                value={whLabel(cust.default_china_wh || cust.warehouse)}
+              />
+              <CdRow
+                label="Cambodia Branch"
+                value={whLabel(cust.default_kh_branch)}
+              />
             </CdSec>
             <CdSec title="Address" icon="MapPin">
               <div className="flex items-center justify-between gap-3 mb-3">
