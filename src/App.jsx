@@ -5420,6 +5420,7 @@ const visInterval = (fn, ms) =>
 // Rule: every feature/fix bumps this (MAJOR.MINOR.PATCH — feature = MINOR,
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
+//  1.15.5 (2026-12-22) Customer app Log In / Sign Up: plain placeholders (Name, Phone number, Email, Password) instead of example values
 //  1.15.4 (2026-12-22) Customer Detail orders table: Shipment "Order ID" shows the real Order ID (JZE…), not the Tracking Number
 //  1.15.3 (2026-12-22) Referral name + code also on the Delivery detail and Shop order detail Customer cards
 //  1.15.2 (2026-12-22) Referral name + code shown on the Customer card (order / shipment detail) and in Customer Detail
@@ -5452,7 +5453,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.15.4";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.15.5";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -50751,7 +50752,7 @@ const CustomerApp = (() => {
                 <Field
                   icon={User}
                   label={tr("Full name", "ឈ្មោះពេញ")}
-                  ph={tr("Your full name", "ឈ្មោះពេញរបស់អ្នក")}
+                  ph={tr("Name", "ឈ្មោះ")}
                   v={f.name}
                   set={s("name")}
                   autoComplete="name"
@@ -50761,7 +50762,7 @@ const CustomerApp = (() => {
                 <Field
                   icon={Phone}
                   label={tr("Phone number", "លេខទូរស័ព្ទ")}
-                  ph="012 345 678"
+                  ph={tr("Phone number", "លេខទូរស័ព្ទ")}
                   type="tel"
                   inputMode="tel"
                   autoComplete={mode === "login" ? "username" : "tel"}
@@ -50773,7 +50774,7 @@ const CustomerApp = (() => {
                 <Field
                   icon={Mail}
                   label={tr("Email (optional)", "អ៊ីមែល (មិនបង្ខំ)")}
-                  ph="name@example.com"
+                  ph={tr("Email", "អ៊ីមែល")}
                   type="email"
                   autoComplete="email"
                   v={f.email}
@@ -50785,7 +50786,7 @@ const CustomerApp = (() => {
                   icon={Lock}
                   pw
                   label={tr("Password", "លេខសម្ងាត់")}
-                  ph="••••••••"
+                  ph={tr("Password", "លេខសម្ងាត់")}
                   autoComplete={
                     mode === "login" ? "current-password" : "new-password"
                   }
