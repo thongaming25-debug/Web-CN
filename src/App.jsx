@@ -2795,6 +2795,10 @@ const DEFAULT_SYSTEM_SETTINGS = {
     cargoPolicies: JSON.parse(JSON.stringify(DEFAULT_CARGO_POLICIES)),
     // Air freight is charged per KG (Land / Sea share the S/M/L + CBM tables).
     airRatePerKg: 0,
+    // Land / Sea goods bigger than Size L but under this many CBM are charged
+    // by actual weight: KG × rate (0 = off, normal CBM pricing applies).
+    smallCbmKgRate: 0,
+    smallCbmLimit: 0.1,
     effectiveDate: new Date().toISOString().slice(0, 10),
     policyName: "Default Shipping Policy",
   },
@@ -5454,6 +5458,8 @@ const visInterval = (fn, ms) =>
 // Rule: every feature/fix bumps this (MAJOR.MINOR.PATCH — feature = MINOR,
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
+//  1.26.1 (2026-12-23) Freight summary shows "rate / KG" and "Charged by weight" for the Small CBM by Weight rule
+//  1.26.0 (2026-12-23) Shipping: Land/Sea goods over Size L and under 0.1 CBM are charged by actual KG × rate (Settings → Shipping & Pricing → Small CBM by Weight; off until a rate is set)
 //  1.25.2 (2026-12-23) Merge Customers: if the connection drops, check the result instead of showing a false error
 //  1.25.1 (2026-12-23) Merge Customers: shop orders / wallet history stay on the old account (fixes "Order identity and totals are immutable")
 //  1.25.0 (2026-12-23) Support: new tools Relink TK to Order, Bulk Rollback Completed, Bulk Resend Notification, Merge Customers (Super Admin); rollbacks are silent by default with a "Notify customer" option; permission support.relink_tk; wallet reconcile minus format; dark sticky column
@@ -5504,7 +5510,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.25.2";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.26.1";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -5883,6 +5889,34 @@ function calcFreight({
     };
 
   const type = cargoType === "Sensitive" ? "Sensitive" : "Normal";
+
+  // Bigger than Size L but under the CBM limit (default 0.1): charge by the
+  // actual weight. Fee = KG × rate (same rate for Normal and Sensitive).
+  const smallKgRate = Number(policy.smallCbmKgRate || 0);
+  const smallLimit = Number(policy.smallCbmLimit || 0.1);
+  if (smallKgRate > 0 && cbm < smallLimit) {
+    const kgW = Number(weight);
+    if (!(kgW > 0))
+      return {
+        ok: false,
+        message: `Weight (KG) is needed for goods under ${smallLimit} CBM`,
+        cbm,
+      };
+    return {
+      ok: true,
+      method: "Small CBM by KG",
+      rate: smallKgRate,
+      cbm,
+      chargeCbm: cbm,
+      basis: "weight",
+      weightKg: kgW,
+      fee: Math.round(kgW * smallKgRate * 100) / 100,
+      policyCurrency: policy.currency || "USD",
+      cargoType: type,
+      packageType: "dimension_based",
+    };
+  }
+
   const cargoPolicy =
     (policy.cargoPolicies || DEFAULT_CARGO_POLICIES)[type] ||
     DEFAULT_CARGO_POLICIES[type];
@@ -6144,7 +6178,9 @@ function ExtraParcelsEditor({ value, onChange, cargoType, shippingMethod }) {
               <span className="text-slate-600">
                 {r.calc.ok
                   ? dim
-                    ? `${r.calc.cbm.toFixed(3)} m³ × ${money(r.calc.rate)} / CBM${r.qty > 1 ? ` × ${r.qty}` : ""}`
+                    ? r.calc.method === "Small CBM by KG"
+                      ? `${r.calc.weightKg} KG × ${money(r.calc.rate)} / KG${r.qty > 1 ? ` × ${r.qty}` : ""}`
+                      : `${r.calc.cbm.toFixed(3)} m³ × ${money(r.calc.rate)} / CBM${r.qty > 1 ? ` × ${r.qty}` : ""}`
                     : `Size ${r.size_class}${r.qty > 1 ? ` × ${r.qty}` : ""}`
                   : r.calc.message}
               </span>
@@ -10764,6 +10800,19 @@ function CargoCalculator({
                         },
                       ]
                     : []),
+                  ...(dimensionMode &&
+                  calc.ok &&
+                  calc.method === "Small CBM by KG"
+                    ? [
+                        {
+                          label: tr("Charged by", "គិតថ្លៃតាម"),
+                          value: tr(
+                            `Weight: ${calc.weightKg} KG × ${displayMoney(calc.rate)} (under ${Number(getSystemSettings().shipping?.smallCbmLimit || 0.1)} CBM)`,
+                            `ទម្ងន់៖ ${calc.weightKg} KG × ${displayMoney(calc.rate)} (ក្រោម ${Number(getSystemSettings().shipping?.smallCbmLimit || 0.1)} CBM)`,
+                          ),
+                        },
+                      ]
+                    : []),
                   ...(dimensionMode && calc.ok && calc.kgPerCbm
                     ? [
                         {
@@ -10786,7 +10835,9 @@ function CargoCalculator({
                     value: calc.ok
                       ? calc.method === "CBM"
                         ? `${displayMoney(calc.rate)} / CBM`
-                        : displayMoney(calc.rate)
+                        : calc.method === "Small CBM by KG"
+                          ? `${displayMoney(calc.rate)} / KG`
+                          : displayMoney(calc.rate)
                       : "—",
                   },
                   ...(dimensionMode
@@ -22013,6 +22064,9 @@ function trCalcMessage(tr, m) {
     "Air rate per KG is not configured (Settings → Shipping & Pricing)":
       "Air rate per 1 KG is not set (Settings → Shipping & Pricing)",
     "Please select Size S, M or L": "សូមជ្រើសរើសទំហំ S, M ឬ L",
+    ...(/^Weight \(KG\) is needed for goods under/.test(m || "")
+      ? { [m]: "ទំនិញតូចជាង 0.1 CBM ត្រូវការទម្ងន់ (KG)" }
+      : {}),
     "Small Package size rate is not configured":
       "Small package size rate is not set",
     "Please select a Package Type": "សូមជ្រើសរើសប្រភេទកញ្ចប់",
@@ -93978,6 +94032,42 @@ function SettingsPage() {
                       }
                     />,
                     `${cur} / KG`,
+                  )}
+                </div>,
+              )}
+              {section(
+                "Land / Sea — Small CBM by Weight",
+                "Goods bigger than Size L but under the CBM limit are charged by actual weight: KG × rate. Same rate for Normal and Sensitive. Rate 0 = off (normal CBM pricing).",
+                <div className="grid max-w-xl gap-5 sm:grid-cols-2">
+                  {field(
+                    "Rate per KG",
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      className={input}
+                      value={settings.shipping.smallCbmKgRate ?? 0}
+                      onChange={(e) =>
+                        setShip({ smallCbmKgRate: Number(e.target.value || 0) })
+                      }
+                    />,
+                    `${cur} / KG (0 = off)`,
+                  )}
+                  {field(
+                    "Applies under (CBM)",
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.001"
+                      className={input}
+                      value={settings.shipping.smallCbmLimit ?? 0.1}
+                      onChange={(e) =>
+                        setShip({
+                          smallCbmLimit: Number(e.target.value || 0.1),
+                        })
+                      }
+                    />,
+                    "CBM (default 0.1)",
                   )}
                 </div>,
               )}
