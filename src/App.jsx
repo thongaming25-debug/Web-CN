@@ -2799,6 +2799,9 @@ const DEFAULT_SYSTEM_SETTINGS = {
     // by actual weight: KG × rate (0 = off, normal CBM pricing applies).
     smallCbmKgRate: 0,
     smallCbmLimit: 0.1,
+    // KG-only entry: leave Length/Width/Height empty and the fee is KG × the
+    // rate above, as long as the weight is not over this many KG (0 = no limit).
+    weightOnlyMaxKg: 30,
     effectiveDate: new Date().toISOString().slice(0, 10),
     policyName: "Default Shipping Policy",
   },
@@ -5458,6 +5461,10 @@ const visInterval = (fn, ms) =>
 // Rule: every feature/fix bumps this (MAJOR.MINOR.PATCH — feature = MINOR,
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
+//  1.27.3 (2026-12-23) TK detail: Pricing Method / Rate labels for KG-priced parcels
+//  1.27.2 (2026-12-23) Update Package drawer and extra parcels accept KG-only (empty size) like inbound; shows Rate Per KG
+//  1.27.1 (2026-12-23) Parcel list: KG-priced parcels show "KG package", the weight in Size and "N kg × $rate / kg" in Costing
+//  1.27.0 (2026-12-23) Freight: Dimension Based parcels can be priced by KG only (leave Length/Width/Height empty): fee = KG x Small-CBM KG rate, up to a max KG set in Settings
 //  1.26.1 (2026-12-23) Freight summary shows "rate / KG" and "Charged by weight" for the Small CBM by Weight rule
 //  1.26.0 (2026-12-23) Shipping: Land/Sea goods over Size L and under 0.1 CBM are charged by actual KG × rate (Settings → Shipping & Pricing → Small CBM by Weight; off until a rate is set)
 //  1.25.2 (2026-12-23) Merge Customers: if the connection drops, check the result instead of showing a false error
@@ -5510,7 +5517,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.26.1";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.27.3";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -5811,6 +5818,19 @@ function computeCbm(length, width, height) {
 }
 
 // S/M/L → fixed price. "OVER" (> L) → CBM × rate for the cargo type.
+// True when a Dimension Based parcel has no Length/Width/Height but a weight,
+// and the "Small CBM by Weight" rule allows pricing it by KG only.
+function weightOnlyOk({ length, width, height, weight }) {
+  const policy =
+    getSystemSettings().shipping || DEFAULT_SYSTEM_SETTINGS.shipping;
+  const blank = (v) => String(v ?? "").trim() === "";
+  if (!(blank(length) && blank(width) && blank(height))) return false;
+  const kg = Number(weight);
+  const rate = Number(policy.smallCbmKgRate || 0);
+  const max = Number(policy.weightOnlyMaxKg ?? 30);
+  return rate > 0 && kg > 0 && (max <= 0 || kg <= max);
+}
+
 function calcFreight({
   cargoType,
   sizeClass,
@@ -5881,6 +5901,23 @@ function calcFreight({
     return { ok: false, message: "Please select a Package Type", cbm };
   if (!cargoType)
     return { ok: false, message: "Please select Normal or Sensitive", cbm };
+  if (cbm == null && weightOnlyOk({ length, width, height, weight })) {
+    const woRate = Number(policy.smallCbmKgRate || 0);
+    const woKg = Number(weight);
+    return {
+      ok: true,
+      method: "Weight Only",
+      rate: woRate,
+      cbm: null,
+      weightOnly: true,
+      basis: "weight",
+      weightKg: woKg,
+      fee: Math.round(woKg * woRate * 100) / 100,
+      policyCurrency: policy.currency || "USD",
+      cargoType: cargoType === "Sensitive" ? "Sensitive" : "Normal",
+      packageType: "dimension_based",
+    };
+  }
   if (cbm == null)
     return {
       ok: false,
@@ -6006,11 +6043,20 @@ function packExtraParcels(calcRes) {
         size_class:
           r.package_type === "dimension_based" ? "OVER" : r.size_class,
         length_cm:
-          r.package_type === "dimension_based" ? Number(r.length_cm) : null,
+          r.package_type === "dimension_based" && !r.calc.weightOnly
+            ? Number(r.length_cm)
+            : null,
         width_cm:
-          r.package_type === "dimension_based" ? Number(r.width_cm) : null,
+          r.package_type === "dimension_based" && !r.calc.weightOnly
+            ? Number(r.width_cm)
+            : null,
         height_cm:
-          r.package_type === "dimension_based" ? Number(r.height_cm) : null,
+          r.package_type === "dimension_based" && !r.calc.weightOnly
+            ? Number(r.height_cm)
+            : null,
+        ...(r.calc.weightOnly || r.calc.method === "Small CBM by KG"
+          ? { pricing_method: r.calc.method, rate: r.calc.rate }
+          : {}),
         weight_kg:
           r.weight_kg !== "" && r.weight_kg != null
             ? Number(r.weight_kg)
@@ -6204,6 +6250,11 @@ function ExtraParcelsEditor({ value, onChange, cargoType, shippingMethod }) {
 function rateLabel(pkg) {
   if (pkg.rate === undefined || pkg.rate === null || pkg.rate === "")
     return "—";
+  if (
+    pkg.pricing_method === "Weight Only" ||
+    pkg.pricing_method === "Small CBM by KG"
+  )
+    return `${money(pkg.rate)} / KG`;
   return pkg.pricing_method === "CBM"
     ? `${money(pkg.rate).replace(".00", "")} / CBM`
     : money(pkg.rate);
@@ -10704,6 +10755,15 @@ function CargoCalculator({
                       `CBM is calculated from the actual package size and uses the CBM rate for ${tr.v(type)}.`,
                     )}
                   </div>
+                  {Number(getSystemSettings().shipping?.smallCbmKgRate || 0) >
+                    0 && (
+                    <div className="text-xs font-semibold text-blue-700 mt-1">
+                      {tr(
+                        `Light goods: leave Length / Width / Height empty and enter only Weight (KG) to charge by KG (up to ${Number(getSystemSettings().shipping?.weightOnlyMaxKg ?? 30) || "any"} KG).`,
+                        `ទំនិញស្រាល៖ ទុក Length / Width / Height ទទេ ហើយបញ្ចូលតែទម្ងន់ (KG) ដើម្បីគិតតាម KG។`,
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mt-4">
@@ -10802,13 +10862,14 @@ function CargoCalculator({
                     : []),
                   ...(dimensionMode &&
                   calc.ok &&
-                  calc.method === "Small CBM by KG"
+                  (calc.method === "Small CBM by KG" ||
+                    calc.method === "Weight Only")
                     ? [
                         {
                           label: tr("Charged by", "គិតថ្លៃតាម"),
                           value: tr(
-                            `Weight: ${calc.weightKg} KG × ${displayMoney(calc.rate)} (under ${Number(getSystemSettings().shipping?.smallCbmLimit || 0.1)} CBM)`,
-                            `ទម្ងន់៖ ${calc.weightKg} KG × ${displayMoney(calc.rate)} (ក្រោម ${Number(getSystemSettings().shipping?.smallCbmLimit || 0.1)} CBM)`,
+                            `Weight: ${calc.weightKg} KG × ${displayMoney(calc.rate)} ${calc.weightOnly ? "(KG only, no size)" : `(under ${Number(getSystemSettings().shipping?.smallCbmLimit || 0.1)} CBM)`}`,
+                            `ទម្ងន់៖ ${calc.weightKg} KG × ${displayMoney(calc.rate)} ${calc.weightOnly ? "(KG តែមួយ មិនវាស់ទំហំ)" : `(ក្រោម ${Number(getSystemSettings().shipping?.smallCbmLimit || 0.1)} CBM)`}`,
                           ),
                         },
                       ]
@@ -10835,7 +10896,8 @@ function CargoCalculator({
                     value: calc.ok
                       ? calc.method === "CBM"
                         ? `${displayMoney(calc.rate)} / CBM`
-                        : calc.method === "Small CBM by KG"
+                        : calc.method === "Small CBM by KG" ||
+                            calc.method === "Weight Only"
                           ? `${displayMoney(calc.rate)} / KG`
                           : displayMoney(calc.rate)
                       : "—",
@@ -11172,7 +11234,10 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
     if (!skipCargo && extraRes.rows.length && !extraRes.ok)
       return setError(`Extra parcel: ${extraRes.message}`);
     const dimsEntered =
-      !skipCargo && !isAirMethod && f.packageType === "dimension_based";
+      !skipCargo &&
+      !isAirMethod &&
+      f.packageType === "dimension_based" &&
+      !calc.weightOnly;
     {
       if (!cargoBlank && !isAirMethod) {
         // Cargo Type (Normal/Sensitive) only applies to Dimension Based; the
@@ -11188,7 +11253,11 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
           return setError(
             tr("Please select Size S, M or L", "សូមជ្រើសរើសទំហំ S, M ឬ L"),
           );
-        if (f.packageType === "dimension_based" && calc.cbm == null)
+        if (
+          f.packageType === "dimension_based" &&
+          calc.cbm == null &&
+          !calc.weightOnly
+        )
           return setError(
             tr(
               "Length, Width and Height must be positive numbers",
@@ -12207,7 +12276,12 @@ function VerifyScanModal({
         !["S", "M", "L"].includes(dims.sizeClass)
       )
         return failMsg("Please select Size S, M or L");
-      if (!isAir && dims.packageType === "dimension_based" && calc.cbm == null)
+      if (
+        !isAir &&
+        dims.packageType === "dimension_based" &&
+        calc.cbm == null &&
+        !calc.weightOnly
+      )
         return failMsg("Length, Width and Height must be positive numbers");
       if (!calc.ok) return failMsg(calc.message);
       if (arrExtra.rows.length && !arrExtra.ok)
@@ -12216,7 +12290,8 @@ function VerifyScanModal({
     setSaving(true);
     try {
       if (edit) {
-        const dimsEntered = !isAir && dims.packageType === "dimension_based";
+        const dimsEntered =
+          !isAir && dims.packageType === "dimension_based" && !calc.weightOnly;
         // A fee the Super Admin overrode by hand is never silently
         // replaced by the automatic calculation.
         const keepFee = pkg.freight_overridden;
@@ -36557,7 +36632,7 @@ function UpdatePackageDrawerInner({
       return setError("Weight must be a positive number");
     if (!isAir && !isCbm && !["S", "M", "L"].includes(f.size_class))
       return setError("Please select Size S, M or L");
-    if (!isAir && isCbm && cbm == null)
+    if (!isAir && isCbm && cbm == null && !calc.weightOnly)
       return setError("Length, Width and Height must be positive numbers");
     if (!(Number(f.package_count) >= 1))
       return setError("Quantity must be at least 1");
@@ -36639,9 +36714,9 @@ function UpdatePackageDrawerInner({
       cargo_type: f.cargo_type || null,
       package_type: f.package_type,
       size_class: isCbm ? "OVER" : f.size_class || null,
-      length_cm: isCbm ? Number(f.length) : null,
-      width_cm: isCbm ? Number(f.width) : null,
-      height_cm: isCbm ? Number(f.height) : null,
+      length_cm: isCbm && !calc.weightOnly ? Number(f.length) : null,
+      width_cm: isCbm && !calc.weightOnly ? Number(f.width) : null,
+      height_cm: isCbm && !calc.weightOnly ? Number(f.height) : null,
       weight_kg: f.weight !== "" ? Number(f.weight) : null,
       weight: f.weight !== "" ? Number(f.weight) : null,
       ...(qty !== (Number(pkg.package_count) || 1)
@@ -36696,7 +36771,12 @@ function UpdatePackageDrawerInner({
     `rounded-lg px-4 py-2 text-[15px] font-bold transition ${on ? "bg-white text-blue-700 shadow-sm" : "text-slate-500 hover:text-slate-800"}`;
   const sizeCls = (on) =>
     `rounded-xl border px-3 py-3 text-[15px] font-bold transition ${on ? "border-blue-600 bg-blue-600 text-white shadow-sm" : "border-slate-200 bg-white text-slate-600 hover:border-blue-300"}`;
-  const rateLabel = isCbm ? "Rate Per CBM" : "Rate";
+  const rateLabel =
+    calc.method === "Weight Only" || calc.method === "Small CBM by KG"
+      ? "Rate Per KG"
+      : isCbm
+        ? "Rate Per CBM"
+        : "Rate";
 
   return createPortal(
     <div className="fixed inset-0 z-[100]" role="presentation">
@@ -37192,12 +37272,14 @@ function EditPackageModalInner({ open, pkg, onClose }) {
     if (
       !isAirEdit &&
       f.package_type === "dimension_based" &&
-      computeCbm(f.length, f.width, f.height) == null
+      computeCbm(f.length, f.width, f.height) == null &&
+      !weightOnlyOk(f)
     )
       return setError("Length, Width and Height must be positive numbers");
     if (!String(f.reason).trim())
       return setError("Please enter the Reason for adjustment");
-    const dimsEntered = f.package_type === "dimension_based";
+    const dimsEntered =
+      f.package_type === "dimension_based" && !weightOnlyOk(f);
     const cbm = computeCbm(f.length, f.width, f.height);
     const extraRes = calcExtraParcels(isAirEdit ? [] : f.extras || [], {
       cargoType: f.cargo_type,
@@ -39835,6 +39917,16 @@ function detailPackageRow(
   const extraParts = extraPartsOf(p);
   const extraFee = extraParts.reduce((a, x) => a + (Number(x.fee) || 0), 0);
   const extraQty = extraParts.reduce((a, x) => a + (Number(x.qty) || 1), 0);
+  // Priced by weight: KG × rate (no size entered, or the Small-CBM KG rule).
+  const byKg =
+    p?.pricing_method === "Weight Only" ||
+    p?.pricing_method === "Small CBM by KG";
+  const kgVal = Number(p?.weight_kg ?? p?.weight);
+  const kgRate = Number(p?.rate);
+  const kgCosting =
+    byKg && kgVal > 0 && kgRate > 0
+      ? `${kgVal} kg × $${kgRate.toFixed(2)} / kg`
+      : null;
   const rawQty =
     qty !== undefined
       ? qty
@@ -39855,9 +39947,14 @@ function detailPackageRow(
     tracking: tracking || p?.tk || "",
     status: String(status ?? p?.tk_status ?? p?.status ?? "").trim(),
     typeLabel:
-      sizeClass && sizeClass !== "OVER" ? "CUSTOM package" : "CBM package",
+      sizeClass && sizeClass !== "OVER"
+        ? "CUSTOM package"
+        : p?.pricing_method === "Weight Only"
+          ? "KG package"
+          : "CBM package",
     customRate: !!p?.freight_overridden,
-    hasSize,
+    hasSize: hasSize || !!kgCosting,
+    sizeText: byKg && kgVal > 0 && !hasDims ? `${kgVal} kg` : null,
     qty: quantity,
     dims: hasDims ? `${l} x ${w} x ${h} cm` : null,
     box: hasDims
@@ -39866,11 +39963,13 @@ function detailPackageRow(
     costing:
       sizeClass && sizeClass !== "OVER"
         ? `Size ${sizeClass}`
-        : cbmNum
-          ? `${cbmNum.toFixed(3)} m³`
-          : null,
+        : kgCosting
+          ? kgCosting
+          : cbmNum
+            ? `${cbmNum.toFixed(3)} m³`
+            : null,
     price:
-      hasSize && fee.state !== "none"
+      (hasSize || !!kgCosting) && fee.state !== "none"
         ? Math.round((fee.total - extraFee) * 100) / 100
         : null,
   };
@@ -40399,6 +40498,14 @@ function detailExtraRows(
       h = Number(x.height_cm);
     const hasDims = l > 0 && w > 0 && h > 0;
     const cbmNum = Number(x.cbm) > 0 ? Number(x.cbm) : computeCbm(l, w, h);
+    const xKg = Number(x.weight_kg);
+    const xByKg =
+      x.pricing_method === "Weight Only" ||
+      x.pricing_method === "Small CBM by KG";
+    const xKgCosting =
+      xByKg && xKg > 0 && Number(x.rate) > 0
+        ? `${xKg} kg × $${Number(x.rate).toFixed(2)} / kg`
+        : null;
     return {
       key: `${p?.tk}#x${i}`,
       index: startIndex + i,
@@ -40430,16 +40537,19 @@ function detailExtraRows(
       ],
       tracking: tracking || p?.tk || "",
       status: String(status ?? p?.status ?? "").trim(),
-      typeLabel: dim ? "CBM package" : "CUSTOM package",
+      typeLabel: dim
+        ? x.pricing_method === "Weight Only"
+          ? "KG package"
+          : "CBM package"
+        : "CUSTOM package",
+      sizeText: xByKg && xKg > 0 && !hasDims ? `${xKg} kg` : null,
       customRate: false,
       hasSize: true,
       qty: Number(x.qty) || 1,
       dims: hasDims ? `${l} x ${w} x ${h} cm` : null,
       box: hasDims ? { l, w, h, weight: x.weight_kg, cbm: cbmNum } : null,
       costing: dim
-        ? cbmNum
-          ? `${cbmNum.toFixed(3)} m³`
-          : null
+        ? xKgCosting || (cbmNum ? `${cbmNum.toFixed(3)} m³` : null)
         : `Size ${x.size_class}`,
       price: Number(x.fee) || 0,
     };
@@ -40888,6 +40998,10 @@ function DetailPackageTab({ rows, shippingMethod, onCopy, onAddParcel }) {
                     <td className="border-t border-slate-100 px-3 py-4 text-[15px] font-medium text-slate-900">
                       {r.dims ? (
                         <BoxSizeCell dims={r.dims} box={r.box} />
+                      ) : r.sizeText ? (
+                        <span className="font-semibold text-slate-900">
+                          {r.sizeText}
+                        </span>
                       ) : (
                         <span className="text-slate-300">—</span>
                       )}
@@ -42164,7 +42278,10 @@ function PackageDetail() {
                                 ? "CBM"
                                 : data.pricing_method === "Fixed"
                                   ? "Fixed size (S / M / L)"
-                                  : "—",
+                                  : data.pricing_method === "Weight Only" ||
+                                      data.pricing_method === "Small CBM by KG"
+                                    ? "By weight (KG)"
+                                    : "—",
                             span: true,
                           },
                           { label: "Rate", value: rateLabel(data) },
@@ -94052,6 +94169,22 @@ function SettingsPage() {
                       }
                     />,
                     `${cur} / KG (0 = off)`,
+                  )}
+                  {field(
+                    "Weight-only max (KG)",
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      className={input}
+                      value={settings.shipping.weightOnlyMaxKg ?? 30}
+                      onChange={(e) =>
+                        setShip({
+                          weightOnlyMaxKg: Number(e.target.value || 0),
+                        })
+                      }
+                    />,
+                    "KG · leave Length/Width/Height empty to charge by KG only (0 = no limit)",
                   )}
                   {field(
                     "Applies under (CBM)",
