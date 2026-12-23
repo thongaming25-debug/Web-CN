@@ -3765,6 +3765,7 @@ const PERMISSION_GROUPS = [
         "support.adjust_fee",
         "Adjust / waive a shipment's shipping fee (unpaid only)",
       ],
+      ["support.relink_tk", "Relink a TK to another Parse Link order"],
     ],
   },
   {
@@ -3874,6 +3875,10 @@ const PATH_VIEW = {
   "/support/rollback-bulk": "support.rollback_status",
   "/support/adjust-fee": "support.adjust_fee",
   "/support/wallet-reconcile": "support.view",
+  "/support/merge-customers": "support.view",
+  "/support/relink-tk": "support.relink_tk",
+  "/support/resend-bulk": "support.resend_notification",
+  "/support/rollback-completed-bulk": "support.rollback",
   "/support/resend-notification": "support.resend_notification",
 };
 
@@ -5449,6 +5454,9 @@ const visInterval = (fn, ms) =>
 // Rule: every feature/fix bumps this (MAJOR.MINOR.PATCH — feature = MINOR,
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
+//  1.25.2 (2026-12-23) Merge Customers: if the connection drops, check the result instead of showing a false error
+//  1.25.1 (2026-12-23) Merge Customers: shop orders / wallet history stay on the old account (fixes "Order identity and totals are immutable")
+//  1.25.0 (2026-12-23) Support: new tools Relink TK to Order, Bulk Rollback Completed, Bulk Resend Notification, Merge Customers (Super Admin); rollbacks are silent by default with a "Notify customer" option; permission support.relink_tk; wallet reconcile minus format; dark sticky column
 //  1.24.0 (2026-12-22) Support: new tool "Adjust Shipping Fee" (change or waive the fee of an unpaid shipment, with a reason); permission support.adjust_fee
 //  1.23.0 (2026-12-22) Support: new tool "Bulk Rollback Status" (many TKs back to one earlier stage with a reason; also rolls the Parse Link orders back); uses permission support.rollback_status
 //  1.22.0 (2026-12-22) Support: new tools "Support Activity" (who did what, searchable) and "Wallet Reconcile" (Super Admin: customers whose balance differs from their transactions; fix with a reason)
@@ -5496,7 +5504,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.24.0";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.25.2";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -84925,6 +84933,39 @@ const SUPPORT_TOOLS = [
     perm: "support.adjust_fee",
   },
   {
+    key: "relink-tk",
+    code: "RL",
+    color: "bg-teal-600",
+    title: "Relink TK to Order",
+    desc: "A TK is attached to the wrong Parse Link order? Move it to the right order or detach it. Both orders' statuses are recalculated.",
+    perm: "support.relink_tk",
+  },
+  {
+    key: "rollback-completed-bulk",
+    code: "BC",
+    color: "bg-rose-500",
+    title: "Bulk Rollback Completed",
+    desc: "Many shipments Completed by mistake? Paste the TKs and move them all back to Inbound Warehouse, with a reason.",
+    perm: "support.rollback",
+  },
+  {
+    key: "resend-bulk",
+    code: "BN",
+    color: "bg-sky-600",
+    title: "Bulk Resend Notification",
+    desc: "Paste many TKs and resend each customer's current-status message by Telegram, Push or both.",
+    perm: "support.resend_notification",
+  },
+  {
+    key: "merge-customers",
+    code: "MC",
+    color: "bg-fuchsia-600",
+    title: "Merge Customers",
+    desc: "Super Admin only. Same person, two accounts? Move all records and wallet balance into one account and archive the other.",
+    perm: "support.view",
+    superOnly: true,
+  },
+  {
     key: "activity",
     code: "AL",
     color: "bg-slate-600",
@@ -84980,6 +85021,10 @@ const SUPPORT_GROUP_OF = {
   "move-arrived": "Shipments & Orders",
   "rollback-bulk": "Shipments & Orders",
   "adjust-fee": "Shipments & Orders",
+  "relink-tk": "Shipments & Orders",
+  "rollback-completed-bulk": "Shipments & Orders",
+  "merge-customers": "Customers & Wallet",
+  "resend-bulk": "Notifications",
   "force-warehouse": "Shipments & Orders",
   "rollback-completed": "Shipments & Orders",
   "rollback-refund": "Shipments & Orders",
@@ -86494,7 +86539,7 @@ function WalletReconcilePage() {
   const [saving, setSaving] = useState(false);
   const [fixErr, setFixErr] = useState("");
   const money = (n) =>
-    `$${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    `${Number(n || 0) < 0 ? "−" : ""}$${Math.abs(Number(n || 0)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   async function load() {
     setBusy(true);
@@ -86760,6 +86805,7 @@ function BulkRollbackStatusPage() {
   const [prog, setProg] = useState("");
   const [err, setErr] = useState("");
   const [done, setDone] = useState(null);
+  const [notify, setNotify] = useState(false);
 
   const parseTks = (t) => [
     ...new Set(
@@ -86811,7 +86857,7 @@ function BulkRollbackStatusPage() {
       return setErr("Enter a reason (at least 3 characters).");
     const ok = await confirmDialog({
       title: "Bulk rollback status",
-      message: `Move ${tks.length} shipment(s) back to ${to}? Customers may receive a status message again, and their Parse Link orders go back too. This is recorded in Audit Logs with your reason.`,
+      message: `Move ${tks.length} shipment(s) back to ${to}? Customers ${notify ? "WILL" : "will NOT"} be notified, and their Parse Link orders go back too. This is recorded in Audit Logs with your reason.`,
       confirmText: "Rollback",
       cancelText: "Cancel",
     });
@@ -86827,6 +86873,7 @@ function BulkRollbackStatusPage() {
           p_tks: tks.slice(i, i + 100),
           p_to: to,
           p_reason: reason.trim(),
+          p_notify: notify,
         });
         if (error) throw error;
         moved += data?.moved || 0;
@@ -86920,6 +86967,15 @@ function BulkRollbackStatusPage() {
                 className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
               />
             </div>
+            <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-slate-700">
+              <input
+                type="checkbox"
+                checked={notify}
+                onChange={(e) => setNotify(e.target.checked)}
+                className="h-4 w-4 accent-blue-600"
+              />{" "}
+              Notify customers (off = silent)
+            </label>
           </div>
         </div>
         <div className="mt-4 flex gap-2">
@@ -87073,6 +87129,928 @@ function BulkRollbackStatusPage() {
 }
 
 // Support -> Adjust Shipping Fee: change or waive (set to $0) the shipping fee of an UNPAID shipment, with a reason.
+// Support -> Bulk Resend Notification: resend the current-status message for many TKs.
+function BulkResendNotificationPage() {
+  const { user } = useAuth();
+  const can = hasPermission(user, "support.resend_notification");
+  const [raw, setRaw] = useState("");
+  const [channel, setChannel] = useState("both");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [rows, setRows] = useState(null);
+  const parseTks = (t) => [
+    ...new Set(
+      String(t || "")
+        .split(/[\s,;]+/)
+        .map((x) => x.trim())
+        .filter(Boolean),
+    ),
+  ];
+  const cell = (v) =>
+    v === "queued"
+      ? "Queued"
+      : v === "not_linked"
+        ? "Not linked"
+        : v === "disabled"
+          ? "Disabled"
+          : v === "no_message_for_status"
+            ? "No message"
+            : v || "—";
+  async function run() {
+    const tks = parseTks(raw);
+    if (!tks.length) return setErr("Enter at least one tracking number.");
+    if (tks.length > 200)
+      return setErr("Maximum 200 tracking numbers at a time.");
+    const ok = await confirmDialog({
+      title: "Resend notifications",
+      message: `Send the current-status message again to the customers of ${tks.length} shipment(s)?`,
+      confirmText: "Resend",
+      cancelText: "Cancel",
+      tone: "primary",
+    });
+    if (!ok) return;
+    setBusy(true);
+    setErr("");
+    const { data, error } = await supabase.rpc("support_resend_bulk", {
+      p_tks: tks,
+      p_channel: channel,
+    });
+    setBusy(false);
+    if (error) return setErr(error.message || "Failed.");
+    setRows(data || []);
+    emitCBToast(
+      "ok",
+      "Notifications queued",
+      `${(data || []).filter((r) => r.ok).length} processed.`,
+    );
+  }
+  return (
+    <SupportTkShell
+      title="Bulk Resend Notification"
+      desc="Paste many tracking numbers and resend each customer's current-status message (Telegram, Push or both)."
+      can={can}
+      noPermText="You do not have permission to use this tool."
+    >
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <label className="mb-1.5 block text-sm font-semibold text-slate-900">
+          Tracking Numbers <span className="text-red-500">*</span>
+        </label>
+        <textarea
+          value={raw}
+          onChange={(e) => setRaw(e.target.value)}
+          rows={5}
+          placeholder="Paste tracking numbers (new lines, spaces or commas)"
+          className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-blue-500"
+        />
+        {parseTks(raw).length > 0 && (
+          <div className="mt-1 text-xs text-slate-400">
+            {parseTks(raw).length} tracking number(s)
+          </div>
+        )}
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          {[
+            ["both", "Telegram + Push"],
+            ["telegram", "Telegram"],
+            ["push", "Push"],
+          ].map(([v, l]) => (
+            <button
+              key={v}
+              type="button"
+              onClick={() => setChannel(v)}
+              className={`rounded-full border px-4 py-1.5 text-sm font-semibold ${channel === v ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-600"}`}
+            >
+              {l}
+            </button>
+          ))}
+        </div>
+        {err && (
+          <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700">
+            {err}
+          </div>
+        )}
+        <button
+          type="button"
+          onClick={run}
+          disabled={busy}
+          className={`${CR_BTN_PRIMARY} mt-4`}
+        >
+          {busy ? (
+            <Icons.Loader2 size={15} className="animate-spin" />
+          ) : (
+            <Icons.Send size={15} />
+          )}{" "}
+          Resend
+        </button>
+      </div>
+      {rows && (
+        <div className="max-h-[460px] overflow-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <table className="w-full text-sm">
+            <thead className="sticky top-0 bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-3 py-2.5">Tracking number</th>
+                <th className="px-3 py-2.5">Status</th>
+                <th className="px-3 py-2.5">Telegram</th>
+                <th className="px-3 py-2.5">Push</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={i} className="border-t border-slate-100">
+                  <td className="px-3 py-2.5 font-semibold text-slate-900">
+                    {r.tk}
+                  </td>
+                  {r.ok ? (
+                    <>
+                      <td className="px-3 py-2.5 text-slate-600">
+                        {r.status || "—"}
+                      </td>
+                      <td className="px-3 py-2.5">{cell(r.telegram)}</td>
+                      <td className="px-3 py-2.5">{cell(r.push)}</td>
+                    </>
+                  ) : (
+                    <td colSpan={3} className="px-3 py-2.5 text-red-600">
+                      {r.error}
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </SupportTkShell>
+  );
+}
+
+// Support -> Bulk Rollback Completed: Completed -> Inbound Warehouse for many TKs (Parse Link orders follow).
+function BulkRollbackCompletedPage() {
+  const { user } = useAuth();
+  const { refetch } = usePackageTracking();
+  const can = hasPermission(user, "support.rollback");
+  const [raw, setRaw] = useState("");
+  const [reason, setReason] = useState("");
+  const [notify, setNotify] = useState(false);
+  const [rows, setRows] = useState(null);
+  const [sel, setSel] = useState(() => new Set());
+  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState("");
+  const [done, setDone] = useState(null);
+  const parseTks = (t) => [
+    ...new Set(
+      String(t || "")
+        .split(/[\s,;]+/)
+        .map((x) => x.trim())
+        .filter(Boolean),
+    ),
+  ];
+  async function lookup() {
+    const tks = parseTks(raw);
+    if (!tks.length) return setErr("Enter at least one tracking number.");
+    setBusy(true);
+    setErr("");
+    setDone(null);
+    const { data, error } = await supabase.rpc("support_completed_candidates", {
+      p_tks: tks,
+    });
+    setBusy(false);
+    if (error) return setErr(error.message || "Lookup failed.");
+    setRows(data || []);
+    setSel(new Set((data || []).filter((r) => r.ok).map((r) => r.tk)));
+  }
+  const movable = (rows || []).filter((r) => r.ok);
+  const blocked = (rows || []).filter((r) => !r.ok);
+  const allOn = movable.length > 0 && movable.every((r) => sel.has(r.tk));
+  const toggle = (tk) =>
+    setSel((o) => {
+      const n = new Set(o);
+      n.has(tk) ? n.delete(tk) : n.add(tk);
+      return n;
+    });
+  async function run() {
+    const tks = movable.filter((r) => sel.has(r.tk)).map((r) => r.tk);
+    if (!tks.length) return;
+    if (reason.trim().length < 3)
+      return setErr("Enter a reason (at least 3 characters).");
+    const ok = await confirmDialog({
+      title: "Bulk rollback Completed",
+      message: `Move ${tks.length} Completed shipment(s) back to Inbound Warehouse? Their Parse Link orders go back too. Customers ${notify ? "WILL" : "will NOT"} be notified. Recorded in Audit Logs.`,
+      confirmText: "Rollback",
+      cancelText: "Cancel",
+    });
+    if (!ok) return;
+    setSaving(true);
+    setErr("");
+    let moved = 0;
+    const skipped = [];
+    try {
+      for (let i = 0; i < tks.length; i += 100) {
+        const { data, error } = await supabase.rpc(
+          "support_rollback_completed_bulk",
+          {
+            p_tks: tks.slice(i, i + 100),
+            p_reason: reason.trim(),
+            p_notify: notify,
+          },
+        );
+        if (error) throw error;
+        moved += data?.moved || 0;
+        skipped.push(...(data?.skipped || []));
+      }
+    } catch (e) {
+      setErr(
+        `${e.message || "Processing failed."} ${moved} shipment(s) were already rolled back before the error.`,
+      );
+    }
+    setSaving(false);
+    if (moved) {
+      emitCBToast(
+        "ok",
+        "Rolled back",
+        `${moved} shipment(s) moved to Inbound Warehouse.`,
+      );
+      try {
+        await refetch?.();
+      } catch {
+        /* later */
+      }
+    }
+    setDone({ moved, skipped });
+    setRows(null);
+    setSel(new Set());
+  }
+  return (
+    <SupportTkShell
+      title="Bulk Rollback Completed"
+      desc="Completed by mistake? Paste many tracking numbers and move them all back to Inbound Warehouse, with a reason."
+      can={can}
+      noPermText="You do not have permission to use this tool."
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          lookup();
+        }}
+        className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+      >
+        <label className="mb-1.5 block text-sm font-semibold text-slate-900">
+          Tracking Numbers <span className="text-red-500">*</span>
+        </label>
+        <textarea
+          value={raw}
+          onChange={(e) => setRaw(e.target.value)}
+          rows={5}
+          placeholder="Paste tracking numbers (new lines, spaces or commas)"
+          className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-blue-500"
+        />
+        <div className="mt-4 grid gap-3 md:grid-cols-[1fr_auto] md:items-end">
+          <div>
+            <label className="mb-1.5 block text-sm font-semibold text-slate-900">
+              Reason <span className="text-red-500">*</span>
+            </label>
+            <input
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Why? (recorded)"
+              className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-blue-500"
+            />
+          </div>
+          <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-slate-700">
+            <input
+              type="checkbox"
+              checked={notify}
+              onChange={(e) => setNotify(e.target.checked)}
+              className="h-4 w-4 accent-blue-600"
+            />{" "}
+            Notify customers
+          </label>
+        </div>
+        <div className="mt-4 flex gap-2">
+          <button type="submit" disabled={busy} className={CR_BTN_PRIMARY}>
+            {busy ? (
+              <Icons.Loader2 size={15} className="animate-spin" />
+            ) : (
+              <Icons.Search size={15} />
+            )}{" "}
+            Lookup
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setRaw("");
+              setRows(null);
+              setDone(null);
+              setErr("");
+            }}
+            className={CR_BTN_GHOST}
+          >
+            Clear
+          </button>
+        </div>
+        {err && (
+          <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700">
+            {err}
+          </div>
+        )}
+      </form>
+      {done && (
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
+          <b>{done.moved}</b> shipment(s) moved back to Inbound Warehouse.
+          {done.skipped?.length > 0 && (
+            <div className="mt-1 text-amber-700">
+              Skipped {done.skipped.length}:{" "}
+              {done.skipped
+                .slice(0, 20)
+                .map((x) => `${x.tk} (${x.reason})`)
+                .join(", ")}
+            </div>
+          )}
+        </div>
+      )}
+      {rows && (
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          {movable.length > 0 && (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="rounded-full bg-blue-50 px-3 py-1 text-sm font-semibold text-blue-700">
+                  Can roll back: {movable.length} · Selected: {sel.size}
+                </span>
+                <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-blue-700">
+                  <input
+                    type="checkbox"
+                    checked={allOn}
+                    onChange={() =>
+                      setSel(
+                        allOn ? new Set() : new Set(movable.map((r) => r.tk)),
+                      )
+                    }
+                    className="h-4 w-4 accent-blue-600"
+                  />{" "}
+                  Select all
+                </label>
+              </div>
+              <div className="max-h-[420px] overflow-auto rounded-xl border border-slate-200">
+                <table className="w-full text-sm">
+                  <thead className="sticky top-0 bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                    <tr>
+                      <th className="w-10 px-3 py-2.5" />
+                      <th className="px-3 py-2.5">Tracking number</th>
+                      <th className="px-3 py-2.5">Order ID</th>
+                      <th className="px-3 py-2.5">Customer</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {movable.map((r) => (
+                      <tr
+                        key={r.tk}
+                        onClick={() => toggle(r.tk)}
+                        className={`cursor-pointer border-t border-slate-100 ${sel.has(r.tk) ? "bg-blue-50/60" : "hover:bg-slate-50"}`}
+                      >
+                        <td className="px-3 py-2.5">
+                          <input
+                            type="checkbox"
+                            checked={sel.has(r.tk)}
+                            onChange={() => toggle(r.tk)}
+                            onClick={(e) => e.stopPropagation()}
+                            className="h-4 w-4 accent-blue-600"
+                          />
+                        </td>
+                        <td className="px-3 py-2.5 font-semibold text-slate-900">
+                          {r.tk}
+                        </td>
+                        <td className="px-3 py-2.5 text-slate-600">
+                          {r.order_no || "—"}
+                        </td>
+                        <td className="px-3 py-2.5 text-slate-600">
+                          {r.customer || "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={run}
+                  disabled={saving || sel.size === 0}
+                  className={CR_BTN_PRIMARY}
+                >
+                  {saving ? (
+                    <Icons.Loader2 size={15} className="animate-spin" />
+                  ) : (
+                    <Icons.Undo2 size={15} />
+                  )}{" "}
+                  Roll back {sel.size} to Inbound Warehouse
+                </button>
+              </div>
+            </>
+          )}
+          {movable.length === 0 && (
+            <div className="text-sm text-slate-500">
+              No Completed shipment found to roll back.
+            </div>
+          )}
+          {blocked.length > 0 && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+              <div className="mb-1 font-semibold">
+                {blocked.length} cannot be rolled back:
+              </div>
+              <ul className="space-y-0.5">
+                {blocked.map((r) => (
+                  <li key={r.tk}>
+                    <b>{r.tk}</b> — {r.reason}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+    </SupportTkShell>
+  );
+}
+
+// Support -> Relink TK: attach a shipment to another Parse Link order (or detach it).
+function RelinkTkPage() {
+  const { user } = useAuth();
+  const { refetch } = usePackageTracking();
+  const can = hasPermission(user, "support.relink_tk");
+  const [tk, setTk] = useState("");
+  const [orderId, setOrderId] = useState("");
+  const [reason, setReason] = useState("");
+  const [pv, setPv] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState("");
+  async function preview() {
+    if (!tk.trim()) return setErr("Enter a tracking number.");
+    setBusy(true);
+    setErr("");
+    setPv(null);
+    const { data, error } = await supabase.rpc("support_relink_preview", {
+      p_tk: tk.trim(),
+      p_order_id: orderId.trim(),
+    });
+    setBusy(false);
+    if (error) return setErr(error.message || "Lookup failed.");
+    setPv(data);
+  }
+  async function run() {
+    if (reason.trim().length < 3)
+      return setErr("Enter a reason (at least 3 characters).");
+    const unlink = pv.unlink;
+    const ok = await confirmDialog({
+      title: unlink ? "Unlink TK from order" : "Relink TK to order",
+      message: unlink
+        ? `Detach ${pv.tk} from Parse Link order ${pv.current_order?.order_id}? The order status is recalculated from its remaining TKs.`
+        : `Move ${pv.tk} to Parse Link order ${pv.target_order?.order_id}${pv.current_order ? ` (from ${pv.current_order.order_id})` : ""}? Both orders' statuses are recalculated. No customer message is sent.`,
+      confirmText: unlink ? "Unlink" : "Relink",
+      cancelText: "Cancel",
+      tone: "primary",
+    });
+    if (!ok) return;
+    setSaving(true);
+    setErr("");
+    const { error } = await supabase.rpc("support_relink_tk", {
+      p_tk: pv.tk,
+      p_order_id: orderId.trim(),
+      p_reason: reason.trim(),
+    });
+    setSaving(false);
+    if (error) return setErr(error.message);
+    emitCBToast("ok", unlink ? "TK unlinked" : "TK relinked", pv.tk);
+    setPv(null);
+    setReason("");
+    try {
+      await refetch?.();
+    } catch {
+      /* later */
+    }
+  }
+  return (
+    <SupportTkShell
+      title="Relink TK to Order"
+      desc="A tracking number is attached to the wrong Parse Link order? Move it to the right order, or leave the order ID blank to detach it."
+      can={can}
+      noPermText="You do not have permission to use this tool."
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          preview();
+        }}
+        className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+      >
+        <div className="grid gap-4 md:grid-cols-2">
+          <div>
+            <label className="mb-1.5 block text-sm font-semibold text-slate-900">
+              Tracking Number <span className="text-red-500">*</span>
+            </label>
+            <input
+              value={tk}
+              onChange={(e) => {
+                setTk(e.target.value);
+                setPv(null);
+              }}
+              className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-blue-500"
+            />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-semibold text-slate-900">
+              Move to Parse Link Order ID
+            </label>
+            <input
+              value={orderId}
+              onChange={(e) => {
+                setOrderId(e.target.value);
+                setPv(null);
+              }}
+              placeholder="e.g. JZE261222007 (blank = detach)"
+              className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-blue-500"
+            />
+          </div>
+        </div>
+        <button
+          type="submit"
+          disabled={busy}
+          className={`${CR_BTN_PRIMARY} mt-4`}
+        >
+          {busy ? (
+            <Icons.Loader2 size={15} className="animate-spin" />
+          ) : (
+            <Icons.Search size={15} />
+          )}{" "}
+          Check
+        </button>
+        {err && (
+          <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700">
+            {err}
+          </div>
+        )}
+      </form>
+      {pv && (
+        <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 text-sm shadow-sm">
+          <div className="flex flex-wrap items-center gap-3">
+            <b className="text-slate-900">{pv.tk}</b>
+            <StatusBadge label={pv.status} />
+            <span className="text-slate-500">{pv.customer}</span>
+          </div>
+          <div className="grid gap-2 md:grid-cols-2">
+            <div className="rounded-xl bg-slate-50 p-3">
+              <div className="text-xs uppercase text-slate-400">
+                Now linked to
+              </div>
+              <div className="font-semibold">
+                {pv.current_order
+                  ? `${pv.current_order.order_id} · ${pv.current_order.status}`
+                  : "No order"}
+              </div>
+            </div>
+            <div className="rounded-xl bg-slate-50 p-3">
+              <div className="text-xs uppercase text-slate-400">
+                Will be linked to
+              </div>
+              <div className="font-semibold">
+                {pv.unlink
+                  ? "No order (detach)"
+                  : pv.target_order
+                    ? `${pv.target_order.order_id} · ${pv.target_order.status}`
+                    : "—"}
+              </div>
+            </div>
+          </div>
+          {!pv.ok ? (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 font-medium text-amber-800">
+              {pv.reason}
+            </div>
+          ) : (
+            <>
+              <input
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="Reason (recorded)"
+                className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-blue-500"
+              />
+              <button
+                type="button"
+                onClick={run}
+                disabled={saving}
+                className={CR_BTN_PRIMARY}
+              >
+                {saving ? (
+                  <Icons.Loader2 size={15} className="animate-spin" />
+                ) : (
+                  <Icons.Link2 size={15} />
+                )}{" "}
+                {pv.unlink ? "Detach TK" : "Relink TK"}
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </SupportTkShell>
+  );
+}
+
+// Customer search box used by Merge Customers.
+function SupportCustomerPick({ label, value, onPick }) {
+  const [q, setQ] = useState("");
+  const [list, setList] = useState([]);
+  const [busy, setBusy] = useState(false);
+  async function find() {
+    const s = q.trim();
+    if (!s) return;
+    setBusy(true);
+    const like = `%${escLike(s)}%`;
+    const { data } = await supabase
+      .from("customers")
+      .select("id,customer_code,name,phone,balance,status")
+      .or(`customer_code.ilike.${like},name.ilike.${like},phone.ilike.${like}`)
+      .limit(8);
+    setBusy(false);
+    setList(data || []);
+  }
+  return (
+    <div>
+      <label className="mb-1.5 block text-sm font-semibold text-slate-900">
+        {label}
+      </label>
+      {value ? (
+        <div className="flex items-center justify-between rounded-xl border border-blue-200 bg-blue-50 px-3 py-2.5 text-sm">
+          <div>
+            <b>
+              {value.customer_code} · {value.name}
+            </b>
+            <div className="text-xs text-slate-500">
+              {value.phone} · ${Number(value.balance || 0).toFixed(2)} ·{" "}
+              {value.status}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              onPick(null);
+              setList([]);
+            }}
+            className="text-xs font-semibold text-blue-700"
+          >
+            Change
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="flex gap-2">
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  find();
+                }
+              }}
+              placeholder="Code, name or phone"
+              className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-blue-500"
+            />
+            <button type="button" onClick={find} className={CR_BTN_GHOST}>
+              {busy ? (
+                <Icons.Loader2 size={15} className="animate-spin" />
+              ) : (
+                <Icons.Search size={15} />
+              )}
+            </button>
+          </div>
+          {list.length > 0 && (
+            <div className="mt-2 overflow-hidden rounded-xl border border-slate-200">
+              {list.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => onPick(c)}
+                  className="block w-full border-b border-slate-100 px-3 py-2 text-left text-sm last:border-0 hover:bg-slate-50"
+                >
+                  <b>
+                    {c.customer_code} · {c.name}
+                  </b>{" "}
+                  <span className="text-slate-500">
+                    {c.phone} · {c.status}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+// Support -> Merge Customers (Super Admin): move everything from a duplicate customer into the one to keep.
+function MergeCustomersPage() {
+  const { user } = useAuth();
+  const can = user?.role === "Super Admin";
+  const [from, setFrom] = useState(null);
+  const [to, setTo] = useState(null);
+  const [reason, setReason] = useState("");
+  const [pv, setPv] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState("");
+  const [done, setDone] = useState(null);
+  async function preview() {
+    if (!from || !to) return setErr("Choose both customers.");
+    setBusy(true);
+    setErr("");
+    setPv(null);
+    setDone(null);
+    const { data, error } = await supabase.rpc("support_merge_preview", {
+      p_from: from.id,
+      p_to: to.id,
+    });
+    setBusy(false);
+    if (error) return setErr(error.message || "Preview failed.");
+    setPv(data);
+  }
+  async function run() {
+    if (reason.trim().length < 3)
+      return setErr("Enter a reason (at least 3 characters).");
+    const ok = await confirmDialog({
+      title: "Merge customers",
+      message: `Move all records and the wallet balance of ${pv.from.code} · ${pv.from.name} into ${pv.to.code} · ${pv.to.name}, then archive ${pv.from.code}? This is recorded in Audit Logs.`,
+      confirmText: "Merge",
+      cancelText: "Cancel",
+    });
+    if (!ok) return;
+    setSaving(true);
+    setErr("");
+    const { data, error } = await supabase.rpc("support_merge_customers", {
+      p_from: from.id,
+      p_to: to.id,
+      p_reason: reason.trim(),
+    });
+    setSaving(false);
+    if (error) {
+      if (/failed to fetch|network|timeout/i.test(error.message || "")) {
+        const { data: chk } = await supabase
+          .from("customers")
+          .select("status")
+          .eq("id", from.id)
+          .maybeSingle();
+        if (chk?.status === "archived") {
+          emitCBToast(
+            "ok",
+            "Customers merged",
+            `${from.customer_code} → ${to.customer_code} (connection was slow, but the merge completed)`,
+          );
+          setDone({
+            from: from.customer_code,
+            to: to.customer_code,
+            balance_moved: from.balance,
+            counts: {},
+          });
+          setPv(null);
+          setFrom(null);
+          setTo(null);
+          setReason("");
+          return;
+        }
+      }
+      return setErr(error.message);
+    }
+    emitCBToast("ok", "Customers merged", `${data.from} → ${data.to}`);
+    setDone(data);
+    setPv(null);
+    setFrom(null);
+    setTo(null);
+    setReason("");
+  }
+  return (
+    <SupportTkShell
+      title="Merge Customers"
+      desc="Super Admin only. The same person has two accounts? Move all orders, shipments and wallet balance into one account and archive the other."
+      can={can}
+      noPermText="Only a Super Admin can merge customers."
+    >
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="grid gap-4 md:grid-cols-2">
+          <SupportCustomerPick
+            label="Merge FROM (will be archived)"
+            value={from}
+            onPick={(c) => {
+              setFrom(c);
+              setPv(null);
+            }}
+          />
+          <SupportCustomerPick
+            label="Merge INTO (keep this one)"
+            value={to}
+            onPick={(c) => {
+              setTo(c);
+              setPv(null);
+            }}
+          />
+        </div>
+        <button
+          type="button"
+          onClick={preview}
+          disabled={busy || !from || !to}
+          className={`${CR_BTN_PRIMARY} mt-4`}
+        >
+          {busy ? (
+            <Icons.Loader2 size={15} className="animate-spin" />
+          ) : (
+            <Icons.Search size={15} />
+          )}{" "}
+          Preview
+        </button>
+        {err && (
+          <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700">
+            {err}
+          </div>
+        )}
+      </div>
+      {done && (
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
+          Merged <b>{done.from}</b> into <b>{done.to}</b>. Wallet moved: $
+          {Number(done.balance_moved || 0).toFixed(2)}. Records:{" "}
+          {Object.entries(done.counts || {})
+            .map(([k, v]) => `${k} ${v}`)
+            .join(", ") || "none"}
+          .
+        </div>
+      )}
+      {pv && (
+        <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 text-sm shadow-sm">
+          <div className="grid gap-2 md:grid-cols-2">
+            <div className="rounded-xl bg-slate-50 p-3">
+              <div className="text-xs uppercase text-slate-400">From</div>
+              <b>
+                {pv.from.code} · {pv.from.name}
+              </b>
+              <div className="text-slate-500">
+                Wallet ${Number(pv.from.balance).toFixed(2)}
+              </div>
+            </div>
+            <div className="rounded-xl bg-slate-50 p-3">
+              <div className="text-xs uppercase text-slate-400">Into</div>
+              <b>
+                {pv.to.code} · {pv.to.name}
+              </b>
+              <div className="text-slate-500">
+                Wallet ${Number(pv.to.balance).toFixed(2)}
+              </div>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {Object.entries(pv.counts || {}).map(([k, v]) => (
+              <span
+                key={k}
+                className="rounded-full bg-blue-50 px-3 py-1 font-semibold text-blue-700"
+              >
+                {k.replace(/_/g, " ")}: {v}
+              </span>
+            ))}
+          </div>
+          {!pv.ok ? (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 font-medium text-amber-800">
+              {pv.reason}
+            </div>
+          ) : (
+            <>
+              <div className="text-slate-500">
+                The wallet balance moves to the kept account. Past wallet
+                transactions, shop orders, payments, devices, Telegram link,
+                push subscriptions and cart stay on the old (archived) account
+                as history.
+              </div>
+              <input
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="Reason (recorded)"
+                className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-blue-500"
+              />
+              <button
+                type="button"
+                onClick={run}
+                disabled={saving}
+                className={CR_BTN_PRIMARY}
+              >
+                {saving ? (
+                  <Icons.Loader2 size={15} className="animate-spin" />
+                ) : (
+                  <Icons.GitMerge size={15} />
+                )}{" "}
+                Merge customers
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </SupportTkShell>
+  );
+}
+
 function AdjustShippingFeePage() {
   const { user } = useAuth();
   const { refetch } = usePackageTracking();
@@ -87084,7 +88062,7 @@ function AdjustShippingFeePage() {
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const money = (n) =>
-    `$${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    `${Number(n || 0) < 0 ? "−" : ""}$${Math.abs(Number(n || 0)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   async function search(v) {
     setBusy(true);
@@ -87281,6 +88259,7 @@ function RollbackStatusPage() {
   const [to, setTo] = useState("");
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
+  const [notify, setNotify] = useState(false);
 
   async function search(v) {
     setBusy(true);
@@ -87300,7 +88279,7 @@ function RollbackStatusPage() {
   async function run() {
     const ok = await confirmDialog({
       title: "Rollback status",
-      message: `Move ${found.pk.tk} from ${found.pk.status} to ${to}? The customer may receive a status message again. This is recorded in Audit Logs.`,
+      message: `Move ${found.pk.tk} from ${found.pk.status} to ${to}? The customer ${notify ? "WILL" : "will NOT"} be notified. This is recorded in Audit Logs.`,
       confirmText: "Rollback",
       cancelText: "Cancel",
     });
@@ -87311,6 +88290,7 @@ function RollbackStatusPage() {
       p_tk: found.pk.tk,
       p_to: to,
       p_reason: reason.trim(),
+      p_notify: notify,
     });
     setSaving(false);
     if (error) return setErr(error.message);
@@ -87374,6 +88354,15 @@ function RollbackStatusPage() {
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-blue-500"
                   />
                 </div>
+                <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={notify}
+                    onChange={(e) => setNotify(e.target.checked)}
+                    className="h-4 w-4 accent-blue-600"
+                  />{" "}
+                  Notify the customer (off = silent)
+                </label>
                 {err && (
                   <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700">
                     {err}
@@ -132080,6 +133069,19 @@ function AdminApp() {
                 path="/support/adjust-fee"
                 element={<AdjustShippingFeePage />}
               />
+              <Route path="/support/relink-tk" element={<RelinkTkPage />} />
+              <Route
+                path="/support/rollback-completed-bulk"
+                element={<BulkRollbackCompletedPage />}
+              />
+              <Route
+                path="/support/resend-bulk"
+                element={<BulkResendNotificationPage />}
+              />
+              <Route
+                path="/support/merge-customers"
+                element={<MergeCustomersPage />}
+              />
               <Route
                 path="/support/activity"
                 element={<SupportActivityPage />}
@@ -132492,6 +133494,7 @@ html.cb-admin-dark .cb-app :is(input,select,textarea){color:var(--cbx-text,#e2e8
 :root{--jz-font-xs:12px;--jz-font-sm:13px;--jz-font-body:14px;--jz-font-control:14px;--jz-font-section:18px;--jz-font-page:26px;--cbx-side-w:264px;}
 .cb-app{height:100dvh;min-height:0;background:var(--cbx-page);font-size:14px;line-height:1.6;}
 .cb-app main{padding:24px;scrollbar-gutter:stable;}
+html.cb-admin-dark .cb-app .cb-cust-act{background:#1e293b;}
 .cb-app .cb-cust-act{position:sticky;right:0;z-index:2;width:56px;min-width:56px;padding-left:6px!important;padding-right:6px!important;text-align:center!important;background:#f8f9fb;border-left:0;}
 /* Readability (v1.10.1): small text slightly larger and secondary text darker, matching the Delivery page */
 .cb-app main .text-xs{font-size:13px;line-height:1.5;}
