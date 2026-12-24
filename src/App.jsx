@@ -5461,6 +5461,7 @@ const visInterval = (fn, ms) =>
 // Rule: every feature/fix bumps this (MAJOR.MINOR.PATCH — feature = MINOR,
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
+//  1.27.4 (2026-12-23) Parcel list Costing shows "m³ × $rate / CBM"
 //  1.27.3 (2026-12-23) TK detail: Pricing Method / Rate labels for KG-priced parcels
 //  1.27.2 (2026-12-23) Update Package drawer and extra parcels accept KG-only (empty size) like inbound; shows Rate Per KG
 //  1.27.1 (2026-12-23) Parcel list: KG-priced parcels show "KG package", the weight in Size and "N kg × $rate / kg" in Costing
@@ -5517,7 +5518,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.27.3";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.27.4";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -39966,7 +39967,7 @@ function detailPackageRow(
         : kgCosting
           ? kgCosting
           : cbmNum
-            ? `${cbmNum.toFixed(3)} m³`
+            ? `${cbmNum.toFixed(3)} m³${Number(p?.rate) > 0 && (p?.pricing_method === "CBM" || !p?.pricing_method) ? ` × $${Number(p.rate).toString()} / CBM` : ""}`
             : null,
     price:
       (hasSize || !!kgCosting) && fee.state !== "none"
@@ -40499,6 +40500,11 @@ function detailExtraRows(
     const hasDims = l > 0 && w > 0 && h > 0;
     const cbmNum = Number(x.cbm) > 0 ? Number(x.cbm) : computeCbm(l, w, h);
     const xKg = Number(x.weight_kg);
+    const xCbmRate = Number(
+      getSystemSettings().shipping?.cargoPolicies?.[
+        p?.cargo_type === "Sensitive" ? "Sensitive" : "Normal"
+      ]?.cbmRate || 0,
+    );
     const xByKg =
       x.pricing_method === "Weight Only" ||
       x.pricing_method === "Small CBM by KG";
@@ -40549,7 +40555,10 @@ function detailExtraRows(
       dims: hasDims ? `${l} x ${w} x ${h} cm` : null,
       box: hasDims ? { l, w, h, weight: x.weight_kg, cbm: cbmNum } : null,
       costing: dim
-        ? xKgCosting || (cbmNum ? `${cbmNum.toFixed(3)} m³` : null)
+        ? xKgCosting ||
+          (cbmNum
+            ? `${cbmNum.toFixed(3)} m³${xCbmRate > 0 ? ` × $${xCbmRate} / CBM` : ""}`
+            : null)
         : `Size ${x.size_class}`,
       price: Number(x.fee) || 0,
     };
