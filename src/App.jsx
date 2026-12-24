@@ -5499,6 +5499,7 @@ const visInterval = (fn, ms) =>
 //  1.43.2 (2026-12-24) Customer Value: one Rate/KG and one KG Per CBM (set per level or per customer, default as in Settings); heavy goods use weight ÷ KG Per CBM × Normal/Sensitive rate; separate Charge-by option removed
 //  1.43.3 (2026-12-24) Customer Value tables: clearer bolder text, plain action column (no double shadow), blue Label like the reference
 //  1.43.4 (2026-12-24) Customer Value: Create opens the full form straight away (Information + Configuration), filled in when the Customer ID matches
+//  1.43.5 (2026-12-24) Parcels charged by weight show KG: Package tab Size shows kg, Costing shows kg ÷ KG-per-CBM = m³ × Normal/Sensitive rate, and the box card shows the weight instead of the box size
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -5570,7 +5571,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.43.4";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.43.5";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -6325,6 +6326,11 @@ function ExtraParcelsEditor({
                 h={r.height_cm}
                 weight={r.weight_kg}
                 cbm={r.calc?.ok ? r.calc.cbm : undefined}
+                byWeight={
+                  r.calc?.ok && r.calc.basis === "weight"
+                    ? { kgPerCbm: r.calc.kgPerCbm, chargeCbm: r.calc.chargeCbm }
+                    : null
+                }
               />
             )}
             <div className="flex items-center justify-between rounded-lg bg-white px-3 py-2 text-sm">
@@ -10918,6 +10924,11 @@ function CargoCalculator({
           h={form.height}
           weight={form.weight}
           cbm={calc?.cbm}
+          byWeight={
+            calc?.ok && calc.basis === "weight"
+              ? { kgPerCbm: calc.kgPerCbm, chargeCbm: calc.chargeCbm }
+              : null
+          }
         />
       )}
 
@@ -12838,6 +12849,11 @@ function VerifyScanModal({
                     w={dims.width}
                     h={dims.height}
                     weight={dims.weight}
+                    byWeight={
+                      calc?.ok && calc.basis === "weight"
+                        ? { kgPerCbm: calc.kgPerCbm, chargeCbm: calc.chargeCbm }
+                        : null
+                    }
                   />
                 )}
                 {!isAir && (
@@ -37081,6 +37097,11 @@ function UpdatePackageDrawerInner({
               h={f.height}
               weight={f.weight}
               cbm={cbm}
+              byWeight={
+                calc?.ok && calc.basis === "weight"
+                  ? { kgPerCbm: calc.kgPerCbm, chargeCbm: calc.chargeCbm }
+                  : null
+              }
             />
           )}
 
@@ -40019,6 +40040,28 @@ const DETAIL_PKG_GROUPS = [
   },
 ];
 
+// True when a CBM parcel is charged by weight (KG ÷ KG-per-CBM is bigger than
+// the real volume). Same rule as calcFreight, so the Package tab can show KG.
+function weightBasisOf({ weight, cbm, cargoType, customerKeys }) {
+  const kg = Number(weight);
+  const vol = Number(cbm);
+  if (!(kg > 0) || !(vol > 0)) return null;
+  const cp = pickCustomerPricing(customerKeys);
+  const policy =
+    getSystemSettings().shipping || DEFAULT_SYSTEM_SETTINGS.shipping;
+  const type = cargoType === "Sensitive" ? "Sensitive" : "Normal";
+  const cargoPolicy =
+    (policy.cargoPolicies || DEFAULT_CARGO_POLICIES)[type] ||
+    DEFAULT_CARGO_POLICIES[type];
+  const kgPerCbm =
+    cp && cp.kg_per_cbm != null
+      ? Number(cp.kg_per_cbm)
+      : Number(cargoPolicy.kgPerCbm || 0);
+  if (!(kgPerCbm > 0)) return null;
+  const chargeCbm = kg / kgPerCbm;
+  return chargeCbm > vol ? { kg, kgPerCbm, chargeCbm } : null;
+}
+
 // Normalise any package-like record (packages row / CN parcel merged with its
 // TK) into one table row.
 function detailPackageRow(
@@ -40046,6 +40089,21 @@ function detailPackageRow(
     byKg && kgVal > 0 && kgRate > 0
       ? `${kgVal} kg × $${kgRate.toFixed(2)} / kg`
       : null;
+  const wb =
+    hasDims &&
+    !byKg &&
+    (!p?.pricing_method || p?.pricing_method === "CBM") &&
+    !(sizeClass && sizeClass !== "OVER")
+      ? weightBasisOf({
+          weight: kgVal,
+          cbm: cbmNum,
+          cargoType: p?.cargo_type,
+          customerKeys: [p?.customer_id, p?.customer_code],
+        })
+      : null;
+  const wbCosting = wb
+    ? `${wb.kg} kg ÷ ${wb.kgPerCbm} = ${wb.chargeCbm.toFixed(3)} m³${Number(p?.rate) > 0 ? ` × $${Number(p.rate).toString()} / CBM` : ""}`
+    : null;
   const rawQty =
     qty !== undefined
       ? qty
@@ -40068,27 +40126,35 @@ function detailPackageRow(
     typeLabel:
       sizeClass && sizeClass !== "OVER"
         ? "CUSTOM package"
-        : p?.pricing_method === "Weight Only"
+        : p?.pricing_method === "Weight Only" || wb
           ? "KG package"
           : "CBM package",
     customRate: !!p?.freight_overridden,
     hasSize: hasSize || !!kgCosting,
-    sizeText: byKg && kgVal > 0 && !hasDims ? `${kgVal} kg` : null,
-    qty: quantity,
-    dims: hasDims ? `${l} x ${w} x ${h} cm` : null,
-    box: hasDims
-      ? { l, w, h, weight: p?.weight_kg ?? p?.weight, cbm: cbmNum }
-      : byKg && kgVal > 0
-        ? { l: 0, w: 0, h: 0, weight: kgVal, cbm: null }
+    sizeText: wb
+      ? `${wb.kg} kg`
+      : byKg && kgVal > 0 && !hasDims
+        ? `${kgVal} kg`
         : null,
+    qty: quantity,
+    dims: hasDims && !wb ? `${l} x ${w} x ${h} cm` : null,
+    box: wb
+      ? { l: 0, w: 0, h: 0, weight: wb.kg, cbm: null, byWeight: wb }
+      : hasDims
+        ? { l, w, h, weight: p?.weight_kg ?? p?.weight, cbm: cbmNum }
+        : byKg && kgVal > 0
+          ? { l: 0, w: 0, h: 0, weight: kgVal, cbm: null }
+          : null,
     costing:
       sizeClass && sizeClass !== "OVER"
         ? `Size ${sizeClass}`
-        : kgCosting
-          ? kgCosting
-          : cbmNum
-            ? `${cbmNum.toFixed(3)} m³${Number(p?.rate) > 0 && (p?.pricing_method === "CBM" || !p?.pricing_method) ? ` × $${Number(p.rate).toString()} / CBM` : ""}`
-            : null,
+        : wbCosting
+          ? wbCosting
+          : kgCosting
+            ? kgCosting
+            : cbmNum
+              ? `${cbmNum.toFixed(3)} m³${Number(p?.rate) > 0 && (p?.pricing_method === "CBM" || !p?.pricing_method) ? ` × $${Number(p.rate).toString()} / CBM` : ""}`
+              : null,
     price:
       (hasSize || !!kgCosting) && fee.state !== "none"
         ? Math.round((fee.total - extraFee) * 100) / 100
@@ -40574,7 +40640,7 @@ function isoBoxGeometry(l, w, h) {
 }
 
 // KG-only parcels: a cube on a scale platform. The cube grows with the weight.
-function WeightScaleCard({ weight }) {
+function WeightScaleCard({ weight, byWeight }) {
   const kg = Number(weight);
   const has = kg > 0;
   const shown = has ? String(Math.round(kg * 1000) / 1000) : "—";
@@ -40669,13 +40735,21 @@ function WeightScaleCard({ weight }) {
           <div className="mt-0.5 text-lg font-bold tabular-nums text-slate-900">
             {has ? `${shown} kg` : "—"}
           </div>
+          {byWeight && (
+            <div className="text-xs font-semibold text-slate-600">
+              ÷ {byWeight.kgPerCbm} = {Number(byWeight.chargeCbm).toFixed(3)} m³
+            </div>
+          )}
         </div>
       </div>
     </section>
   );
 }
 
-function BoxSizeCard({ l, w, h, weight, cbm }) {
+function BoxSizeCard({ l, w, h, weight, cbm, byWeight }) {
+  // Heavy parcel charged by KG: show the weight, not the box size.
+  if (byWeight && Number(weight) > 0)
+    return <WeightScaleCard weight={weight} byWeight={byWeight} />;
   // No size entered but a weight → this parcel is priced by KG only.
   if (!(Number(l) > 0 && Number(w) > 0 && Number(h) > 0) && Number(weight) > 0)
     return <WeightScaleCard weight={weight} />;
@@ -40809,6 +40883,18 @@ function detailExtraRows(
       xByKg && xKg > 0 && Number(x.rate) > 0
         ? `${xKg} kg × $${Number(x.rate).toFixed(2)} / kg`
         : null;
+    const xwb =
+      dim && hasDims && !xByKg
+        ? weightBasisOf({
+            weight: xKg,
+            cbm: cbmNum,
+            cargoType: p?.cargo_type,
+            customerKeys: [p?.customer_id, p?.customer_code],
+          })
+        : null;
+    const xwbCosting = xwb
+      ? `${xwb.kg} kg ÷ ${xwb.kgPerCbm} = ${xwb.chargeCbm.toFixed(3)} m³${xCbmRate > 0 ? ` × $${xCbmRate} / CBM` : ""}`
+      : null;
     return {
       key: `${p?.tk}#x${i}`,
       index: startIndex + i,
@@ -40841,22 +40927,29 @@ function detailExtraRows(
       tracking: tracking || p?.tk || "",
       status: String(status ?? p?.status ?? "").trim(),
       typeLabel: dim
-        ? x.pricing_method === "Weight Only"
+        ? x.pricing_method === "Weight Only" || xwb
           ? "KG package"
           : "CBM package"
         : "CUSTOM package",
-      sizeText: xByKg && xKg > 0 && !hasDims ? `${xKg} kg` : null,
+      sizeText: xwb
+        ? `${xwb.kg} kg`
+        : xByKg && xKg > 0 && !hasDims
+          ? `${xKg} kg`
+          : null,
       customRate: false,
       hasSize: true,
       qty: Number(x.qty) || 1,
-      dims: hasDims ? `${l} x ${w} x ${h} cm` : null,
-      box: hasDims
-        ? { l, w, h, weight: x.weight_kg, cbm: cbmNum }
-        : xByKg && xKg > 0
-          ? { l: 0, w: 0, h: 0, weight: xKg, cbm: null }
-          : null,
+      dims: hasDims && !xwb ? `${l} x ${w} x ${h} cm` : null,
+      box: xwb
+        ? { l: 0, w: 0, h: 0, weight: xwb.kg, cbm: null, byWeight: xwb }
+        : hasDims
+          ? { l, w, h, weight: x.weight_kg, cbm: cbmNum }
+          : xByKg && xKg > 0
+            ? { l: 0, w: 0, h: 0, weight: xKg, cbm: null }
+            : null,
       costing: dim
-        ? xKgCosting ||
+        ? xwbCosting ||
+          xKgCosting ||
           (cbmNum
             ? `${cbmNum.toFixed(3)} m³${xCbmRate > 0 ? ` × $${xCbmRate} / CBM` : ""}`
             : null)
@@ -40962,6 +41055,7 @@ function BoxSizeCell({ dims, box }) {
                 h={box.h}
                 weight={box.weight}
                 cbm={box.cbm}
+                byWeight={box.byWeight}
               />
             </div>
           </>,
