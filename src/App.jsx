@@ -3215,6 +3215,7 @@ function useSystemSettings() {
     const refresh = () => setSettings(getSystemSettings());
     window.addEventListener("cargo-bridge-settings-updated", refresh);
     if (supabase) {
+      loadCustomerPricing();
       fetchSystemSettingsRemote()
         .then((remote) => {
           if (alive && remote) {
@@ -3301,6 +3302,8 @@ const NAV_SECTIONS = [
     items: [
       { label: "Customers", icon: "Users", path: "/customers" },
       { label: "My Referral", icon: "QrCode", path: "/my-referral" },
+      { label: "Claims", icon: "ShieldAlert", path: "/claims" },
+      { label: "Customer Value", icon: "Crown", path: "/customer-value" },
       { label: "Customer Chat", icon: "MessageCircle", path: "/customer-chat" },
       { label: "Devices", icon: "Smartphone", path: "/devices" },
       {
@@ -3570,6 +3573,16 @@ const PERMISSION_GROUPS = [
         "Sale: see ONLY customers (and their orders / reports) under own Referral",
       ],
       ["customer.purge", "Permanently Remove Archived Customer"],
+      ["customer_value.view", "View Customer Value (levels, spend, pricing)"],
+      [
+        "customer_value.manage",
+        "Manage Customer Value (edit levels and custom customer prices)",
+      ],
+      ["claim.view", "View Customer Claims (damaged / missing parcels)"],
+      [
+        "claim.manage",
+        "Handle Customer Claims (change status, reply, record compensation)",
+      ],
       ...crudPerms("customer_account", "Customer Account"),
       ...crudPerms("customer_address", "Customer Address"),
       ["customer_transfer.view", "View Customer ID Transfer"],
@@ -3669,6 +3682,7 @@ const PERMISSION_GROUPS = [
       ["report.unpaid", "Business Overview: Unpaid Shipping Fees report"],
       ["report.wallet", "Business Overview: Wallet Transactions report"],
       ["report.operations", "Business Overview: Operations report"],
+      ["report.aging", "Business Overview: Aging Parcels report"],
       ["report.stock", "Business Overview: Warehouse Stock report"],
       ["report.customers", "Business Overview: Customers report"],
       ["report.top", "Business Overview: Top Customers report"],
@@ -3847,6 +3861,9 @@ const PATH_VIEW = {
   "/payments": "payment.view",
   "/cash-handover": "cash.handover",
   "/deleted-shipments": "deleted_shipment.view",
+  "/aging-parcels": "shipment.view",
+  "/claims": "claim.view",
+  "/customer-value": "customer_value.view",
   "/payment-gateway": "payment_gateway.view",
   "/devices": "devices.view",
   "/service-charge": "service_charge.view",
@@ -5463,11 +5480,31 @@ const visInterval = (fn, ms) =>
   }, ms);
 
 // App version shown in the admin header and the customer Settings page.
+//  1.39.0 (2026-12-24) Claims: customers report damaged/missing/wrong parcels with photos (Profile > My claims, parcel > Report a problem); staff handle them in Customers > Claims (status, reply, compensation record); customer is notified by push + Telegram
+//  1.39.1 (2026-12-24) Aging Parcels: hover-copy for Tracking / Order ID, pagination (15 rows per page), skeleton while loading, clearer description
 // Bump this string on each release (or set VITE_APP_VERSION at build time).
 // Rule: every feature/fix bumps this (MAJOR.MINOR.PATCH — feature = MINOR,
+//  1.37.0 (2026-12-24) Aging Parcels page (Shipments menu): open parcels by days in the current status, late highlighted, filters, unpaid fee
+//  1.38.0 (2026-12-24) Telegram "Unclaimed" reminders: paid parcels still waiting at the branch get a message on day 7, 14 and 30 (separate on/off switch)
+//  1.40.0 (2026-12-24) Aging Parcels moved into Business Overview (Operations > Aging Parcels, permission report.aging); admins set the "late after" days per status themselves
+//  1.40.1 (2026-12-24) Claims page redesigned: status chips with counts (Open / Finished), search + type + date filters, standard table with hover-copy tracking, View Images viewer, Action menu, details modal, pagination (15) and skeleton
+//  1.40.2 (2026-12-24) Claims: View Images now uses the same full image viewer as Parse Link (zoom, rotate, swipe)
+//  1.40.3 (2026-12-24) Business Overview hub: richer report cards (gradient icon tiles, colored top accent, group counts, Open arrow, stronger text and hover)
+//  1.41.0 (2026-12-24) Customer Value: customers get a level (Bronze…Platinum) from what they really paid; admins edit levels (fees and rates) and set a custom price per customer (permissions customer_value.view / manage)
+//  1.41.1 (2026-12-24) Customer Value: list only customers with spend or a saved setting; Create button for new customer settings; Create/Update use one standard form with Customer ID (label, handling, insurance, rates)
+//  1.42.0 (2026-12-24) Customer Value: separate Land and Sea rates for CBM, Sensitive CBM and KG, plus "Charge by" (CBM only / higher of CBM and KG) per level and per customer
+//  1.42.1 (2026-12-24) Customer Value: Insurance % hidden for now (kept in the database for later)
+//  1.43.0 (2026-12-24) Customer Value rates now price shipping: Land/Sea CBM, Sensitive CBM and KG rates per listed customer, and "Higher of CBM and KG" for heavy goods (customers not listed keep Settings prices)
+//  1.43.1 (2026-12-24) Customer Value redesigned like the reference: Customer Configuration / Configuration tabs, search by Customer ID, one Create form (type Customer ID to load the customer), standard Update modals, edit icon column
+//  1.43.2 (2026-12-24) Customer Value: one Rate/KG and one KG Per CBM (set per level or per customer, default as in Settings); heavy goods use weight ÷ KG Per CBM × Normal/Sensitive rate; separate Charge-by option removed
+//  1.43.3 (2026-12-24) Customer Value tables: clearer bolder text, plain action column (no double shadow), blue Label like the reference
+//  1.43.4 (2026-12-24) Customer Value: Create opens the full form straight away (Information + Configuration), filled in when the Customer ID matches
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
+//  1.34.0 (2026-12-24) Telegram unpaid shipping-fee reminders to customers on day 3, 7 and 14 after the parcel reaches the branch (daily job, no duplicates, on/off switch in Telegram Bot settings)
+//  1.35.0 (2026-12-24) Daily business report to Telegram (new customers, parcels, arrivals, fees collected, top-ups, shop orders, unpaid fees, pending withdrawals) with on/off, send hour, Send now
+//  1.36.0 (2026-12-24) Weekly Excel backup (Saturday 11 PM): key tables saved to private storage (8 weeks kept) and sent to personal Telegram; Back up now + status
 //  1.33.0 (2026-12-24) Customer Profile: Telegram is now an animated "Link Telegram" banner above the menu (shimmer + moving arrows); Appearance is back at the top of Support
 //  1.32.0 (2026-12-24) Customer app Profile: "Personal Info" list removed; tapping the photo / name / Edit Profile opens a new User information page (big photo, edit name / email / gender / date of birth, address link)
 //  1.31.0 (2026-12-24) Sale Commissions: Monthly closing (Close month keeps a snapshot of each sale's commission, Mark paid, Reopen); new permission commission.close; a sale sees closed months in My Sales Overview
@@ -5533,7 +5570,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.33.1";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.43.4";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -5847,7 +5884,30 @@ function weightOnlyOk({ length, width, height, weight }) {
   return rate > 0 && kg > 0 && (max <= 0 || kg <= max);
 }
 
+// Customer Value pricing (Settings > Customer Value): staff load a small map
+// { customerId | customerCode: { rate_cbm, rate_cbm_sea, sens, sens_sea, kg, kg_per_cbm } }.
+// Customers that are not in the map keep the standard prices from Settings.
+let CUSTOMER_PRICING = {};
+async function loadCustomerPricing() {
+  try {
+    if (!supabase) return;
+    const { data } = await supabase.rpc("customer_pricing_map");
+    if (data && typeof data === "object" && !Array.isArray(data))
+      CUSTOMER_PRICING = data;
+  } catch {
+    /* keep the old map */
+  }
+}
+function pickCustomerPricing(keys) {
+  for (const k of keys || []) {
+    const v = k != null && k !== "" ? CUSTOMER_PRICING[String(k)] : null;
+    if (v) return v;
+  }
+  return null;
+}
+
 function calcFreight({
+  customerKeys,
   cargoType,
   sizeClass,
   packageType,
@@ -5860,6 +5920,8 @@ function calcFreight({
   const cbm = computeCbm(length, width, height);
   const policy =
     getSystemSettings().shipping || DEFAULT_SYSTEM_SETTINGS.shipping;
+  const cp = pickCustomerPricing(customerKeys);
+  const isSea = normShipMethod(shippingMethod) === "Sea";
 
   // Air → charged by weight: KG × Air rate (set in Settings → Shipping & Pricing).
   // Land / Sea keep the S/M/L fixed price + CBM rules below.
@@ -5918,7 +5980,7 @@ function calcFreight({
   if (!cargoType)
     return { ok: false, message: "Please select Normal or Sensitive", cbm };
   if (cbm == null && weightOnlyOk({ length, width, height, weight })) {
-    const woRate = Number(policy.smallCbmKgRate || 0);
+    const woRate = cp ? Number(cp.kg) : Number(policy.smallCbmKgRate || 0);
     const woKg = Number(weight);
     return {
       ok: true,
@@ -5946,6 +6008,7 @@ function calcFreight({
   // Bigger than Size L but under the CBM limit (default 0.1): charge by the
   // actual weight. Fee = KG × rate (same rate for Normal and Sensitive).
   const smallKgRate = Number(policy.smallCbmKgRate || 0);
+  const smallKgRateEff = cp ? Number(cp.kg) : smallKgRate;
   const smallLimit = Number(policy.smallCbmLimit || 0.1);
   if (smallKgRate > 0 && cbm < smallLimit) {
     const kgW = Number(weight);
@@ -5958,12 +6021,12 @@ function calcFreight({
     return {
       ok: true,
       method: "Small CBM by KG",
-      rate: smallKgRate,
+      rate: smallKgRateEff,
       cbm,
       chargeCbm: cbm,
       basis: "weight",
       weightKg: kgW,
-      fee: Math.round(kgW * smallKgRate * 100) / 100,
+      fee: Math.round(kgW * smallKgRateEff * 100) / 100,
       policyCurrency: policy.currency || "USD",
       cargoType: type,
       packageType: "dimension_based",
@@ -5973,7 +6036,17 @@ function calcFreight({
   const cargoPolicy =
     (policy.cargoPolicies || DEFAULT_CARGO_POLICIES)[type] ||
     DEFAULT_CARGO_POLICIES[type];
-  const rate = Number(cargoPolicy.cbmRate || 0);
+  const rate = cp
+    ? Number(
+        type === "Sensitive"
+          ? isSea
+            ? cp.sens_sea
+            : cp.sens
+          : isSea
+            ? cp.rate_cbm_sea
+            : cp.rate_cbm,
+      )
+    : Number(cargoPolicy.cbmRate || 0);
   if (!(rate > 0))
     return { ok: false, message: `${type} CBM rate is not configured`, cbm };
 
@@ -5983,7 +6056,10 @@ function calcFreight({
   // weight is heavier than the volume, chargeable CBM = actual KG ÷ KG per
   // CBM. Otherwise chargeable CBM = actual volume (L × W × H).
   // Minimum Freight is a SPECIAL RULE and is OFF by default.
-  const kgPerCbm = Number(cargoPolicy.kgPerCbm || 0);
+  const kgPerCbm =
+    cp && cp.kg_per_cbm != null
+      ? Number(cp.kg_per_cbm)
+      : Number(cargoPolicy.kgPerCbm || 0);
   const kg = Number(weight);
   const weightCbm = kgPerCbm > 0 && kg > 0 ? kg / kgPerCbm : null;
   const byWeight = weightCbm != null && weightCbm > cbm;
@@ -5995,6 +6071,7 @@ function calcFreight({
   return {
     ok: true,
     method: "CBM",
+    customerPricing: !!cp,
     rate,
     cbm, // actual volume (stored on the package)
     chargeCbm, // CBM the fee is based on (volume or weight ÷ kgPerCbm)
@@ -6023,9 +6100,13 @@ const blankExtraParcel = () => ({
   weight_kg: "",
   qty: 1,
 });
-function calcExtraParcels(list, { cargoType, shippingMethod } = {}) {
+function calcExtraParcels(
+  list,
+  { cargoType, shippingMethod, customerKeys } = {},
+) {
   const rows = (list || []).map((x) => {
     const c = calcFreight({
+      customerKeys,
       shippingMethod,
       cargoType: cargoType || "Normal",
       packageType: x.package_type,
@@ -6087,8 +6168,18 @@ function extraPartsOf(pkg) {
   return Array.isArray(pkg?.extra_parcels) ? pkg.extra_parcels : [];
 }
 
-function ExtraParcelsEditor({ value, onChange, cargoType, shippingMethod }) {
-  const res = calcExtraParcels(value, { cargoType, shippingMethod });
+function ExtraParcelsEditor({
+  value,
+  onChange,
+  cargoType,
+  shippingMethod,
+  customerKeys,
+}) {
+  const res = calcExtraParcels(value, {
+    cargoType,
+    shippingMethod,
+    customerKeys,
+  });
   const set = (i, patch) =>
     onChange(value.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const F =
@@ -11167,9 +11258,11 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
 
   if (!open) return null;
 
-  const calc = calcFreight(f);
+  const ckeys = [f.customer?.id, f.customer?.customer_code];
+  const calc = calcFreight({ ...f, customerKeys: ckeys });
   const isAirNow = normShipMethod(f.shippingMethod) === "Air";
   const extraRes = calcExtraParcels(isAirNow ? [] : extras, {
+    customerKeys: ckeys,
     cargoType: f.cargoType,
     shippingMethod: f.shippingMethod,
   });
@@ -11847,6 +11940,7 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
                 <ExtraParcelsEditor
                   value={extras}
                   onChange={setExtras}
+                  customerKeys={[f.customer?.id, f.customer?.customer_code]}
                   cargoType={f.cargoType}
                   shippingMethod={f.shippingMethod}
                 />
@@ -12253,6 +12347,7 @@ function VerifyScanModal({
   const canEnterSize = canRemeasure || missingSize;
   const calc = edit
     ? calcFreight({
+        customerKeys: [pkg.customer_id, pkg.customer_code],
         shippingMethod: shipMethod,
         cargoType: dims.cargoType,
         packageType: dims.packageType,
@@ -12264,6 +12359,7 @@ function VerifyScanModal({
       })
     : null;
   const arrExtra = calcExtraParcels(isAir ? [] : dims.extras || [], {
+    customerKeys: [pkg.customer_id, pkg.customer_code],
     cargoType: dims.cargoType,
     shippingMethod: shipMethod,
   });
@@ -12748,6 +12844,7 @@ function VerifyScanModal({
                   <ExtraParcelsEditor
                     value={dims.extras || []}
                     onChange={(v) => setDims((d) => ({ ...d, extras: v }))}
+                    customerKeys={[pkg.customer_id, pkg.customer_code]}
                     cargoType={dims.cargoType}
                     shippingMethod={shipMethod}
                   />
@@ -36618,6 +36715,7 @@ function UpdatePackageDrawerInner({
 
   const cbm = computeCbm(f.length, f.width, f.height);
   const calc = calcFreight({
+    customerKeys: [pkg.customer_id, pkg.customer_code],
     shippingMethod: pkgShippingMethod(pkg),
     cargoType: f.cargo_type,
     packageType: f.package_type,
@@ -36680,6 +36778,7 @@ function UpdatePackageDrawerInner({
             },
           ],
           {
+            customerKeys: [pkg.customer_id, pkg.customer_code],
             cargoType: pkg.cargo_type === "Sensitive" ? "Sensitive" : "Normal",
             shippingMethod: pkgShippingMethod(pkg),
           },
@@ -37298,6 +37397,7 @@ function EditPackageModalInner({ open, pkg, onClose }) {
       f.package_type === "dimension_based" && !weightOnlyOk(f);
     const cbm = computeCbm(f.length, f.width, f.height);
     const extraRes = calcExtraParcels(isAirEdit ? [] : f.extras || [], {
+      customerKeys: [pkg.customer_id, pkg.customer_code],
       cargoType: f.cargo_type,
       shippingMethod: pkgShippingMethod(pkg),
     });
@@ -37329,6 +37429,7 @@ function EditPackageModalInner({ open, pkg, onClose }) {
       updated_at: new Date().toISOString(),
     };
     const calc = calcFreight({
+      customerKeys: [pkg.customer_id, pkg.customer_code],
       shippingMethod: pkgShippingMethod(pkg),
       cargoType: f.cargo_type,
       packageType: f.package_type,
@@ -37416,6 +37517,7 @@ function EditPackageModalInner({ open, pkg, onClose }) {
   // Live freight preview (same rules as Save): volume vs weight ÷ KG-per-CBM.
   const liveIsAir = pkgShippingMethod(pkg) === "Air";
   const liveCalc = calcFreight({
+    customerKeys: [pkg.customer_id, pkg.customer_code],
     shippingMethod: pkgShippingMethod(pkg),
     cargoType: f.cargo_type,
     packageType: f.package_type,
@@ -37578,6 +37680,7 @@ function EditPackageModalInner({ open, pkg, onClose }) {
         <ExtraParcelsEditor
           value={f.extras || []}
           onChange={(v) => setF((x) => ({ ...x, extras: v }))}
+          customerKeys={[pkg.customer_id, pkg.customer_code]}
           cargoType={f.cargo_type}
           shippingMethod={pkgShippingMethod(pkg)}
         />
@@ -54559,6 +54662,14 @@ const CustomerApp = (() => {
               "ព័ត៌មានលម្អិតរបស់បុគ្គលិក និងព័ត៌មានផ្ទៃក្នុងមិនបង្ហាញដល់អតិថិជនទេ។",
             )}
           </p>
+          <button
+            type="button"
+            data-haptic
+            onClick={() => nav(P(`/claims/new/${encodeURIComponent(s.tk)}`))}
+            className="w-full rounded-2xl border border-slate-200 bg-white py-3 text-sm font-bold text-slate-700 active:bg-slate-50"
+          >
+            {tr("Report a problem with this parcel", "រាយការណ៍បញ្ហាអីវ៉ាន់នេះ")}
+          </button>
         </div>
         {feat("pay_shipping") &&
           s.fee?.total > 0 &&
@@ -59611,6 +59722,12 @@ const CustomerApp = (() => {
             ],
           ]
         : []),
+      [
+        Icons.ShieldAlert || HelpCircle,
+        "amber",
+        tr("My claims", "បណ្តឹងរបស់ខ្ញុំ"),
+        () => nav(P("/claims")),
+      ],
       ...(feat("profile_help")
         ? [
             [
@@ -61060,6 +61177,263 @@ const CustomerApp = (() => {
     );
   }
 
+  const CLAIM_TYPES = [
+    ["Damaged", "Damaged", "ខូចខាត", "📦"],
+    ["Missing item", "Missing item", "បាត់ទំនិញ", "❓"],
+    ["Wrong item", "Wrong item", "ទំនិញខុស", "🔄"],
+    ["Other", "Other", "ផ្សេងៗ", "💬"],
+  ];
+  const CLAIM_STATUS = {
+    New: ["Submitted", "បានដាក់ស្នើ", "bg-amber-100 text-amber-800"],
+    "Under Review": [
+      "Under review",
+      "កំពុងពិនិត្យ",
+      "bg-blue-100 text-blue-700",
+    ],
+    Approved: ["Approved", "បានយល់ព្រម", "bg-emerald-100 text-emerald-700"],
+    Rejected: ["Rejected", "បានបដិសេធ", "bg-red-100 text-red-700"],
+    Resolved: ["Resolved", "បានដោះស្រាយ", "bg-emerald-100 text-emerald-700"],
+  };
+  function ClaimNewPage() {
+    const { tk } = useParams();
+    const { me, tr, say } = useApp();
+    const nav = useNavigate();
+    const [type, setType] = useState("Damaged");
+    const [desc, setDesc] = useState("");
+    const [photos, setPhotos] = useState([]); // [{blob,url}]
+    const [busy, setBusy] = useState(false);
+    const [err, setErr] = useState("");
+    const fileRef = useRef(null);
+    useEffect(
+      () => () => photos.forEach((p) => URL.revokeObjectURL(p.url)),
+      [],
+    ); // eslint-disable-line
+    const pick = async (e) => {
+      const f = e.target.files?.[0];
+      e.target.value = "";
+      if (!f || photos.length >= 3) return;
+      try {
+        const blob = await wdCompress(f);
+        setPhotos((cur) => [...cur, { blob, url: URL.createObjectURL(blob) }]);
+      } catch {
+        say(tr("Cannot read this image.", "មិនអាចអានរូបភាពនេះបានទេ។"));
+      }
+    };
+    const submit = async () => {
+      setErr("");
+      if (desc.trim().length < 5)
+        return setErr(tr("Please describe the problem.", "សូមពិពណ៌នាបញ្ហា។"));
+      setBusy(true);
+      try {
+        const paths = [];
+        for (const p of photos) {
+          const path = `${me.id}/${crypto.randomUUID()}.jpg`;
+          const up = await supabase.storage
+            .from("claim-photos")
+            .upload(path, p.blob, { contentType: "image/jpeg" });
+          if (up.error) throw up.error;
+          paths.push(path);
+        }
+        const { error } = await supabase.rpc("customer_claim_create", {
+          p_tk: tk,
+          p_type: type,
+          p_desc: desc.trim(),
+          p_photos: paths,
+        });
+        if (error) throw error;
+        say(tr("Claim submitted", "បានដាក់បណ្តឹងរួចរាល់"));
+        nav(P("/claims"), { replace: true });
+      } catch (e) {
+        setErr(e?.message || tr("Could not submit.", "មិនអាចដាក់ស្នើបានទេ។"));
+      }
+      setBusy(false);
+    };
+    return (
+      <>
+        <Top title={tr("Report a problem", "រាយការណ៍បញ្ហា")} back />
+        <div className="px-4 pt-5 pb-28 space-y-4">
+          <Card className="p-4">
+            <p className="text-xs text-slate-500">{tr("Parcel", "អីវ៉ាន់")}</p>
+            <p className="font-bold font-mono text-sm break-all">{tk}</p>
+          </Card>
+          <div>
+            <p className="font-bold mb-2">
+              {tr("What happened?", "មានអ្វីកើតឡើង?")}
+            </p>
+            <div className="grid grid-cols-2 gap-2.5">
+              {CLAIM_TYPES.map(([k, en, km, ic]) => (
+                <button
+                  key={k}
+                  type="button"
+                  data-haptic
+                  onClick={() => setType(k)}
+                  className={`rounded-2xl border-2 py-3 text-sm font-bold ${type === k ? "border-violet-500 bg-violet-50 text-violet-700" : "border-slate-200 bg-white text-slate-700"}`}
+                >
+                  {ic} {tr(en, km)}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <p className="font-bold mb-2">{tr("Details", "ព័ត៌មានលម្អិត")}</p>
+            <textarea
+              value={desc}
+              onChange={(e) => setDesc(e.target.value)}
+              rows={4}
+              maxLength={1000}
+              placeholder={tr(
+                "Tell us what is wrong with this parcel…",
+                "ប្រាប់យើងពីបញ្ហារបស់អីវ៉ាន់នេះ…",
+              )}
+              className="w-full rounded-2xl border border-slate-200 bg-white p-3 text-[15px] outline-none focus:border-violet-500"
+            />
+          </div>
+          <div>
+            <p className="font-bold mb-2">
+              {tr("Photos (up to 3)", "រូបថត (រហូតដល់ 3)")}
+            </p>
+            <div className="flex gap-2.5">
+              {photos.map((p, i) => (
+                <div key={p.url} className="relative w-20 h-20">
+                  <img
+                    src={p.url}
+                    alt=""
+                    className="w-20 h-20 rounded-xl object-cover"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPhotos((c) => c.filter((_, j) => j !== i))
+                    }
+                    className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-slate-900 text-white text-xs grid place-items-center"
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
+              {photos.length < 3 && (
+                <button
+                  type="button"
+                  onClick={() => fileRef.current?.click()}
+                  className="w-20 h-20 rounded-xl border-2 border-dashed border-slate-300 text-slate-400 text-2xl grid place-items-center"
+                >
+                  +
+                </button>
+              )}
+            </div>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={pick}
+            />
+          </div>
+          {err && (
+            <p className="text-sm font-semibold text-red-600 bg-red-50 rounded-xl p-3">
+              {err}
+            </p>
+          )}
+        </div>
+        <div className="jz-shop-action-bar jz-shop-action-bar--flush z-30">
+          <Btn data-haptic loading={busy} disabled={busy} onClick={submit}>
+            {tr("Submit claim", "ដាក់បណ្តឹង")}
+          </Btn>
+        </div>
+      </>
+    );
+  }
+  function ClaimsPage() {
+    const { tr } = useApp();
+    const nav = useNavigate();
+    const [rows, setRows] = useState(null);
+    useEffect(() => {
+      supabase
+        .rpc("customer_claims_list")
+        .then(({ data }) => setRows(data || []));
+    }, []);
+    const steps = ["New", "Under Review", "Approved", "Resolved"];
+    return (
+      <>
+        <Top title={tr("My claims", "បណ្តឹងរបស់ខ្ញុំ")} back />
+        <div className="px-4 pt-5 pb-10 space-y-3">
+          {rows === null && <p className="text-sm text-slate-400">…</p>}
+          {rows?.length === 0 && (
+            <Card className="p-6 text-center text-sm text-slate-500">
+              {tr(
+                "You have no claims. Open a parcel and tap “Report a problem” if something is wrong.",
+                "អ្នកមិនទាន់មានបណ្តឹងទេ។ បើមានបញ្ហា សូមបើកអីវ៉ាន់ ហើយចុច «រាយការណ៍បញ្ហា»។",
+              )}
+            </Card>
+          )}
+          {rows?.map((c) => {
+            const st = CLAIM_STATUS[c.status] || [
+              c.status,
+              c.status,
+              "bg-slate-100 text-slate-700",
+            ];
+            const idx = c.status === "Rejected" ? 1 : steps.indexOf(c.status);
+            return (
+              <Card key={c.id} className="p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-bold text-sm">
+                      {c.claim_no} ·{" "}
+                      {tr(
+                        ...(CLAIM_TYPES.find((t) => t[0] === c.type)?.slice(
+                          1,
+                          3,
+                        ) || [c.type, c.type]),
+                      )}
+                    </p>
+                    <button
+                      type="button"
+                      className="text-xs text-violet-600 font-mono"
+                      onClick={() =>
+                        nav(P(`/shipments/${encodeURIComponent(c.tk)}`))
+                      }
+                    >
+                      {c.tk}
+                    </button>
+                  </div>
+                  <span
+                    className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-extrabold ${st[2]}`}
+                  >
+                    {tr(st[0], st[1])}
+                  </span>
+                </div>
+                <div className="mt-3 space-y-1.5">
+                  {steps.map((k, i) => (
+                    <div key={k} className="flex items-center gap-2 text-xs">
+                      <span
+                        className={`w-3 h-3 rounded-full ${i <= idx ? (c.status === "Rejected" && i > 1 ? "bg-slate-200" : "bg-violet-600") : "bg-slate-200"}`}
+                      />
+                      <span
+                        className={
+                          i <= idx
+                            ? "font-semibold text-slate-800"
+                            : "text-slate-400"
+                        }
+                      >
+                        {tr(CLAIM_STATUS[k][0], CLAIM_STATUS[k][1])}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                {c.admin_reply && (
+                  <p className="mt-3 rounded-xl bg-violet-50 p-3 text-sm text-violet-900">
+                    <b>{tr("Support", "ក្រុមការងារ")}:</b> {c.admin_reply}
+                    {Number(c.compensation) > 0 &&
+                      ` (${tr("Compensation", "សំណង")} $${Number(c.compensation).toFixed(2)})`}
+                  </p>
+                )}
+              </Card>
+            );
+          })}
+        </div>
+      </>
+    );
+  }
   function CustomerHelp() {
     const { tr } = useApp();
     const sup = useSystemSettings()?.company?.support || {};
@@ -66505,6 +66879,8 @@ const CustomerApp = (() => {
             <Route path="change-pin" element={<ChangePin />} />
             <Route path="profile" element={<Profile />} />
             <Route path="profile/info" element={<UserInfoPage />} />
+            <Route path="claims" element={<ClaimsPage />} />
+            <Route path="claims/new/:tk" element={<ClaimNewPage />} />
             <Route path="profile/settings" element={<CustomerSettings />} />
             <Route path="chat" element={<CustomerChat />} />
             <Route
@@ -66592,6 +66968,242 @@ create policy customer_roles_manage_current on public.customer_roles
 // ============================================================
 // Customer notification bot (shipment / shop order updates sent to each customer).
 // Token is write-only; "Save & Connect" registers the webhook and reads the bot's name.
+function DailyReportCard({ canManage }) {
+  const [st, setSt] = useState(null);
+  const [preview, setPreview] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const load = async () => {
+    if (!supabase) return;
+    const { data, error } = await supabase.rpc("daily_report_get");
+    if (error) setMsg({ ok: false, text: error.message });
+    else setSt(data);
+    const { data: pv } = await supabase.rpc("daily_report_preview");
+    if (typeof pv === "string") setPreview(pv.replace(/<[^>]+>/g, ""));
+  };
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const save = async (next) => {
+    setBusy(true);
+    setMsg(null);
+    const { error } = await supabase.rpc("daily_report_save", {
+      p_enabled: next.enabled,
+      p_hour: Number(next.send_hour),
+      p_chat_id: next.chat_id || "",
+    });
+    setBusy(false);
+    if (error) return setMsg({ ok: false, text: error.message });
+    setSt(next);
+    setMsg({ ok: true, text: "Saved." });
+  };
+  const sendNow = async () => {
+    setBusy(true);
+    setMsg(null);
+    const { data, error } = await supabase.rpc("daily_report_send_now");
+    setBusy(false);
+    if (error) return setMsg({ ok: false, text: error.message });
+    setMsg(
+      data
+        ? { ok: true, text: "Report sent to Telegram." }
+        : {
+            ok: false,
+            text: "Not sent — check that the Registration bot is saved, enabled and has a Chat ID.",
+          },
+    );
+  };
+  if (!st) return null;
+  return (
+    <div className="mt-6 max-w-2xl rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="flex items-center justify-between gap-4 border-b border-slate-100 pb-4">
+        <div>
+          <div className="font-extrabold text-slate-900">
+            Daily report to Telegram
+          </div>
+          <div className="text-xs text-slate-500">
+            {st.enabled
+              ? `Sent every day at ${String(st.send_hour).padStart(2, "0")}:00 (Phnom Penh time)`
+              : "Off — no report is sent"}
+          </div>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={!!st.enabled}
+          disabled={!canManage || busy}
+          onClick={() => save({ ...st, enabled: !st.enabled })}
+          className={`relative h-7 w-12 shrink-0 rounded-full transition-colors disabled:opacity-40 ${st.enabled ? "bg-emerald-500" : "bg-slate-300"}`}
+        >
+          <span
+            className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${st.enabled ? "left-[22px]" : "left-0.5"}`}
+          />
+        </button>
+      </div>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <label className="text-xs font-bold text-slate-600">
+          Send at (hour, 0–23)
+          <input
+            type="number"
+            min={0}
+            max={23}
+            disabled={!canManage}
+            value={st.send_hour}
+            onChange={(e) => setSt({ ...st, send_hour: e.target.value })}
+            className="mt-1 h-11 w-full rounded-xl border border-slate-200 px-3 text-sm font-medium outline-none focus:border-blue-500"
+          />
+        </label>
+        <label className="text-xs font-bold text-slate-600">
+          Chat ID (empty = same group as the Registration bot)
+          <input
+            type="text"
+            disabled={!canManage}
+            value={st.chat_id}
+            onChange={(e) => setSt({ ...st, chat_id: e.target.value })}
+            className="mt-1 h-11 w-full rounded-xl border border-slate-200 px-3 text-sm font-medium outline-none focus:border-blue-500"
+          />
+        </label>
+      </div>
+      {preview && (
+        <pre className="mt-4 whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-700">
+          {preview}
+        </pre>
+      )}
+      {msg && (
+        <p
+          className={`mt-3 rounded-xl px-3 py-2 text-sm font-semibold ${msg.ok ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`}
+        >
+          {msg.text}
+        </p>
+      )}
+      <div className="mt-4 flex flex-wrap gap-2">
+        <button
+          type="button"
+          disabled={!canManage || busy}
+          onClick={() => save(st)}
+          className="h-11 rounded-xl bg-blue-600 px-5 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-40"
+        >
+          Save
+        </button>
+        <button
+          type="button"
+          disabled={!canManage || busy}
+          onClick={sendNow}
+          className="h-11 rounded-xl border border-slate-200 bg-white px-5 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+        >
+          Send report now
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function WeeklyBackupCard({ canManage }) {
+  const [st, setSt] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const load = async () => {
+    if (!supabase) return;
+    const { data, error } = await supabase.rpc("backup_get");
+    if (error) setMsg({ ok: false, text: error.message });
+    else setSt(data);
+  };
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const toggle = async () => {
+    setBusy(true);
+    const { error } = await supabase.rpc("backup_save", {
+      p_enabled: !st.enabled,
+    });
+    setBusy(false);
+    if (error) return setMsg({ ok: false, text: error.message });
+    setSt({ ...st, enabled: !st.enabled });
+  };
+  const runNow = async () => {
+    setBusy(true);
+    setMsg(null);
+    const { error } = await supabase.rpc("backup_run_now");
+    if (error) {
+      setBusy(false);
+      return setMsg({ ok: false, text: error.message });
+    }
+    setMsg({
+      ok: true,
+      text: "Backup started — it takes about 30–60 seconds.",
+    });
+    setTimeout(async () => {
+      await load();
+      setBusy(false);
+    }, 45000);
+  };
+  if (!st) return null;
+  return (
+    <div className="mt-6 max-w-2xl rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="flex items-center justify-between gap-4 border-b border-slate-100 pb-4">
+        <div>
+          <div className="font-extrabold text-slate-900">
+            Weekly Excel backup
+          </div>
+          <div className="text-xs text-slate-500">
+            {st.enabled
+              ? "On — every Saturday at 11 PM (Phnom Penh time)"
+              : "Off — no backup is made"}
+          </div>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={!!st.enabled}
+          disabled={!canManage || busy}
+          onClick={toggle}
+          className={`relative h-7 w-12 shrink-0 rounded-full transition-colors disabled:opacity-40 ${st.enabled ? "bg-emerald-500" : "bg-slate-300"}`}
+        >
+          <span
+            className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${st.enabled ? "left-[22px]" : "left-0.5"}`}
+          />
+        </button>
+      </div>
+      <p className="pt-4 text-sm text-slate-500">
+        Saves customers, parcels, orders, wallet, payments, withdrawals, shop
+        orders, referrals and staff to one Excel file in private storage (last 8
+        weeks kept). It is also sent to your personal Telegram when a personal
+        Chat ID is set in Daily report above — never to a shared group.
+      </p>
+      <div className="mt-3 rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
+        {st.last_run_at ? (
+          <>
+            Last backup: <b>{new Date(st.last_run_at).toLocaleString()}</b> —{" "}
+            {st.last_rows ?? 0} rows
+            <br />
+            {st.last_file} · {st.last_status}
+          </>
+        ) : (
+          "No backup has run yet."
+        )}
+      </div>
+      {msg && (
+        <p
+          className={`mt-3 rounded-xl px-3 py-2 text-sm font-semibold ${msg.ok ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`}
+        >
+          {msg.text}
+        </p>
+      )}
+      <div className="mt-4">
+        <button
+          type="button"
+          disabled={!canManage || busy}
+          onClick={runNow}
+          className="h-11 rounded-xl border border-slate-200 bg-white px-5 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+        >
+          Back up now
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function CustomerBotCard({ canManage }) {
   const [loading, setLoading] = useState(true);
   const [info, setInfo] = useState(null);
@@ -66791,6 +67403,11 @@ function CustomerBotCard({ canManage }) {
             {[
               ["package", "Shipment / Parse Link"],
               ["shop", "Shop Order (starts when we accept the order)"],
+              [
+                "reminder",
+                "Reminders (Day 3, 7 and 14 after arriving at the branch)",
+              ],
+              ["claim", "Claims (when staff change the status of a claim)"],
             ].map(([kind, title]) => (
               <div
                 key={kind}
@@ -66810,7 +67427,11 @@ function CustomerBotCard({ canManage }) {
                         <span className="text-sm font-medium text-slate-800">
                           {kind === "shop"
                             ? SHOP_LABEL[r.status] || r.status
-                            : r.status}
+                            : kind === "reminder"
+                              ? r.status === "Unclaimed"
+                                ? "Paid but not collected (day 7, 14, 30)"
+                                : "Unpaid shipping fee (day 3, 7, 14)"
+                              : r.status}
                         </span>
                         <button
                           type="button"
@@ -68937,6 +69558,8 @@ function TelegramBotsPage() {
         </div>
       </div>
       <CustomerBotCard canManage={canManage} />
+      <DailyReportCard canManage={canManage} />
+      <WeeklyBackupCard canManage={canManage} />
     </div>
   );
 }
@@ -74078,7 +74701,7 @@ function AirImageViewerFull({ images, start = 0, onClose: onCloseRaw }) {
   if (!n) return null;
   return createPortal(
     <div
-      className={`fixed inset-0 z-[80] bg-slate-950/95 flex items-center justify-center transition-opacity duration-300 ease-out ${shown ? "opacity-100" : "opacity-0"}`}
+      className={`fixed inset-0 z-[125] bg-slate-950/95 flex items-center justify-center transition-opacity duration-300 ease-out ${shown ? "opacity-100" : "opacity-0"}`}
       onClick={onClose}
       onTouchStart={(e) => (touchX.current = e.touches[0].clientX)}
       onTouchEnd={(e) => {
@@ -99463,6 +100086,1683 @@ function OldDeletedHistoryModal({ tk, onClose }) {
   );
 }
 
+const AGING_DEFAULTS = {
+  "Inbound Origin": 7,
+  "Outbound Origin": 10,
+  "Customs Inspection": 5,
+  "Arrive Destination": 3,
+  "Shipping to Branch": 3,
+  "Inbound Warehouse": 7,
+};
+function AgingParcelsPage({ embedded = false }) {
+  const { user } = useAuth();
+  const canEditLimits =
+    user?.role === "Super Admin" || hasPermission(user, "settings.edit");
+  const [limits, setLimits] = useState(AGING_DEFAULTS);
+  const [draft, setDraft] = useState(null);
+  const [limMsg, setLimMsg] = useState(null);
+  const loadLimits = async () => {
+    const { data } = await supabase.rpc("aging_settings_get");
+    if (data) setLimits({ ...AGING_DEFAULTS, ...data });
+  };
+  useEffect(() => {
+    if (supabase) loadLimits();
+  }, []);
+  const saveLimits = async () => {
+    setLimMsg(null);
+    const { error } = await supabase.rpc("aging_settings_save", {
+      p_limits: draft,
+    });
+    if (error) return setLimMsg({ ok: false, text: error.message });
+    setLimits({ ...limits, ...draft });
+    setDraft(null);
+    setLimMsg({ ok: true, text: "Saved." });
+  };
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState("");
+  const [status, setStatus] = useState("All");
+  const [minDays, setMinDays] = useState(0);
+  const [q, setQ] = useState("");
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(15);
+  const load = async () => {
+    setLoading(true);
+    const { data, error } = await supabase.rpc("aging_parcels", {
+      p_min_days: 0,
+    });
+    if (error) setErr(error.message);
+    else setRows(data || []);
+    setLoading(false);
+  };
+  useEffect(() => {
+    if (supabase) load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const limitOf = (st) => limits[st] ?? 7;
+  const late = (r) => r.days >= limitOf(r.status);
+  const statuses = Array.from(new Set(rows.map((r) => r.status)));
+  const shown = rows.filter(
+    (r) =>
+      (status === "All" || r.status === status) &&
+      r.days >= Number(minDays || 0) &&
+      (!q.trim() ||
+        `${r.tk} ${r.order_no || ""} ${r.customer_name || ""} ${r.customer_code || ""}`
+          .toLowerCase()
+          .includes(q.trim().toLowerCase())),
+  );
+  useEffect(() => setPage(0), [status, minDays, q, pageSize]);
+  const pageCount = Math.max(1, Math.ceil(shown.length / pageSize));
+  const curPage = Math.min(page, pageCount - 1);
+  const paged = shown.slice(curPage * pageSize, curPage * pageSize + pageSize);
+  const skCols = ["days", "tk", "cust", "status", "since", "due", "cont"].map(
+    (key) => ({ key }),
+  );
+  const lateRows = rows.filter(late);
+  const lateDue = lateRows.reduce((a, r) => a + Number(r.due || 0), 0);
+  const money = (n) => `$${Number(n || 0).toFixed(2)}`;
+  return (
+    <div className="w-full min-w-0">
+      {!embedded && (
+        <h1 className="cb-page-title text-3xl font-extrabold tracking-tight text-slate-900">
+          Aging Parcels
+        </h1>
+      )}
+      <p className="text-sm text-slate-500">
+        Parcels that are not completed and have stayed in the same status for
+        too long. Red = late (days limit per status below). Use it to chase the
+        carrier or call the customer.
+      </p>
+      <div className="mt-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <b className="text-sm text-slate-900">Late after (days)</b>
+          {canEditLimits && !draft && (
+            <button
+              type="button"
+              onClick={() => {
+                setDraft({ ...limits });
+                setLimMsg(null);
+              }}
+              className="text-sm font-bold text-blue-700 hover:text-blue-800"
+            >
+              Edit
+            </button>
+          )}
+        </div>
+        <div className="mt-3 grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          {Object.keys(AGING_DEFAULTS).map((k) => (
+            <label key={k} className="text-xs font-semibold text-slate-600">
+              {k}
+              {draft ? (
+                <input
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={draft[k]}
+                  onChange={(e) => setDraft({ ...draft, [k]: e.target.value })}
+                  className="mt-1 block h-10 w-full rounded-xl border border-slate-200 px-3 text-sm font-medium"
+                />
+              ) : (
+                <div className="mt-1 text-lg font-extrabold text-slate-900">
+                  {limits[k]}d
+                </div>
+              )}
+            </label>
+          ))}
+        </div>
+        {draft && (
+          <div className="mt-3 flex gap-2">
+            <button
+              type="button"
+              onClick={saveLimits}
+              className="h-10 rounded-xl bg-blue-600 px-4 text-sm font-bold text-white hover:bg-blue-700"
+            >
+              Save
+            </button>
+            <button
+              type="button"
+              onClick={() => setDraft(null)}
+              className="h-10 rounded-xl border border-slate-200 bg-white px-4 text-sm font-bold text-slate-700"
+            >
+              Cancel
+            </button>
+          </div>
+        )}
+        {limMsg && (
+          <p
+            className={`mt-2 text-sm font-semibold ${limMsg.ok ? "text-emerald-700" : "text-red-700"}`}
+          >
+            {limMsg.text}
+          </p>
+        )}
+      </div>
+      <div className="mt-4 grid gap-3 sm:grid-cols-4">
+        {[
+          ["Open parcels", rows.length],
+          ["Late parcels", lateRows.length],
+          [
+            "Oldest (days)",
+            rows.length ? Math.max(...rows.map((r) => r.days)) : 0,
+          ],
+          ["Unpaid fee on late parcels", money(lateDue)],
+        ].map(([l, v]) => (
+          <div
+            key={l}
+            className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
+          >
+            <div className="text-xs font-semibold text-slate-500">{l}</div>
+            <div className="mt-1 text-2xl font-extrabold text-slate-900">
+              {loading ? "…" : v}
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="mt-4 flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <label className="text-xs font-bold text-slate-600">
+          Status
+          <select
+            value={status}
+            onChange={(e) => setStatus(e.target.value)}
+            className="mt-1 block h-10 rounded-xl border border-slate-200 px-3 text-sm font-medium"
+          >
+            <option>All</option>
+            {statuses.map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+        </label>
+        <label className="text-xs font-bold text-slate-600">
+          At least (days)
+          <input
+            type="number"
+            min={0}
+            value={minDays}
+            onChange={(e) => setMinDays(e.target.value)}
+            className="mt-1 block h-10 w-28 rounded-xl border border-slate-200 px-3 text-sm font-medium"
+          />
+        </label>
+        <label className="min-w-[200px] flex-1 text-xs font-bold text-slate-600">
+          Search TK / order / customer
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            className="mt-1 block h-10 w-full rounded-xl border border-slate-200 px-3 text-sm font-medium"
+          />
+        </label>
+        <button
+          type="button"
+          onClick={load}
+          className="h-10 rounded-xl border border-slate-200 bg-white px-4 text-sm font-bold text-slate-700 hover:bg-slate-50"
+        >
+          Refresh
+        </button>
+      </div>
+      {err && (
+        <p className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">
+          {err}
+        </p>
+      )}
+      <div className="mt-4 overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <table className="w-full min-w-[820px] text-left text-sm">
+          <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+            <tr>
+              <th className="px-3 py-2.5">Days</th>
+              <th className="px-3 py-2.5">Tracking</th>
+              <th className="px-3 py-2.5">Customer</th>
+              <th className="px-3 py-2.5">Status</th>
+              <th className="px-3 py-2.5">Since</th>
+              <th className="px-3 py-2.5 text-right">Fee due</th>
+              <th className="px-3 py-2.5">Container</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading ? (
+              <SkeletonTableRows columns={skCols} rows={8} />
+            ) : (
+              paged.map((r) => (
+                <tr key={r.id} className="border-t border-slate-100">
+                  <td className="px-3 py-2.5">
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold ${late(r) ? "bg-red-100 text-red-700" : "bg-slate-100 text-slate-700"}`}
+                    >
+                      {r.days}d
+                    </span>
+                  </td>
+                  <td className="px-3 py-2.5 font-mono text-xs font-semibold text-slate-900">
+                    <HoverCopy value={r.tk} label="Copy tracking number">
+                      {r.tk}
+                    </HoverCopy>
+                    {r.order_no && (
+                      <div className="text-[11px] font-normal text-slate-400">
+                        <HoverCopy value={r.order_no} label="Copy order ID">
+                          {r.order_no}
+                        </HoverCopy>
+                      </div>
+                    )}
+                  </td>
+                  <td className="px-3 py-2.5">
+                    {r.customer_name || "—"}
+                    <div className="text-[11px] text-slate-400">
+                      {r.customer_code}
+                    </div>
+                  </td>
+                  <td className="px-3 py-2.5 font-medium">{r.status}</td>
+                  <td className="px-3 py-2.5 text-slate-500">
+                    {r.since ? new Date(r.since).toLocaleDateString() : "—"}
+                  </td>
+                  <td
+                    className={`px-3 py-2.5 text-right font-semibold ${Number(r.due) > 0 ? "text-amber-700" : "text-slate-400"}`}
+                  >
+                    {money(r.due)}
+                  </td>
+                  <td className="px-3 py-2.5 text-slate-500">
+                    {r.container_no || "—"}
+                  </td>
+                </tr>
+              ))
+            )}
+            {!loading && shown.length === 0 && (
+              <tr>
+                <td
+                  colSpan={7}
+                  className="px-3 py-8 text-center text-slate-400"
+                >
+                  No parcels match.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+        {loading ? (
+          <div className="flex items-center justify-end border-t border-slate-100 px-4 py-3">
+            <Skeleton className="h-3 w-40" />
+          </div>
+        ) : (
+          <PaginationBar
+            page={curPage}
+            pageCount={pageCount}
+            total={shown.length}
+            shown={paged.length}
+            onPage={setPage}
+            pageSize={pageSize}
+            onPageSize={(n) => setPageSize(n)}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+const CLAIM_STATUSES = [
+  "New",
+  "Under Review",
+  "Approved",
+  "Rejected",
+  "Resolved",
+];
+const CLAIM_TONE = {
+  New: "bg-amber-100 text-amber-800",
+  "Under Review": "bg-blue-100 text-blue-700",
+  Approved: "bg-emerald-100 text-emerald-700",
+  Rejected: "bg-red-100 text-red-700",
+  Resolved: "bg-slate-200 text-slate-700",
+};
+const CLAIM_TYPE_TONE = {
+  Damaged: "bg-orange-50 text-orange-700",
+  "Missing item": "bg-rose-50 text-rose-700",
+  "Wrong item": "bg-violet-50 text-violet-700",
+  Other: "bg-slate-100 text-slate-700",
+};
+
+const CV_TONES = [
+  "bg-amber-100 text-amber-800",
+  "bg-slate-200 text-slate-700",
+  "bg-yellow-100 text-yellow-800",
+  "bg-violet-100 text-violet-800",
+  "bg-sky-100 text-sky-800",
+  "bg-emerald-100 text-emerald-800",
+];
+const cvMoney = (n) =>
+  `$${Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const cvPct = (n) => `${Number(n || 0)}%`;
+
+const CV_RATE_KEYS = [
+  ["handling_pct", "Percentage Handling Fee"],
+  ["rate_cbm", "Rate Per CBM (Land)"],
+  ["rate_cbm_sea", "Rate Per CBM (Sea)"],
+  ["sensitive_rate_cbm", "Sensitive Rate Per CBM (Land)"],
+  ["sensitive_rate_cbm_sea", "Sensitive Rate Per CBM (Sea)"],
+  ["rate_kg", "Rate Per Kg"],
+  ["kg_per_cbm", "KG Per CBM"],
+];
+
+function CvEditBtn({ onClick, title = "Edit" }) {
+  return (
+    <button
+      type="button"
+      title={title}
+      aria-label={title}
+      onClick={onClick}
+      className="grid h-9 w-9 place-items-center rounded-lg text-slate-950 hover:bg-slate-200/70"
+    >
+      <Icons.SquarePen size={21} strokeWidth={2.2} />
+    </button>
+  );
+}
+const CV_STICKY = "sticky right-0 bg-slate-50 px-3 py-3 text-right";
+const CV_STICKY_TH =
+  "sticky right-0 bg-slate-50 px-3 py-3 text-right text-lg font-black leading-none text-slate-900";
+
+function CustomerValuePage() {
+  const { user } = useAuth();
+  const canManage = hasPermission(user, "customer_value.manage");
+  const [tab, setTab] = useState("customers");
+  const [rows, setRows] = useState([]);
+  const [levels, setLevels] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [q, setQ] = useState("");
+  const [lvFilter, setLvFilter] = useState("All");
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(15);
+  const [edit, setEdit] = useState(null); // customer row | "new"
+  const [lvEdit, setLvEdit] = useState(null); // level | "new"
+  const load = async () => {
+    setLoading(true);
+    loadCustomerPricing();
+    const [a, b] = await Promise.all([
+      supabase.rpc("customer_value_list"),
+      supabase.rpc("customer_levels_get"),
+    ]);
+    if (a.error || b.error) setError((a.error || b.error).message);
+    else {
+      setRows(a.data || []);
+      setLevels(b.data || []);
+      setError("");
+    }
+    setLoading(false);
+  };
+  useEffect(() => {
+    if (supabase) load();
+  }, []);
+  const toneOf = (id) =>
+    CV_TONES[
+      Math.max(
+        0,
+        levels.findIndex((l) => l.id === id),
+      ) % CV_TONES.length
+    ];
+  const listed = rows.filter((r) => Number(r.spend) > 0 || r.is_override);
+  const shown = listed.filter((r) => {
+    if (lvFilter !== "All" && String(r.level_id) !== lvFilter) return false;
+    const s = q.trim().toLowerCase();
+    return (
+      !s ||
+      String(r.customer_code).toLowerCase() === s ||
+      String(r.customer_code).toLowerCase().startsWith(s)
+    );
+  });
+  useEffect(() => setPage(0), [q, lvFilter, pageSize]);
+  const pageCount = Math.max(1, Math.ceil(shown.length / pageSize));
+  const curPage = Math.min(page, pageCount - 1);
+  const paged = shown.slice(curPage * pageSize, curPage * pageSize + pageSize);
+  const skCols = Array.from({ length: 12 }, (_, i) => ({ key: `c${i}` }));
+  const rangeOf = (l, i) => {
+    const next = levels[i + 1];
+    return next
+      ? `${cvMoney(l.min_amount)} → ${cvMoney(Number(next.min_amount) - 0.01)}`
+      : `${cvMoney(l.min_amount)} and above`;
+  };
+  const th =
+    "whitespace-nowrap px-3 py-3.5 text-[13px] font-bold uppercase tracking-wide text-slate-600";
+  const td =
+    "whitespace-nowrap px-3 py-4 text-[15px] font-semibold text-slate-950";
+  const tabBtn = (k, t, n) => (
+    <button
+      key={k}
+      type="button"
+      onClick={() => setTab(k)}
+      className={`-mb-px flex items-center gap-2 border-b-2 px-4 pb-3 text-base font-semibold ${tab === k ? "border-blue-700 text-blue-800" : "border-transparent text-slate-500 hover:text-slate-800"}`}
+    >
+      {t}
+      {!loading && (
+        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-sm font-bold text-slate-600">
+          {n}
+        </span>
+      )}
+    </button>
+  );
+  return (
+    <div className="w-full min-w-0">
+      <h1 className="cb-page-title text-3xl font-extrabold tracking-tight text-slate-900">
+        Customer Value
+      </h1>
+      <div className="mt-5 flex gap-4 border-b border-slate-200">
+        {tabBtn("customers", "Customer Configuration", listed.length)}
+        {tabBtn("levels", "Configuration", levels.length)}
+      </div>
+      {error && (
+        <p className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">
+          {error}
+        </p>
+      )}
+      {tab === "customers" && (
+        <div className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex h-12 min-w-[320px] items-center overflow-hidden rounded-xl border border-slate-200">
+              <span className="flex h-full items-center gap-2 border-r border-slate-200 px-4 text-sm font-bold text-slate-800">
+                <Icons.Filter size={16} /> Customer ID
+              </span>
+              <input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Search Customer ID"
+                className="h-full min-w-0 flex-1 px-3 text-sm outline-none"
+              />
+              <span className="grid h-full w-12 place-items-center border-l border-slate-200 text-slate-400">
+                <Icons.Search size={16} />
+              </span>
+            </div>
+            <select
+              value={lvFilter}
+              onChange={(e) => setLvFilter(e.target.value)}
+              className="h-12 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700"
+            >
+              <option value="All">All labels</option>
+              {levels.map((l) => (
+                <option key={l.id} value={String(l.id)}>
+                  {l.name}
+                </option>
+              ))}
+            </select>
+            <div className="ml-auto flex items-center gap-2">
+              {canManage && (
+                <button
+                  type="button"
+                  onClick={() => setEdit("new")}
+                  className="inline-flex h-12 items-center gap-2 rounded-xl bg-blue-600 px-5 text-sm font-bold text-white hover:bg-blue-700"
+                >
+                  <Icons.Plus size={18} /> Create
+                </button>
+              )}
+              <button
+                type="button"
+                title="Refresh"
+                aria-label="Refresh"
+                onClick={load}
+                className="grid h-12 w-12 place-items-center rounded-xl border border-slate-200 bg-white text-slate-800 hover:bg-slate-50"
+              >
+                <Icons.RefreshCw
+                  size={18}
+                  className={loading ? "animate-spin" : ""}
+                />
+              </button>
+            </div>
+          </div>
+          <div className="mt-4 overflow-hidden rounded-xl border border-slate-200">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[1250px] text-left text-sm">
+                <thead className="bg-slate-50">
+                  <tr>
+                    {[
+                      "Customer ID",
+                      "Customer Name",
+                      "Label",
+                      "Amount",
+                      "% Handling Fee",
+                      "Rate / CBM (Land)",
+                      "Rate / CBM (Sea)",
+                      "Sensitive (Land)",
+                      "Sensitive (Sea)",
+                      "Rate / KG",
+                      "KG Per CBM",
+                    ].map((h) => (
+                      <th key={h} className={th}>
+                        {h}
+                      </th>
+                    ))}
+                    <th className={CV_STICKY_TH}>⋯</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {loading ? (
+                    <SkeletonTableRows columns={skCols} rows={8} />
+                  ) : (
+                    paged.map((r) => (
+                      <tr
+                        key={r.id}
+                        className="border-t border-slate-100 hover:bg-slate-50/60"
+                      >
+                        <td className={`${td} font-bold`}>
+                          <HoverCopy
+                            value={r.customer_code}
+                            label="Copy Customer ID"
+                          >
+                            {r.customer_code}
+                          </HoverCopy>
+                        </td>
+                        <td className={td}>
+                          {r.name || "—"}
+                          {r.custom_pricing && (
+                            <span className="ml-2 rounded-full bg-orange-100 px-2 py-0.5 text-[11px] font-extrabold text-orange-700">
+                              Custom
+                            </span>
+                          )}
+                        </td>
+                        <td className={`${td} font-bold text-blue-700`}>
+                          {r.level_name}
+                        </td>
+                        <td className={td}>
+                          <div className="font-bold">{cvMoney(r.spend)}</div>
+                          {r.next_level_name && (
+                            <div className="text-xs font-medium text-slate-600">
+                              {cvMoney(Number(r.next_min) - Number(r.spend))} to{" "}
+                              {r.next_level_name}
+                            </div>
+                          )}
+                        </td>
+                        <td className={td}>
+                          {Number(r.handling_pct).toFixed(2)} %
+                        </td>
+                        <td className={td}>{cvMoney(r.rate_cbm)}</td>
+                        <td className={td}>{cvMoney(r.rate_cbm_sea)}</td>
+                        <td className={td}>{cvMoney(r.sensitive_rate_cbm)}</td>
+                        <td className={td}>
+                          {cvMoney(r.sensitive_rate_cbm_sea)}
+                        </td>
+                        <td className={td}>{cvMoney(r.rate_kg)}</td>
+                        <td className={td}>
+                          {Number(r.kg_per_cbm)}{" "}
+                          <span className="font-medium text-slate-500">
+                            Kg / CBM
+                          </span>
+                        </td>
+                        <td className={CV_STICKY}>
+                          {canManage && (
+                            <CvEditBtn onClick={() => setEdit(r)} />
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                  {!loading && shown.length === 0 && (
+                    <tr>
+                      <td
+                        colSpan={13}
+                        className="px-4 py-12 text-center text-slate-400"
+                      >
+                        No customer configuration.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+            {loading ? (
+              <div className="flex items-center justify-end border-t border-slate-100 px-4 py-3">
+                <Skeleton className="h-3 w-40" />
+              </div>
+            ) : (
+              <PaginationBar
+                page={curPage}
+                pageCount={pageCount}
+                total={shown.length}
+                shown={paged.length}
+                onPage={setPage}
+                pageSize={pageSize}
+                onPageSize={(n) => setPageSize(n)}
+              />
+            )}
+          </div>
+        </div>
+      )}
+      {tab === "levels" && (
+        <div className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="flex justify-end gap-2">
+            {canManage && (
+              <button
+                type="button"
+                onClick={() => setLvEdit("new")}
+                className="inline-flex h-12 items-center gap-2 rounded-xl bg-blue-600 px-5 text-sm font-bold text-white hover:bg-blue-700"
+              >
+                <Icons.Plus size={18} /> Create
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={load}
+              className="inline-flex h-12 items-center gap-2 rounded-xl border border-slate-200 bg-white px-5 text-sm font-bold text-slate-800 hover:bg-slate-50"
+            >
+              <Icons.RefreshCw
+                size={16}
+                className={loading ? "animate-spin" : ""}
+              />{" "}
+              Refresh
+            </button>
+          </div>
+          <div className="mt-4 overflow-hidden rounded-xl border border-slate-200">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[1150px] text-left text-sm">
+                <thead className="bg-slate-50">
+                  <tr>
+                    {[
+                      "Level",
+                      "Label",
+                      "Amount",
+                      "% Handling Fee",
+                      "Rate / CBM (Land)",
+                      "Rate / CBM (Sea)",
+                      "Sensitive (Land)",
+                      "Sensitive (Sea)",
+                      "Rate / KG",
+                      "KG Per CBM",
+                    ].map((h) => (
+                      <th key={h} className={th}>
+                        {h}
+                      </th>
+                    ))}
+                    <th className={CV_STICKY_TH}>⋯</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {loading ? (
+                    <SkeletonTableRows columns={skCols} rows={4} />
+                  ) : (
+                    levels.map((l, i) => (
+                      <tr
+                        key={l.id}
+                        className="border-t border-slate-100 hover:bg-slate-50/60"
+                      >
+                        <td className={td}>{i + 1}</td>
+                        <td className={`${td} font-semibold text-blue-700`}>
+                          {l.name}
+                        </td>
+                        <td className={td}>{rangeOf(l, i)}</td>
+                        <td className={td}>
+                          {Number(l.handling_pct).toFixed(2)} %
+                        </td>
+                        <td className={td}>{cvMoney(l.rate_cbm)}</td>
+                        <td className={td}>{cvMoney(l.rate_cbm_sea)}</td>
+                        <td className={td}>{cvMoney(l.sensitive_rate_cbm)}</td>
+                        <td className={td}>
+                          {cvMoney(l.sensitive_rate_cbm_sea)}
+                        </td>
+                        <td className={td}>{cvMoney(l.rate_kg)}</td>
+                        <td className={td}>
+                          {Number(l.kg_per_cbm)}{" "}
+                          <span className="font-medium text-slate-500">
+                            Kg / CBM
+                          </span>
+                        </td>
+                        <td className={CV_STICKY}>
+                          {canManage && (
+                            <CvEditBtn onClick={() => setLvEdit(l)} />
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <p className="mt-3 text-xs text-slate-500">
+            Amount is the total a customer has really paid (shipping, Parse Link
+            and Shop, minus refunds). Rates apply to new shipping fees of
+            customers listed in Customer Configuration; other customers keep the
+            standard prices in Settings. Heavy goods: when the weight ÷ KG Per
+            CBM is bigger than the real volume, the fee is charged by weight (KG
+            ÷ KG Per CBM × the Normal or Sensitive CBM rate), the same rule as
+            Settings. Rate / KG is for small goods. Handling % is saved but not
+            used yet.
+          </p>
+        </div>
+      )}
+      {edit && (
+        <CustomerValueModal
+          row={edit === "new" ? null : edit}
+          rows={rows}
+          levels={levels}
+          onClose={() => setEdit(null)}
+          onSaved={() => {
+            setEdit(null);
+            load();
+          }}
+        />
+      )}
+      {lvEdit && (
+        <CvLevelModal
+          level={lvEdit === "new" ? null : lvEdit}
+          levels={levels}
+          onClose={() => setLvEdit(null)}
+          onSaved={() => {
+            setLvEdit(null);
+            load();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function CvFields({ f, setF }) {
+  const inp =
+    "mt-1.5 h-12 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-blue-500";
+  return (
+    <div className="grid grid-cols-2 gap-4">
+      {CV_RATE_KEYS.map(([k, label]) => (
+        <label key={k} className="block text-sm font-semibold text-slate-800">
+          {label} <span className="text-red-500">*</span>
+          <input
+            type="number"
+            min="0"
+            step="any"
+            value={f[k]}
+            onChange={(e) => setF({ ...f, [k]: e.target.value })}
+            className={inp}
+          />
+        </label>
+      ))}
+    </div>
+  );
+}
+const cvFooter = (onSave, onClose, busy, label, disabled) => (
+  <>
+    <button
+      type="button"
+      onClick={onSave}
+      disabled={busy || disabled}
+      className={`${CR_BTN_PRIMARY} inline-flex items-center gap-2`}
+    >
+      <Icons.Save size={16} />
+      {busy ? "Saving…" : label}
+    </button>
+    <button
+      type="button"
+      onClick={onClose}
+      className={`${CR_BTN_GHOST} inline-flex items-center gap-2`}
+    >
+      <Icons.X size={16} />
+      Cancel
+    </button>
+  </>
+);
+const CvInfo = ({ rows }) => (
+  <div className="rounded-2xl border border-slate-200 p-5">
+    <p className="text-lg font-extrabold text-blue-700">Information</p>
+    {rows.map(([k, v], i) => (
+      <div
+        key={k}
+        className={`flex justify-between py-3 text-sm ${i === 0 ? "mt-2" : ""} border-t border-slate-100`}
+      >
+        <span className="font-semibold text-slate-900">{k}</span>
+        <span
+          className={
+            k === "Customer ID" ? "font-bold text-blue-700" : "text-slate-900"
+          }
+        >
+          {v}
+        </span>
+      </div>
+    ))}
+  </div>
+);
+
+function CustomerValueModal({ row, rows = [], levels, onClose, onSaved }) {
+  const creating = !row;
+  const [cid, setCid] = useState("");
+  const found = creating
+    ? rows.find(
+        (r) =>
+          String(r.customer_code).trim().toLowerCase() ===
+            cid.trim().toLowerCase() && cid.trim() !== "",
+      ) || null
+    : row;
+  const lvOf = (id) => levels.find((l) => String(l.id) === String(id));
+  const baseOf = (lv) => ({
+    handling_pct: lv?.handling_pct ?? 0,
+    rate_cbm: lv?.rate_cbm ?? 0,
+    rate_cbm_sea: lv?.rate_cbm_sea ?? 0,
+    sensitive_rate_cbm: lv?.sensitive_rate_cbm ?? 0,
+    sensitive_rate_cbm_sea: lv?.sensitive_rate_cbm_sea ?? 0,
+    rate_kg: lv?.rate_kg ?? 0,
+    kg_per_cbm: lv?.kg_per_cbm ?? 600,
+  });
+  const effOf = (r) => ({
+    handling_pct: r.handling_pct,
+    rate_cbm: r.rate_cbm,
+    rate_cbm_sea: r.rate_cbm_sea,
+    sensitive_rate_cbm: r.sensitive_rate_cbm,
+    sensitive_rate_cbm_sea: r.sensitive_rate_cbm_sea,
+    rate_kg: r.rate_kg,
+    kg_per_cbm: r.kg_per_cbm,
+  });
+  const [level, setLevel] = useState(
+    row
+      ? row.level_id !== row.auto_level_id
+        ? String(row.level_id)
+        : "auto"
+      : String(levels[0]?.id ?? ""),
+  );
+  const [f, setF] = useState(row ? effOf(row) : baseOf(levels[0]));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const lastId = useRef(null);
+  useEffect(() => {
+    if (creating && found && lastId.current !== found.id) {
+      lastId.current = found.id;
+      const lv = found.is_override
+        ? lvOf(found.level_id)
+        : lvOf(found.auto_level_id) || levels[0];
+      setLevel(
+        found.is_override && found.level_id !== found.auto_level_id
+          ? String(found.level_id)
+          : String(lv?.id ?? ""),
+      );
+      setF(found.is_override ? effOf(found) : baseOf(lv));
+    }
+    if (creating && !found) lastId.current = null;
+  }, [found?.id]);
+  const effLevel = (lv) => lvOf(lv === "auto" ? found?.auto_level_id : lv);
+  const changeLevel = (v) => {
+    setLevel(v);
+    setF(baseOf(effLevel(v)));
+  };
+  const save = async () => {
+    if (!found) return setError("Customer ID not found");
+    const base = baseOf(effLevel(level));
+    const custom = {};
+    Object.keys(base).forEach((k) => {
+      if (f[k] === "" || f[k] == null) return;
+      if (Number(f[k]) !== Number(base[k])) custom[k] = Number(f[k]);
+    });
+    setBusy(true);
+    const { error: e } = await supabase.rpc("customer_value_set", {
+      p_customer: found.id,
+      p_level: level === "auto" ? null : Number(level),
+      p_custom: Object.keys(custom).length ? custom : null,
+    });
+    setBusy(false);
+    if (e) return setError(e.message);
+    emitCBToast({
+      type: "success",
+      message: creating
+        ? "Customer configuration created"
+        : "Customer configuration updated",
+    });
+    onSaved();
+  };
+  return (
+    <CrModalShell
+      title={
+        creating
+          ? "Create Customer Configuration"
+          : "Update Customer Configuration"
+      }
+      onClose={onClose}
+      busy={busy}
+      error={error}
+      maxW="max-w-[640px]"
+      footer={cvFooter(
+        save,
+        onClose,
+        busy,
+        creating ? "Create" : "Update",
+        !found,
+      )}
+    >
+      {creating && (
+        <div className="mb-5">
+          <label className="block text-sm font-semibold text-slate-900">
+            Customer <span className="text-red-500">*</span>
+          </label>
+          <div className="mt-1.5 flex h-12 overflow-hidden rounded-xl border border-slate-200 focus-within:border-blue-500">
+            <span className="flex items-center gap-2 border-r border-slate-200 px-4 text-sm font-bold text-slate-800">
+              Customer ID
+            </span>
+            <input
+              autoFocus
+              value={cid}
+              onChange={(e) => {
+                setCid(e.target.value);
+                setError("");
+              }}
+              placeholder="Enter Customer ID"
+              className="min-w-0 flex-1 px-3 text-sm outline-none"
+            />
+          </div>
+          {cid.trim() !== "" && !found && (
+            <p className="mt-2 text-xs font-semibold text-red-600">
+              No customer with this Customer ID.
+            </p>
+          )}
+        </div>
+      )}
+      {(found || creating) && (
+        <>
+          <CvInfo
+            rows={[
+              ["Customer ID", found?.customer_code ?? "—"],
+              ["Name", found?.name || "—"],
+              ["Phone Number", found?.phone || "—"],
+            ]}
+          />
+          <div className="mt-5 rounded-2xl border border-slate-200 p-5">
+            <p className="text-lg font-extrabold text-blue-700">
+              Customer Configuration
+            </p>
+            <label className="mt-3 block text-sm font-semibold text-slate-800">
+              Label <span className="text-red-500">*</span>
+              <select
+                value={level}
+                onChange={(e) => changeLevel(e.target.value)}
+                className="mt-1.5 h-12 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
+              >
+                {!creating && (
+                  <option value="auto">Automatic (by Amount)</option>
+                )}
+                {levels.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="mt-4">
+              <CvFields f={f} setF={setF} />
+            </div>
+            <p className="mt-3 text-xs text-slate-500">
+              A value that differs from the selected Label is saved as a custom
+              price for this customer only.
+            </p>
+          </div>
+        </>
+      )}
+    </CrModalShell>
+  );
+}
+
+function CvLevelModal({ level, levels, onClose, onSaved }) {
+  const creating = !level;
+  const [name, setName] = useState(level?.name || "");
+  const [min, setMin] = useState(level ? String(level.min_amount) : "");
+  const [f, setF] = useState(
+    level
+      ? {
+          handling_pct: level.handling_pct,
+          rate_cbm: level.rate_cbm,
+          rate_cbm_sea: level.rate_cbm_sea,
+          sensitive_rate_cbm: level.sensitive_rate_cbm,
+          sensitive_rate_cbm_sea: level.sensitive_rate_cbm_sea,
+          rate_kg: level.rate_kg,
+          kg_per_cbm: level.kg_per_cbm,
+        }
+      : {
+          handling_pct: 0,
+          rate_cbm: levels[0]?.rate_cbm ?? 190,
+          rate_cbm_sea: levels[0]?.rate_cbm_sea ?? 190,
+          sensitive_rate_cbm: levels[0]?.sensitive_rate_cbm ?? 220,
+          sensitive_rate_cbm_sea: levels[0]?.sensitive_rate_cbm_sea ?? 220,
+          rate_kg: levels[0]?.rate_kg ?? 1.5,
+          kg_per_cbm: levels[0]?.kg_per_cbm ?? 600,
+        },
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const send = async (list) => {
+    setBusy(true);
+    const { error: e } = await supabase.rpc("customer_levels_save", {
+      p_levels: list,
+    });
+    setBusy(false);
+    if (e) return setError(e.message);
+    emitCBToast({ type: "success", message: "Configuration saved" });
+    onSaved();
+  };
+  const save = () => {
+    if (!name.trim()) return setError("Label is required");
+    const mine = {
+      ...(level || {}),
+      id: level?.id || null,
+      name: name.trim(),
+      min_amount: Number(min || 0),
+      active: true,
+      ...f,
+    };
+    const list = levels.filter((l) => l.id !== level?.id).concat(mine);
+    send(list);
+  };
+  const remove = async () => {
+    if (levels.length <= 1) return setError("At least one level is required");
+    if (
+      !(await confirmDialog({
+        title: "Delete this level?",
+        message: `Customers on "${level.name}" fall back to automatic.`,
+        confirmText: "Delete",
+        cancelText: "Cancel",
+      }))
+    )
+      return;
+    send(levels.filter((l) => l.id !== level.id));
+  };
+  return (
+    <CrModalShell
+      title={creating ? "Create Configuration" : "Update Configuration"}
+      onClose={onClose}
+      busy={busy}
+      error={error}
+      maxW="max-w-[640px]"
+      footer={
+        <>
+          {cvFooter(save, onClose, busy, creating ? "Create" : "Update")}
+          {!creating && (
+            <button
+              type="button"
+              onClick={remove}
+              disabled={busy}
+              className="ml-auto inline-flex h-11 items-center gap-2 rounded-xl border border-red-200 px-4 text-sm font-bold text-red-600 hover:bg-red-50"
+            >
+              <Icons.Trash2 size={16} />
+              Delete
+            </button>
+          )}
+        </>
+      }
+    >
+      <div className="rounded-2xl border border-slate-200 p-5">
+        <div className="grid grid-cols-2 gap-4">
+          <label className="block text-sm font-semibold text-slate-800">
+            Label <span className="text-red-500">*</span>
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="mt-1.5 h-12 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-blue-500"
+            />
+          </label>
+          <label className="block text-sm font-semibold text-slate-800">
+            Amount from ($) <span className="text-red-500">*</span>
+            <input
+              type="number"
+              min="0"
+              step="any"
+              value={min}
+              onChange={(e) => setMin(e.target.value)}
+              className="mt-1.5 h-12 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-blue-500"
+            />
+          </label>
+        </div>
+        <div className="mt-4">
+          <CvFields f={f} setF={setF} />
+        </div>
+      </div>
+    </CrModalShell>
+  );
+}
+
+function ClaimActionMenu({ items, disabled }) {
+  const [pos, setPos] = useState(null);
+  const btn = useRef(null);
+  useEffect(() => {
+    if (!pos) return;
+    const close = () => setPos(null);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => {
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+    };
+  }, [pos]);
+  return (
+    <>
+      <button
+        ref={btn}
+        type="button"
+        disabled={disabled}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (pos) return setPos(null);
+          const r = btn.current.getBoundingClientRect();
+          const h = items.length * 40 + 16;
+          const up = r.bottom + h > window.innerHeight;
+          setPos({
+            right: window.innerWidth - r.right,
+            top: up ? r.top - h - 4 : r.bottom + 4,
+          });
+        }}
+        className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+      >
+        Action <Icons.ChevronDown size={14} />
+      </button>
+      {pos &&
+        createPortal(
+          <div className="fixed inset-0 z-[130]" onClick={() => setPos(null)}>
+            <div
+              style={{ position: "fixed", right: pos.right, top: pos.top }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl"
+            >
+              {items.map((it, k) =>
+                it === "sep" ? (
+                  <div key={k} className="my-1 border-t border-slate-100" />
+                ) : (
+                  <button
+                    key={it.label}
+                    type="button"
+                    onClick={() => {
+                      setPos(null);
+                      it.onClick();
+                    }}
+                    className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-slate-50 ${it.tone || "text-slate-800"}`}
+                  >
+                    {it.icon} {it.label}
+                  </button>
+                ),
+              )}
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}
+
+function ClaimModal({
+  claim,
+  initialStatus,
+  canManage,
+  onClose,
+  onSaved,
+  onImages,
+}) {
+  const [status, setStatus] = useState(initialStatus || claim.status);
+  const [reply, setReply] = useState(claim.admin_reply || "");
+  const [comp, setComp] = useState(String(claim.compensation || 0));
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const closed = claim.status === "Rejected" || claim.status === "Resolved";
+  const save = async () => {
+    setBusy(true);
+    setErr("");
+    const { error } = await supabase.rpc("admin_claim_update", {
+      p_id: claim.id,
+      p_status: status,
+      p_reply: reply,
+      p_comp: Number(comp) || 0,
+    });
+    setBusy(false);
+    if (error) return setErr(error.message);
+    onSaved(status);
+  };
+  return (
+    <CrModalShell
+      title={`${claim.claim_no} · ${claim.type}`}
+      subtitle={`${claim.customer_name || ""} ${claim.customer_code || ""} · ${claim.tk}`}
+      onClose={onClose}
+      busy={busy}
+      error={err}
+      footer={
+        closed || !canManage ? (
+          <button type="button" onClick={onClose} className={CR_BTN_GHOST}>
+            Close
+          </button>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={busy}
+              className={CR_BTN_GHOST}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={save}
+              disabled={busy}
+              className={CR_BTN_PRIMARY}
+            >
+              {busy ? "Saving…" : "Save & notify customer"}
+            </button>
+          </>
+        )
+      }
+    >
+      <div className="space-y-4">
+        <div className="flex items-center gap-2">
+          <span
+            className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold ${CLAIM_TONE[claim.status]}`}
+          >
+            {claim.status}
+          </span>
+          {claim.handled_by_name && (
+            <span className="text-xs text-slate-400">
+              Last handled by {claim.handled_by_name}
+            </span>
+          )}
+        </div>
+        <p className="whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-sm text-slate-800">
+          {claim.description}
+        </p>
+        {(claim.photos || []).length > 0 && (
+          <button
+            type="button"
+            onClick={onImages}
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-blue-700 hover:underline"
+          >
+            <Icons.Image size={16} /> View Images ({claim.photos.length})
+          </button>
+        )}
+        <label className="block text-xs font-bold text-slate-600">
+          Status
+          <select
+            disabled={!canManage || closed}
+            value={status}
+            onChange={(e) => setStatus(e.target.value)}
+            className="mt-1 block h-11 w-full rounded-xl border border-slate-200 px-3 text-sm font-medium"
+          >
+            {CLAIM_STATUSES.map((x) => (
+              <option key={x}>{x}</option>
+            ))}
+          </select>
+        </label>
+        <label className="block text-xs font-bold text-slate-600">
+          Reply to customer{status === "Rejected" ? " (required)" : ""}
+          <textarea
+            disabled={!canManage || closed}
+            value={reply}
+            onChange={(e) => setReply(e.target.value)}
+            rows={3}
+            className="mt-1 block w-full rounded-xl border border-slate-200 p-3 text-sm font-medium"
+          />
+        </label>
+        <label className="block text-xs font-bold text-slate-600">
+          Compensation (USD, recorded only — pay it with Wallet Adjustment)
+          <input
+            disabled={!canManage || closed}
+            type="number"
+            min={0}
+            step="0.01"
+            value={comp}
+            onChange={(e) => setComp(e.target.value)}
+            className="mt-1 block h-11 w-full rounded-xl border border-slate-200 px-3 text-sm font-medium"
+          />
+        </label>
+      </div>
+    </CrModalShell>
+  );
+}
+
+function ClaimsAdminPage() {
+  const { user } = useAuth();
+  const canManage = hasPermission(user, "claim.manage");
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [filter, setFilter] = useState("New");
+  const [q, setQ] = useState("");
+  const [type, setType] = useState("All");
+  const [range, setRange] = useState(EMPTY_DATE_RANGE);
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(15);
+  const [modal, setModal] = useState(null); // { claim, status }
+  const [viewer, setViewer] = useState(null); // { urls, start }
+  const load = async () => {
+    setLoading(true);
+    const { data, error: e } = await supabase.rpc("admin_claims_list", {
+      p_status: null,
+    });
+    if (e) setError(e.message);
+    else {
+      setRows(data || []);
+      setError("");
+    }
+    setLoading(false);
+  };
+  useEffect(() => {
+    if (supabase) load();
+  }, []);
+  const openImages = async (c) => {
+    const out = [];
+    for (const p of c.photos || []) {
+      const { data } = await supabase.storage
+        .from("claim-photos")
+        .createSignedUrl(p, 3600);
+      if (data?.signedUrl) out.push(data.signedUrl);
+    }
+    if (out.length) setViewer({ urls: out, start: 0 });
+  };
+  const count = (s) => rows.filter((c) => c.status === s).length;
+  const resolved = resolveDateRange(range);
+  const dayOf = (iso) =>
+    new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Phnom_Penh" });
+  const shown = rows.filter((c) => {
+    if (filter !== "All" && c.status !== filter) return false;
+    if (type !== "All" && c.type !== type) return false;
+    if (resolved.from && dayOf(c.created_at) < resolved.from) return false;
+    if (resolved.to && dayOf(c.created_at) > resolved.to) return false;
+    const s = q.trim().toLowerCase();
+    return (
+      !s ||
+      `${c.claim_no} ${c.tk} ${c.customer_name || ""} ${c.customer_code || ""} ${c.customer_phone || ""}`
+        .toLowerCase()
+        .includes(s)
+    );
+  });
+  useEffect(() => setPage(0), [filter, type, q, range, pageSize]);
+  const pageCount = Math.max(1, Math.ceil(shown.length / pageSize));
+  const curPage = Math.min(page, pageCount - 1);
+  const paged = shown.slice(curPage * pageSize, curPage * pageSize + pageSize);
+  const skCols = ["a", "b", "c", "d", "e", "f", "g", "h"].map((key) => ({
+    key,
+  }));
+  const chip = (s) => {
+    const active = filter === s;
+    const n = s === "All" ? rows.length : count(s);
+    return (
+      <button
+        key={s}
+        type="button"
+        onClick={() => setFilter(s)}
+        className={`inline-flex h-10 items-center gap-2 rounded-full border px-4 text-sm font-semibold transition ${active ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}
+      >
+        {s !== "All" && (
+          <span
+            className={`h-2 w-2 rounded-full ${active ? "bg-white" : "bg-slate-400"}`}
+          />
+        )}
+        {s}
+        {!loading && n > 0 && (
+          <span
+            className={`rounded-full px-2 text-xs font-extrabold ${active ? "bg-white/25 text-white" : "bg-slate-100 text-slate-600"}`}
+          >
+            {n}
+          </span>
+        )}
+      </button>
+    );
+  };
+  const ago = (iso) => timeAgoLabel(iso);
+  const actionsFor = (c) => {
+    const open = (status) => setModal({ claim: c, status });
+    const it = (label, status, icon, tone) => ({
+      label,
+      icon,
+      tone,
+      onClick: () => open(status),
+    });
+    const list = [
+      {
+        label: "View details",
+        icon: <Icons.Eye size={16} />,
+        onClick: () => open(c.status),
+      },
+    ];
+    if (canManage && c.status !== "Rejected" && c.status !== "Resolved") {
+      list.push("sep");
+      if (c.status === "New")
+        list.push(
+          it(
+            "Start review",
+            "Under Review",
+            <Icons.Search size={16} className="text-blue-600" />,
+          ),
+        );
+      if (c.status !== "Approved")
+        list.push(
+          it(
+            "Approve claim",
+            "Approved",
+            <Icons.CircleCheck size={16} className="text-emerald-600" />,
+          ),
+        );
+      list.push(
+        it(
+          "Mark as Resolved",
+          "Resolved",
+          <Icons.BadgeCheck size={16} className="text-emerald-600" />,
+        ),
+      );
+      list.push(
+        it(
+          "Reject claim",
+          "Rejected",
+          <Icons.XCircle size={16} />,
+          "text-red-600",
+        ),
+      );
+    }
+    return list;
+  };
+  return (
+    <div className="w-full min-w-0">
+      <h1 className="cb-page-title text-3xl font-extrabold tracking-tight text-slate-900">
+        Claims
+      </h1>
+      <p className="mt-1 text-sm text-slate-500">
+        Damaged, missing or wrong parcels reported by customers. Compensation is
+        only recorded here — pay it with Wallet Adjustment (Super Admin).
+      </p>
+      <div className="mt-5 flex flex-wrap items-center gap-2.5">
+        {chip("All")}
+        <span className="ml-2 text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+          Open
+        </span>
+        {["New", "Under Review", "Approved"].map(chip)}
+        <span className="mx-1 h-6 border-l border-slate-200" />
+        <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+          Finished
+        </span>
+        {["Rejected", "Resolved"].map(chip)}
+      </div>
+      <div className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="relative min-w-[240px] flex-1">
+          <Icons.Search
+            size={16}
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+          />
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search claim no, tracking, customer or phone"
+            className="h-11 w-full rounded-xl border border-slate-200 pl-9 pr-3 text-sm outline-none focus:border-blue-500"
+          />
+        </div>
+        <select
+          value={type}
+          onChange={(e) => setType(e.target.value)}
+          className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium"
+        >
+          {["All", "Damaged", "Missing item", "Wrong item", "Other"].map(
+            (t) => (
+              <option key={t} value={t}>
+                {t === "All" ? "All types" : t}
+              </option>
+            ),
+          )}
+        </select>
+        <DateRangeFilter label="Created At" value={range} onChange={setRange} />
+        <button
+          type="button"
+          title="Refresh"
+          aria-label="Refresh"
+          onClick={load}
+          className="grid h-11 w-11 place-items-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+        >
+          <Icons.RefreshCw
+            size={16}
+            className={loading ? "animate-spin" : ""}
+          />
+        </button>
+      </div>
+      {error && (
+        <p className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">
+          {error}
+        </p>
+      )}
+      <div className="mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[900px] text-left text-sm">
+            <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-4 py-3">Created at</th>
+                <th className="px-4 py-3">Claim no.</th>
+                <th className="px-4 py-3">Tracking number</th>
+                <th className="px-4 py-3">Customer</th>
+                <th className="px-4 py-3">Type</th>
+                <th className="px-4 py-3">Images</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3 text-right"> </th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <SkeletonTableRows columns={skCols} rows={8} />
+              ) : (
+                paged.map((c) => (
+                  <tr
+                    key={c.id}
+                    className="border-t border-slate-100 align-middle hover:bg-slate-50/60"
+                  >
+                    <td className="px-4 py-3">
+                      <div className="font-bold text-slate-900">
+                        {new Date(c.created_at).toLocaleDateString("en-US", {
+                          timeZone: "Asia/Phnom_Penh",
+                          month: "short",
+                          day: "2-digit",
+                          year: "numeric",
+                        })}
+                      </div>
+                      <div className="text-xs text-slate-500">
+                        {new Date(c.created_at).toLocaleTimeString("en-US", {
+                          timeZone: "Asia/Phnom_Penh",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}{" "}
+                        ·{" "}
+                        <span
+                          className={
+                            Date.now() - new Date(c.created_at).getTime() <
+                            86400000
+                              ? "font-semibold text-blue-600"
+                              : ""
+                          }
+                        >
+                          {ago(c.created_at)}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 font-bold text-slate-900">
+                      {c.claim_no}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-[13px] font-semibold text-slate-900">
+                      <HoverCopy value={c.tk} label="Copy tracking number">
+                        {c.tk}
+                      </HoverCopy>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="font-bold text-slate-900">
+                        {c.customer_name || "—"}{" "}
+                        <span className="text-xs font-medium text-slate-400">
+                          {c.customer_code}
+                        </span>
+                      </div>
+                      {c.customer_phone && (
+                        <div className="text-xs text-slate-500">
+                          {c.customer_phone}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${CLAIM_TYPE_TONE[c.type] || ""}`}
+                      >
+                        {c.type}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      {(c.photos || []).length ? (
+                        <button
+                          type="button"
+                          onClick={() => openImages(c)}
+                          className="inline-flex items-center gap-1.5 font-semibold text-blue-700 hover:underline"
+                        >
+                          <Icons.Image size={16} /> View Images
+                        </button>
+                      ) : (
+                        <span className="text-slate-400">No photos</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold ${CLAIM_TONE[c.status]}`}
+                      >
+                        {c.status}
+                      </span>
+                      {Number(c.compensation) > 0 && (
+                        <div className="mt-1 text-xs font-semibold text-slate-500">
+                          ${Number(c.compensation).toFixed(2)}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <ClaimActionMenu items={actionsFor(c)} />
+                    </td>
+                  </tr>
+                ))
+              )}
+              {!loading && shown.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={8}
+                    className="px-4 py-12 text-center text-slate-400"
+                  >
+                    No claims.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        {loading ? (
+          <div className="flex items-center justify-end border-t border-slate-100 px-4 py-3">
+            <Skeleton className="h-3 w-40" />
+          </div>
+        ) : (
+          <PaginationBar
+            page={curPage}
+            pageCount={pageCount}
+            total={shown.length}
+            shown={paged.length}
+            onPage={setPage}
+            pageSize={pageSize}
+            onPageSize={(n) => setPageSize(n)}
+          />
+        )}
+      </div>
+      {modal && (
+        <ClaimModal
+          claim={modal.claim}
+          initialStatus={modal.status}
+          canManage={canManage}
+          onClose={() => setModal(null)}
+          onImages={() => openImages(modal.claim)}
+          onSaved={async () => {
+            setModal(null);
+            await load();
+          }}
+        />
+      )}
+      {viewer && (
+        <AirImageViewerFull
+          images={viewer.urls.map((url) => ({ url }))}
+          start={viewer.start}
+          onClose={() => setViewer(null)}
+        />
+      )}
+    </div>
+  );
+}
+
 function DeletedShipmentsPage() {
   const [q, setQ] = useState("");
   const [draft, setDraft] = useState("");
@@ -100319,6 +102619,14 @@ const BO_REPORTS = [
     to: "/order-auditing",
   },
   {
+    key: "aging",
+    group: "Operations",
+    title: "Aging Parcels",
+    icon: "Hourglass",
+    tone: "#b45309",
+    desc: "Parcels stuck in one status for too long, so staff can chase the carrier or the customer.",
+  },
+  {
     key: "stock",
     group: "Operations",
     title: "Warehouse Stock",
@@ -100403,49 +102711,72 @@ function BoHub({ reports, onOpen }) {
             : "You don’t have access to any report yet. Ask an admin to enable them in your role."}
         </div>
       )}
-      {groups.map((g) => (
-        <section
-          key={g}
-          className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-        >
-          <h2 className="mb-4 flex items-center gap-2.5 text-lg font-bold text-slate-900">
-            <span className="h-5 w-1 rounded-full bg-blue-600" />
-            {g}
-          </h2>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {list
-              .filter((r) => r.group === g)
-              .map((r) => {
+      {groups.map((g) => {
+        const gl = list.filter((r) => r.group === g);
+        const gTone =
+          { Financial: "#2563eb", Operations: "#ea580c", People: "#7c3aed" }[
+            g
+          ] || "#2563eb";
+        return (
+          <section
+            key={g}
+            className="rounded-3xl border border-slate-200 bg-slate-50/70 p-5 shadow-sm"
+          >
+            <h2 className="mb-4 flex items-center gap-3 text-lg font-extrabold text-slate-900">
+              <span
+                className="h-6 w-1.5 rounded-full"
+                style={{ background: gTone }}
+              />
+              {g}
+              <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-bold text-slate-500 ring-1 ring-slate-200">
+                {gl.length}
+              </span>
+            </h2>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {gl.map((r) => {
                 const I = Icons[r.icon] || Icons.Circle;
                 return (
                   <button
                     key={r.key}
                     type="button"
                     onClick={() => onOpen(r.key)}
-                    className="group flex min-h-[170px] flex-col rounded-2xl border border-slate-200 bg-white p-5 text-left transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"
+                    className="group relative flex min-h-[176px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-[0_1px_2px_rgba(15,23,42,.06)] transition duration-200 hover:-translate-y-1 hover:shadow-[0_14px_32px_-12px_rgba(15,23,42,.28)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"
                     style={{ "--kc": r.tone }}
                   >
                     <span
-                      className="grid h-12 w-12 place-items-center rounded-xl"
+                      className="absolute inset-x-0 top-0 h-1 opacity-80 transition-opacity group-hover:opacity-100"
                       style={{
-                        background: `color-mix(in srgb, ${r.tone} 12%, white)`,
-                        color: r.tone,
+                        background: `linear-gradient(90deg, ${r.tone}, color-mix(in srgb, ${r.tone} 40%, white))`,
+                      }}
+                    />
+                    <span
+                      className="grid h-12 w-12 place-items-center rounded-xl text-white shadow-md transition-transform duration-200 group-hover:scale-105"
+                      style={{
+                        background: `linear-gradient(135deg, ${r.tone}, color-mix(in srgb, ${r.tone} 62%, black))`,
+                        boxShadow: `0 8px 18px -8px ${r.tone}`,
                       }}
                     >
-                      <I size={22} />
+                      <I size={24} strokeWidth={2.2} />
                     </span>
-                    <span className="mt-4 text-base font-bold text-slate-900">
+                    <span className="mt-4 text-[17px] font-extrabold leading-tight text-slate-900">
                       {r.title}
                     </span>
-                    <span className="mt-1 text-sm leading-snug text-slate-500">
+                    <span className="mt-1.5 flex-1 text-[13.5px] leading-snug text-slate-600">
                       {r.desc}
+                    </span>
+                    <span
+                      className="mt-3 inline-flex items-center gap-1 text-sm font-bold opacity-80 transition-all group-hover:gap-2 group-hover:opacity-100"
+                      style={{ color: r.tone }}
+                    >
+                      Open <Icons.ArrowRight size={15} />
                     </span>
                   </button>
                 );
               })}
-          </div>
-        </section>
-      ))}
+            </div>
+          </section>
+        );
+      })}
     </div>
   );
 }
@@ -100455,6 +102786,7 @@ const BO_REPORT_PERM = {
   finance: "report.finance",
   orders: "order_completed.view",
   unpaid: "report.unpaid",
+  aging: "report.aging",
   wallet: "report.wallet",
   operations: "report.operations",
   stock: "report.stock",
@@ -100533,6 +102865,7 @@ function BusinessOverviewPage() {
       !tab ||
       tab === "orders" ||
       tab === "commissions" ||
+      tab === "aging" ||
       BO_LIST_KINDS.includes(tab)
     )
       return;
@@ -100607,14 +102940,14 @@ function BusinessOverviewPage() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {tab !== "commissions" &&
-              !["unpaid", "stock", "cash"].includes(tab) && (
+              !["unpaid", "stock", "cash", "aging"].includes(tab) && (
                 <DateRangeFilter
                   label="Period"
                   value={range}
                   onChange={setRange}
                 />
               )}
-            {tab !== "commissions" && (
+            {tab !== "commissions" && tab !== "aging" && (
               <button
                 type="button"
                 title="Refresh"
@@ -100651,6 +102984,8 @@ function BusinessOverviewPage() {
         />
       ) : tab === "commissions" ? (
         <SaleCommissionsPage embedded />
+      ) : tab === "aging" ? (
+        <AgingParcelsPage embedded />
       ) : tab === "orders" ? (
         <OrderCompletedTab from={from} to={to} nonce={ocNonce} />
       ) : BO_LIST_KINDS.includes(tab) ? (
@@ -134599,6 +136934,12 @@ function AdminApp() {
                 path="/deleted-shipments"
                 element={<DeletedShipmentsPage />}
               />
+              <Route
+                path="/aging-parcels"
+                element={<Navigate to="/overview?report=aging" replace />}
+              />
+              <Route path="/claims" element={<ClaimsAdminPage />} />
+              <Route path="/customer-value" element={<CustomerValuePage />} />
               <Route path="/payment-gateway" element={<PaymentGatewayPage />} />
               <Route path="/devices" element={<DevicesPage />} />
               <Route path="/audit-logs" element={<AuditLogsPage />} />
@@ -134668,6 +137009,9 @@ function AdminApp() {
                     "/payment-gateway", // custom page above
                     "/cash-handover", // custom page above
                     "/deleted-shipments", // custom page above
+                    "/aging-parcels", // custom page above
+                    "/claims", // custom page above
+                    "/customer-value", // custom page above
                     "/customer-chat", // custom page above
                     "/loyalty", // custom page above
                     "/shop/dashboard", // custom pages above
