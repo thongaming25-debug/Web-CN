@@ -5461,6 +5461,7 @@ const visInterval = (fn, ms) =>
 // Rule: every feature/fix bumps this (MAJOR.MINOR.PATCH — feature = MINOR,
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
+//  1.28.0 (2026-12-24) KG-only parcels show a "Weight" card: a cube on a scale platform that grows with the weight (forms + parcel list)
 //  1.27.6 (2026-12-24) Box size 3D uses the warm orange-brown outline
 //  1.27.5 (2026-12-24) Box size card draws the 3D box to the real L : W : H proportions
 //  1.27.4 (2026-12-23) Parcel list Costing shows "m³ × $rate / CBM"
@@ -5520,7 +5521,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.27.6";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.28.0";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -39962,7 +39963,9 @@ function detailPackageRow(
     dims: hasDims ? `${l} x ${w} x ${h} cm` : null,
     box: hasDims
       ? { l, w, h, weight: p?.weight_kg ?? p?.weight, cbm: cbmNum }
-      : null,
+      : byKg && kgVal > 0
+        ? { l: 0, w: 0, h: 0, weight: kgVal, cbm: null }
+        : null,
     costing:
       sizeClass && sizeClass !== "OVER"
         ? `Size ${sizeClass}`
@@ -40455,7 +40458,112 @@ function isoBoxGeometry(l, w, h) {
   };
 }
 
+// KG-only parcels: a cube on a scale platform. The cube grows with the weight.
+function WeightScaleCard({ weight }) {
+  const kg = Number(weight);
+  const has = kg > 0;
+  const shown = has ? String(Math.round(kg * 1000) / 1000) : "—";
+  const sz = has ? 16 + 34 * Math.min(1, Math.log(1 + kg) / Math.log(51)) : 24;
+  const a = 0.866 * sz,
+    b = 0.5 * sz;
+  const cx = 130,
+    cy = 88;
+  const pt = (x, y) => `${(cx + x).toFixed(1)},${(cy + y).toFixed(1)}`;
+  const F = [0, b],
+    R = [a, 0],
+    K = [0, -b],
+    Lf = [-a, 0];
+  const up = (q) => [q[0], q[1] - sz];
+  const stroke = has ? "#c0522a" : "#94a3b8";
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white p-4">
+      <div className="mb-1 flex items-center gap-2 text-sm font-bold text-slate-900">
+        <Icons.Scale size={16} className="text-[#c0522a]" /> Weight
+      </div>
+      <svg
+        viewBox="0 0 260 150"
+        className="mx-auto h-40 w-full max-w-[300px]"
+        role="img"
+        aria-label="Weight"
+      >
+        <polygon
+          points="42,92 130,136 130,146 42,102"
+          fill="#dbe3ec"
+          stroke="#94a3b8"
+          strokeWidth="1.4"
+          strokeLinejoin="round"
+        />
+        <polygon
+          points="130,136 218,92 218,102 130,146"
+          fill="#c9d3df"
+          stroke="#94a3b8"
+          strokeWidth="1.4"
+          strokeLinejoin="round"
+        />
+        <polygon
+          points="130,48 218,92 130,136 42,92"
+          fill="#f8fafc"
+          stroke="#94a3b8"
+          strokeWidth="1.4"
+          strokeLinejoin="round"
+        />
+        <polygon
+          points={[Lf, F, up(F), up(Lf)].map((q) => pt(...q)).join(" ")}
+          fill={has ? "#f7f0ec" : "#f1f5f9"}
+          stroke={stroke}
+          strokeWidth="1.6"
+          strokeLinejoin="round"
+        />
+        <polygon
+          points={[F, R, up(R), up(F)].map((q) => pt(...q)).join(" ")}
+          fill={has ? "#f3e4dc" : "#f8fafc"}
+          stroke={stroke}
+          strokeWidth="1.6"
+          strokeLinejoin="round"
+        />
+        <polygon
+          points={[up(Lf), up(F), up(R), up(K)].map((q) => pt(...q)).join(" ")}
+          fill={has ? "#fdfaf8" : "#ffffff"}
+          stroke={stroke}
+          strokeWidth="1.6"
+          strokeLinejoin="round"
+        />
+        <text
+          transform="translate(146 132) rotate(-26.5)"
+          fontFamily="ui-monospace,monospace"
+          fontSize="11"
+          fontWeight="600"
+          fill="#475569"
+        >
+          {shown} KG
+        </text>
+      </svg>
+      <div className="mt-3 grid grid-cols-2 gap-4 border-t border-slate-100 pt-3">
+        <div>
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+            Weight
+          </div>
+          <div className="mt-0.5 text-lg font-bold tabular-nums text-slate-900">
+            {has ? `${shown} kg` : "—"}
+          </div>
+        </div>
+        <div>
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+            Charged weight
+          </div>
+          <div className="mt-0.5 text-lg font-bold tabular-nums text-slate-900">
+            {has ? `${shown} kg` : "—"}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function BoxSizeCard({ l, w, h, weight, cbm }) {
+  // No size entered but a weight → this parcel is priced by KG only.
+  if (!(Number(l) > 0 && Number(w) > 0 && Number(h) > 0) && Number(weight) > 0)
+    return <WeightScaleCard weight={weight} />;
   const g = isoBoxGeometry(l, w, h);
   const fmt = (v) => {
     const n = Number(v);
@@ -40627,7 +40735,11 @@ function detailExtraRows(
       hasSize: true,
       qty: Number(x.qty) || 1,
       dims: hasDims ? `${l} x ${w} x ${h} cm` : null,
-      box: hasDims ? { l, w, h, weight: x.weight_kg, cbm: cbmNum } : null,
+      box: hasDims
+        ? { l, w, h, weight: x.weight_kg, cbm: cbmNum }
+        : xByKg && xKg > 0
+          ? { l: 0, w: 0, h: 0, weight: xKg, cbm: null }
+          : null,
       costing: dim
         ? xKgCosting ||
           (cbmNum
@@ -41082,9 +41194,13 @@ function DetailPackageTab({ rows, shippingMethod, onCopy, onAddParcel }) {
                       {r.dims ? (
                         <BoxSizeCell dims={r.dims} box={r.box} />
                       ) : r.sizeText ? (
-                        <span className="font-semibold text-slate-900">
-                          {r.sizeText}
-                        </span>
+                        r.box ? (
+                          <BoxSizeCell dims={r.sizeText} box={r.box} />
+                        ) : (
+                          <span className="font-semibold text-slate-900">
+                            {r.sizeText}
+                          </span>
+                        )
                       ) : (
                         <span className="text-slate-300">—</span>
                       )}
