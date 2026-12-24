@@ -5467,6 +5467,9 @@ const visInterval = (fn, ms) =>
 // Rule: every feature/fix bumps this (MAJOR.MINOR.PATCH — feature = MINOR,
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
+//  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
+//  1.33.0 (2026-12-24) Customer Profile: Telegram is now an animated "Link Telegram" banner above the menu (shimmer + moving arrows); Appearance is back at the top of Support
+//  1.32.0 (2026-12-24) Customer app Profile: "Personal Info" list removed; tapping the photo / name / Edit Profile opens a new User information page (big photo, edit name / email / gender / date of birth, address link)
 //  1.31.0 (2026-12-24) Sale Commissions: Monthly closing (Close month keeps a snapshot of each sale's commission, Mark paid, Reopen); new permission commission.close; a sale sees closed months in My Sales Overview
 //  1.30.0 (2026-12-24) Referral: share link (customer/login?ref=CODE, code filled in automatically) + QR, suggested next code, KPI + "New this month" / completed orders, My Referral page for Sale staff
 //  1.29.0 (2026-12-24) Merge Customers: Recent merges list with "Undo merge" (returns the moved records and wallet balance, restores the old account; only merges made from now on can be undone)
@@ -5530,7 +5533,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.31.0";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.33.1";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -59116,11 +59119,20 @@ const CustomerApp = (() => {
 
   // Telegram bot link (Settings): deep link  t.me/<bot>?start=<code>
   const TG_STATUS_CACHE = { v: null };
-  function TelegramMenuRow() {
-    const { tr } = useApp();
-    // Keep the last good answer (module cache) so the row never flickers away
-    // while reloading or after a temporary network / RPC error.
-    const [st, setSt] = useState(() => TG_STATUS_CACHE.v); // { linked, username, bot_username }
+  function TelegramMenuRow({ variant = "row" }) {
+    const { tr, me } = useApp();
+    // Keep the last good answer (module cache + localStorage) so the row never flickers away
+    // while reloading, after a page refresh, or after a temporary network / RPC error.
+    const tgKey = `jz_tg_status_${me?.id || me?.customer_code || ""}`;
+    const [st, setSt] = useState(() => {
+      if (TG_STATUS_CACHE.v) return TG_STATUS_CACHE.v;
+      try {
+        const raw = localStorage.getItem(tgKey);
+        return raw ? JSON.parse(raw) : null;
+      } catch {
+        return null;
+      }
+    }); // { linked, username, bot_username }
     const [busy, setBusy] = useState(false);
     const [sheet, setSheet] = useState(false);
     const confirmLink = async () => {
@@ -59148,6 +59160,11 @@ const CustomerApp = (() => {
         const { data, error } = await supabase.rpc("telegram_my_status");
         if (!error && data) {
           TG_STATUS_CACHE.v = data;
+          try {
+            localStorage.setItem(tgKey, JSON.stringify(data));
+          } catch {
+            /* storage unavailable */
+          }
           setSt(data);
           return;
         }
@@ -59161,6 +59178,12 @@ const CustomerApp = (() => {
       document.addEventListener("visibilitychange", onVis);
       return () => document.removeEventListener("visibilitychange", onVis);
     }, []);
+    if (!st && variant === "banner")
+      return (
+        <div className="jz-tg-banner jz-tg-skel" aria-hidden="true">
+          <span className="jz-tg-shine" />
+        </div>
+      );
     if (!st || !st.bot_username) return null; // bot not set up yet
     const onClick = async () => {
       if (busy) return;
@@ -59186,6 +59209,78 @@ const CustomerApp = (() => {
         setBusy(false);
       }
     };
+    if (variant === "banner") {
+      return (
+        <>
+          {sheet && (
+            <TelegramLinkSheet
+              busy={busy}
+              onClose={() => setSheet(false)}
+              onConfirm={confirmLink}
+            />
+          )}
+          {st.linked ? (
+            <div className="jz-tg-banner is-linked">
+              <span className="jz-tg-shine" aria-hidden="true" />
+              <span className="jz-tg-ic">
+                <Icons.Send size={22} strokeWidth={2.4} />
+              </span>
+              <span className="jz-tg-txt">
+                <span className="inline-flex items-center gap-2">
+                  {tr("Telegram linked", "បានភ្ជាប់ Telegram")}
+                  <i className="jz-tg-live" aria-hidden="true" />
+                </span>
+                <small>
+                  {st.username
+                    ? `@${st.username}`
+                    : tr(
+                        "You will get every shipment update",
+                        "អ្នកនឹងទទួលបានដំណឹងទំនិញរាល់ការ update",
+                      )}
+                </small>
+              </span>
+              <button
+                type="button"
+                data-haptic
+                disabled={busy}
+                onClick={onClick}
+                className="jz-tg-unlink"
+              >
+                {tr("Unlink", "ផ្តាច់")}
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              data-haptic
+              disabled={busy}
+              onClick={onClick}
+              className="jz-tg-banner w-full text-left"
+            >
+              <span className="jz-tg-shine" aria-hidden="true" />
+              <span className="jz-tg-arrows" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </span>
+              <span className="jz-tg-ic">
+                <Icons.Send size={22} strokeWidth={2.4} />
+              </span>
+              <span className="jz-tg-txt">
+                {tr("Link Telegram", "ភ្ជាប់ Telegram")}
+                <small>
+                  {tr(
+                    "Get every shipment update from our bot",
+                    "ទទួលដំណឹងទំនិញរាល់ការ update ពី Bot របស់យើង",
+                  )}
+                </small>
+              </span>
+              <Icons.ChevronRight size={22} className="jz-tg-go" />
+            </button>
+          )}
+        </>
+      );
+    }
     return (
       <>
         {sheet && (
@@ -59215,6 +59310,181 @@ const CustomerApp = (() => {
   // ---------- Profile ----------
   // Account overview only. Language / Appearance / Change Password / Log Out
   // live on the Settings page (gear icon, top right).
+  // Full "User information" page (opened from the Profile photo / name / Edit Profile).
+  function UserInfoPage() {
+    const { me, addrs, tr, say, uploadAvatar, removeAvatar } = useApp();
+    const nav = useNavigate();
+    const fileRef = useRef(null);
+    const [editOpen, setEditOpen] = useState(false);
+    const [photoOpen, setPhotoOpen] = useState(false);
+    const [avatarBusy, setAvatarBusy] = useState(false);
+    const [imgBroken, setImgBroken] = useState(false);
+    useEffect(() => setImgBroken(false), [me.avatar_url]);
+    const def = addrs.find((a) => a.def);
+    const onPick = async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = "";
+      if (!file) return;
+      setAvatarBusy(true);
+      const msg = await uploadAvatar(file);
+      setAvatarBusy(false);
+      say(msg || tr("Photo updated", "បានប្តូររូបភាព"));
+    };
+    const onRemove = async () => {
+      setAvatarBusy(true);
+      const msg = await removeAvatar();
+      setAvatarBusy(false);
+      if (msg) say(msg);
+    };
+    // [icon, label, value, onClick | null, hint]
+    const rows = [
+      [
+        Icons.User,
+        tr("Full Name", "ឈ្មោះពេញ"),
+        me.name || "—",
+        () => setEditOpen(true),
+      ],
+      [
+        Icons.Mail,
+        tr("Email", "អ៊ីមែល"),
+        me.email || "—",
+        () => setEditOpen(true),
+      ],
+      [
+        Icons.Phone,
+        tr("Phone Number", "លេខទូរស័ព្ទ"),
+        me.phone || "—",
+        null,
+        tr("Contact support to change", "ទាក់ទងផ្នែកជំនួយដើម្បីប្តូរ"),
+      ],
+      [
+        Icons.Users || Icons.User,
+        tr("Gender", "ភេទ"),
+        me.gender === "Male"
+          ? tr("Male", "ប្រុស")
+          : me.gender === "Female"
+            ? tr("Female", "ស្រី")
+            : "—",
+        () => setEditOpen(true),
+      ],
+      [
+        Icons.Cake || Icons.Calendar,
+        tr("Date of Birth", "ថ្ងៃខែឆ្នាំកំណើត"),
+        me.date_of_birth
+          ? me.date_of_birth.split("-").reverse().join("/")
+          : "—",
+        () => setEditOpen(true),
+      ],
+      [
+        Icons.MapPin,
+        tr("Default Address", "អាសយដ្ឋានលំនាំដើម"),
+        def ? [def.district, def.province].filter(Boolean).join(", ") : "—",
+        () => nav(P("/addresses")),
+      ],
+      [
+        Icons.BadgeCheck || Icons.Star,
+        tr("Customer Role", "តួនាទីអតិថិជន"),
+        me.customer_role || DEFAULT_CUSTOMER_ROLE,
+        null,
+      ],
+    ];
+    return (
+      <div className="px-4 pt-3 pb-6 space-y-4">
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={onPick}
+        />
+        <div className="relative h-72 overflow-hidden rounded-3xl bg-gradient-to-br from-orange-400 via-orange-700 to-amber-950">
+          {me.avatar_url && !imgBroken ? (
+            <img
+              src={me.avatar_url}
+              alt=""
+              onError={() => setImgBroken(true)}
+              className="absolute inset-0 h-full w-full object-cover"
+            />
+          ) : (
+            <div className="absolute inset-0 grid place-items-center text-8xl font-bold text-white/80">
+              {me.name?.[0] || "?"}
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => nav(-1)}
+            aria-label={tr("Back", "ត្រឡប់ក្រោយ")}
+            className="absolute left-3 top-3 grid h-11 w-11 place-items-center rounded-full bg-white/80 text-slate-900 backdrop-blur"
+          >
+            <Icons.ChevronLeft size={22} />
+          </button>
+          <button
+            type="button"
+            disabled={avatarBusy}
+            onClick={() =>
+              me.avatar_url ? setPhotoOpen(true) : fileRef.current?.click()
+            }
+            aria-label={tr("Change photo", "ប្តូររូបភាព")}
+            className="absolute bottom-3 right-3 grid h-14 w-14 place-items-center rounded-full bg-gradient-to-br from-violet-600 to-orange-600 text-white shadow-lg disabled:opacity-60"
+          >
+            {avatarBusy ? (
+              <AuthSpinner size={18} />
+            ) : (
+              <Icons.Camera size={22} />
+            )}
+          </button>
+        </div>
+        <p className="px-1 text-[15px] font-bold">
+          {tr("User information", "ព័ត៌មានអ្នកប្រើប្រាស់")}
+        </p>
+        <Card className="jz-pf-info divide-y divide-slate-100">
+          {rows.map(([II, k, v, fn, hint]) => {
+            const body = (
+              <>
+                <span className="jz-pf-row-ic">
+                  {II ? <II size={16} strokeWidth={2.2} /> : null}
+                </span>
+                <span className="jz-pf-row-k">{k}</span>
+                <span className="jz-pf-row-v">{v}</span>
+                {fn && <Icons.ChevronRight size={16} className="opacity-40" />}
+              </>
+            );
+            return (
+              <div key={k}>
+                {fn ? (
+                  <button
+                    type="button"
+                    data-haptic
+                    onClick={fn}
+                    className="jz-pf-row w-full text-left"
+                  >
+                    {body}
+                  </button>
+                ) : (
+                  <div className="jz-pf-row">{body}</div>
+                )}
+                {hint && (
+                  <p className="px-4 pb-2 text-[11.5px] text-slate-400">
+                    {hint}
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </Card>
+        {editOpen && <EditProfileSheet onClose={() => setEditOpen(false)} />}
+        {photoOpen && (
+          <AvatarSheet
+            hasPhoto={!!me.avatar_url}
+            onChoose={() => fileRef.current?.click()}
+            onRemove={onRemove}
+            onClose={() => setPhotoOpen(false)}
+          />
+        )}
+      </div>
+    );
+  }
+
   function Profile() {
     const {
       me,
@@ -59266,33 +59536,6 @@ const CustomerApp = (() => {
     const def = addrs.find((a) => a.def);
     const feat = useCustomerFeatures();
     const loyalty = useLoyalty();
-    const info = [
-      [tr("Full Name", "ឈ្មោះពេញ"), me.name],
-      [tr("Phone Number", "លេខទូរស័ព្ទ"), me.phone],
-      [tr("Email", "អ៊ីមែល"), me.email || "—"],
-      [
-        tr("Gender", "ភេទ"),
-        me.gender === "Male"
-          ? tr("Male", "ប្រុស")
-          : me.gender === "Female"
-            ? tr("Female", "ស្រី")
-            : "—",
-      ],
-      [
-        tr("Date of Birth", "ថ្ងៃខែឆ្នាំកំណើត"),
-        me.date_of_birth
-          ? me.date_of_birth.split("-").reverse().join("/")
-          : "—",
-      ],
-      [
-        tr("Default Address", "អាសយដ្ឋានលំនាំដើម"),
-        def ? [def.district, def.province].filter(Boolean).join(", ") : "—",
-      ],
-      [
-        tr("Customer Role", "តួនាទីអតិថិជន"),
-        me.customer_role || DEFAULT_CUSTOMER_ROLE,
-      ],
-    ];
     // [icon, tone, label, onClick]
     const links = [
       ...(feat("wallet")
@@ -59416,10 +59659,8 @@ const CustomerApp = (() => {
               <button
                 type="button"
                 disabled={avatarBusy}
-                onClick={() =>
-                  me.avatar_url ? setPhotoOpen(true) : fileRef.current?.click()
-                }
-                aria-label={tr("Change photo", "ប្តូររូបភាព")}
+                onClick={() => nav(P("/profile/info"))}
+                aria-label={tr("User information", "ព័ត៌មានអ្នកប្រើប្រាស់")}
                 className="jz-pf-av relative w-full h-full rounded-full overflow-hidden bg-blue-600 text-white text-4xl font-bold grid place-items-center disabled:opacity-60"
               >
                 {me.avatar_url && !imgBroken ? (
@@ -59449,7 +59690,15 @@ const CustomerApp = (() => {
                 onClose={() => setPhotoOpen(false)}
               />
             )}
-            <p className="jz-pf-name">{me.name}</p>
+            <button
+              type="button"
+              data-haptic
+              onClick={() => nav(P("/profile/info"))}
+              className="jz-pf-name inline-flex items-center gap-1"
+            >
+              {me.name}
+              <Icons.ChevronRight size={18} className="opacity-40" />
+            </button>
             <div className="jz-pf-chips">
               <button
                 type="button"
@@ -59481,7 +59730,7 @@ const CustomerApp = (() => {
             <button
               type="button"
               data-haptic
-              onClick={() => setEditOpen(true)}
+              onClick={() => nav(P("/profile/info"))}
               className="jz-pf-edit"
             >
               <Icons.Pencil size={15} />
@@ -59526,33 +59775,8 @@ const CustomerApp = (() => {
               )}
             </div>
           )}
-          {editOpen && <EditProfileSheet onClose={() => setEditOpen(false)} />}
           {qrOpen && <MyQrSheet onClose={() => setQrOpen(false)} />}
-          <p className="jz-pf-sec">
-            {tr("Personal Info", "ព័ត៌មានផ្ទាល់ខ្លួន")}
-          </p>
-          <Card className="jz-pf-info divide-y divide-slate-100">
-            {info.map(([k, v], i) => {
-              const II = [
-                Icons.User,
-                Icons.Phone,
-                Icons.Mail,
-                Icons.Users || Icons.User,
-                Icons.Cake || Icons.Calendar,
-                Icons.MapPin,
-                Icons.BadgeCheck || Icons.Star,
-              ][i];
-              return (
-                <div key={k} className="jz-pf-row">
-                  <span className="jz-pf-row-ic">
-                    {II ? <II size={16} strokeWidth={2.2} /> : null}
-                  </span>
-                  <span className="jz-pf-row-k">{k}</span>
-                  <span className="jz-pf-row-v">{v}</span>
-                </div>
-              );
-            })}
-          </Card>
+          <TelegramMenuRow variant="banner" />
           {links.length > 0 && (
             <Card className="divide-y divide-slate-100 overflow-hidden">
               {links.map(([I, tone, l, fn]) => (
@@ -59575,14 +59799,8 @@ const CustomerApp = (() => {
                       value={val}
                       onClick={fn}
                     />
-                    {l === tr("Notifications", "ការជូនដំណឹង") && (
-                      <TelegramMenuRow />
-                    )}
                   </React.Fragment>
                 ))}
-                {!support.some(
-                  (r) => r[2] === tr("Notifications", "ការជូនដំណឹង"),
-                ) && <TelegramMenuRow />}
               </Card>
             </>
           )}
@@ -66286,6 +66504,7 @@ const CustomerApp = (() => {
             <Route path="change-password" element={<ChangePassword />} />
             <Route path="change-pin" element={<ChangePin />} />
             <Route path="profile" element={<Profile />} />
+            <Route path="profile/info" element={<UserInfoPage />} />
             <Route path="profile/settings" element={<CustomerSettings />} />
             <Route path="chat" element={<CustomerChat />} />
             <Route
@@ -135490,6 +135709,32 @@ html:has(.jz-customer.cb-cust-dark),body:has(.jz-customer.cb-cust-dark){backgrou
 .jz-customer .jz-pf-stat-k{font-size:12px;font-weight:600;color:var(--jz-c-muted,#64748b);}
 .jz-customer .jz-pf-stat-v{font-size:20px;line-height:1.2;font-weight:800;color:var(--jz-c-text,#14284b);}
 .jz-customer .jz-pf-stat-v.is-neg{color:#dc2626;}
+.jz-customer .jz-tg-banner{position:relative;display:flex;align-items:center;gap:14px;width:100%;overflow:hidden;border-radius:22px;padding:16px 18px;color:#fff;background:linear-gradient(100deg,#6d28d9 0%,#c026d3 55%,#fb7185 100%);box-shadow:0 10px 24px -10px rgba(192,38,211,.55);}
+.jz-customer .jz-tg-banner.is-linked{background:linear-gradient(100deg,#0284c7,#22a3e8 60%,#38bdf8);box-shadow:0 10px 24px -10px rgba(2,132,199,.5);}
+.jz-customer .jz-tg-ic{position:relative;z-index:2;flex:none;width:46px;height:46px;border-radius:16px;background:#fff;color:#0ea5e9;display:grid;place-items:center;box-shadow:0 4px 10px rgba(0,0,0,.18);}
+.jz-customer .jz-tg-txt{position:relative;z-index:2;flex:1;min-width:0;font-size:17px;font-weight:700;line-height:1.25;}
+.jz-customer .jz-tg-txt small{display:block;margin-top:2px;font-size:12px;font-weight:500;opacity:.88;}
+.jz-customer .jz-tg-go{position:relative;z-index:2;flex:none;}
+.jz-customer .jz-tg-unlink{position:relative;z-index:2;flex:none;border-radius:999px;background:rgba(255,255,255,.22);color:#fff;font-size:12.5px;font-weight:700;padding:7px 14px;}
+.jz-customer .jz-tg-shine{position:absolute;top:0;bottom:0;left:0;width:38%;z-index:1;pointer-events:none;background:linear-gradient(90deg,transparent,rgba(255,255,255,.38),transparent);transform:translateX(-130%) skewX(-18deg);animation:jz-tg-sweep 2.8s ease-in-out infinite;}
+.jz-customer .jz-tg-arrows{position:absolute;right:56px;top:50%;z-index:1;display:flex;gap:10px;transform:translateY(-50%);pointer-events:none;}
+.jz-customer .jz-tg-arrows i{display:block;width:34px;height:58px;background:rgba(255,255,255,.2);clip-path:polygon(0 0,100% 50%,0 100%);animation:jz-tg-arrow 1.6s ease-in-out infinite;}
+.jz-customer .jz-tg-arrows i:nth-child(2){animation-delay:.18s}
+.jz-customer .jz-tg-arrows i:nth-child(3){animation-delay:.36s}
+.jz-customer .jz-tg-banner{background-size:220% 100%;animation:jz-tg-in .55s cubic-bezier(.22,1,.36,1) both,jz-tg-bg 7s ease-in-out infinite;}
+.jz-customer .jz-tg-banner.jz-tg-skel{min-height:78px;background:linear-gradient(100deg,#e5e7eb,#f3f4f6);box-shadow:none;animation:none;}
+.jz-customer .jz-tg-banner.jz-tg-skel .jz-tg-shine{background:linear-gradient(90deg,transparent,rgba(255,255,255,.7),transparent);}
+.jz-customer .jz-tg-ic::after{content:"";position:absolute;inset:-2px;border-radius:18px;border:2px solid rgba(255,255,255,.75);animation:jz-tg-ring 2.4s ease-out infinite;pointer-events:none;}
+.jz-customer .jz-tg-ic svg{animation:jz-tg-float 3.2s ease-in-out infinite;}
+.jz-customer .jz-tg-live{display:inline-block;width:8px;height:8px;border-radius:50%;background:#4ade80;box-shadow:0 0 0 0 rgba(74,222,128,.7);animation:jz-tg-live 1.8s ease-out infinite;}
+@keyframes jz-tg-in{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes jz-tg-bg{0%,100%{background-position:0% 50%}50%{background-position:100% 50%}}
+@keyframes jz-tg-ring{0%{transform:scale(1);opacity:.9}70%,100%{transform:scale(1.35);opacity:0}}
+@keyframes jz-tg-float{0%,100%{transform:translate(0,0) rotate(0)}50%{transform:translate(2px,-3px) rotate(-6deg)}}
+@keyframes jz-tg-live{0%{box-shadow:0 0 0 0 rgba(74,222,128,.7)}100%{box-shadow:0 0 0 9px rgba(74,222,128,0)}}
+@keyframes jz-tg-sweep{0%{transform:translateX(-130%) skewX(-18deg)}60%,100%{transform:translateX(420%) skewX(-18deg)}}
+@keyframes jz-tg-arrow{0%,100%{opacity:.35;transform:translateX(-6px)}50%{opacity:1;transform:translateX(6px)}}
+@media (prefers-reduced-motion:reduce){.jz-customer .jz-tg-shine,.jz-customer .jz-tg-arrows i,.jz-customer .jz-tg-banner,.jz-customer .jz-tg-ic::after,.jz-customer .jz-tg-ic svg,.jz-customer .jz-tg-live{animation:none}}
 .jz-customer .jz-pf-sec{margin:6px 4px -4px;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--jz-c-muted,#64748b);}
 .jz-customer .jz-pf-info{border-radius:20px!important;overflow:hidden;}
 .jz-customer .jz-pf-row{display:flex;align-items:center;gap:12px;padding:13px 16px;font-size:14px;}
