@@ -5461,6 +5461,8 @@ const visInterval = (fn, ms) =>
 // Rule: every feature/fix bumps this (MAJOR.MINOR.PATCH — feature = MINOR,
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
+//  1.27.6 (2026-12-24) Box size 3D uses the warm orange-brown outline
+//  1.27.5 (2026-12-24) Box size card draws the 3D box to the real L : W : H proportions
 //  1.27.4 (2026-12-23) Parcel list Costing shows "m³ × $rate / CBM"
 //  1.27.3 (2026-12-23) TK detail: Pricing Method / Rate labels for KG-priced parcels
 //  1.27.2 (2026-12-23) Update Package drawer and extra parcels accept KG-only (empty size) like inbound; shows Rate Per KG
@@ -5518,7 +5520,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.27.4";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.27.6";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -40390,7 +40392,71 @@ function HistoryMenu({ tks, onTracking, className }) {
 }
 
 // Isometric "Box size" card: L / W / H on a 3D box + volume and weight.
+// Isometric box drawn to the real L : W : H proportions (clamped so a very
+// thin box is still visible). Returns polygon points + label anchors in a
+// 260 x 150 viewBox.
+function isoBoxGeometry(l, w, h) {
+  let L = Number(l),
+    W = Number(w),
+    H = Number(h);
+  if (!(L > 0 && W > 0 && H > 0)) L = W = H = 1;
+  const m = Math.max(L, W, H);
+  const lo = m * 0.14;
+  L = Math.max(L, lo);
+  W = Math.max(W, lo);
+  H = Math.max(H, lo);
+  const ax = [-0.894, -0.447],
+    ay = [0.894, -0.447];
+  // size the box so that it fits the box area
+  const raw = (k) => {
+    const pts = [
+      [0, 0],
+      [ax[0] * L * k, ax[1] * L * k],
+      [ay[0] * W * k, ay[1] * W * k],
+      [ax[0] * L * k + ay[0] * W * k, ax[1] * L * k + ay[1] * W * k],
+    ];
+    const xs = pts.map((p) => p[0]);
+    const ys = pts.map((p) => p[1] - H * k).concat(pts.map((p) => p[1]));
+    return {
+      w: Math.max(...xs) - Math.min(...xs),
+      h: Math.max(...ys) - Math.min(...ys),
+    };
+  };
+  let k = 1;
+  const b1 = raw(1);
+  k = Math.min(170 / b1.w, 105 / b1.h);
+  const lv = [ax[0] * L * k, ax[1] * L * k];
+  const wv = [ay[0] * W * k, ay[1] * W * k];
+  const hv = H * k;
+  // corners relative to the front-bottom corner F
+  const top = [lv[0] + wv[0], lv[1] + wv[1]]; // far-bottom corner
+  const minX = Math.min(0, lv[0], wv[0], top[0]);
+  const maxX = Math.max(0, lv[0], wv[0], top[0]);
+  const minY = Math.min(0, lv[1], wv[1], top[1]) - hv;
+  const maxY = Math.max(0, lv[1], wv[1], top[1]);
+  const ox = 130 - (minX + maxX) / 2;
+  const oy = 70 - (minY + maxY) / 2;
+  const P = (x, y) => `${(x + ox).toFixed(1)},${(y + oy).toFixed(1)}`;
+  const F = [0, 0],
+    FL = lv,
+    FR = wv,
+    B = top;
+  const up = (p) => [p[0], p[1] - hv];
+  return {
+    left: [P(...F), P(...FL), P(...up(FL)), P(...up(F))].join(" "),
+    right: [P(...F), P(...FR), P(...up(FR)), P(...up(F))].join(" "),
+    topFace: [P(...up(F)), P(...up(FL)), P(...up(B)), P(...up(FR))].join(" "),
+    lx: (FL[0] + F[0]) / 2 + ox - 14,
+    ly: (FL[1] + F[1]) / 2 + oy + 16,
+    wx: (FR[0] + F[0]) / 2 + ox + 6,
+    wy: (FR[1] + F[1]) / 2 + oy + 16,
+    hx: FR[0] + ox + 8,
+    hy: FR[1] - hv / 2 + oy + 4,
+  };
+}
+
 function BoxSizeCard({ l, w, h, weight, cbm }) {
+  const g = isoBoxGeometry(l, w, h);
   const fmt = (v) => {
     const n = Number(v);
     return n > 0 ? String(Math.round(n * 100) / 100) : "—";
@@ -40401,7 +40467,7 @@ function BoxSizeCard({ l, w, h, weight, cbm }) {
   return (
     <section className="rounded-xl border border-slate-200 bg-white p-4">
       <div className="mb-1 flex items-center gap-2 text-sm font-bold text-slate-900">
-        <Icons.Ruler size={16} className="text-blue-600" /> Box size
+        <Icons.Ruler size={16} className="text-[#c0522a]" /> Box size
       </div>
       <svg
         viewBox="0 0 260 150"
@@ -40410,23 +40476,23 @@ function BoxSizeCard({ l, w, h, weight, cbm }) {
         aria-label="Box size"
       >
         <polygon
-          points="120,120 70,95 70,35 120,60"
-          fill="#dbeafe"
-          stroke="#2563eb"
+          points={g.left}
+          fill="#f7f0ec"
+          stroke="#c0522a"
           strokeWidth="1.6"
           strokeLinejoin="round"
         />
         <polygon
-          points="120,120 170,95 170,35 120,60"
-          fill="#eff6ff"
-          stroke="#2563eb"
+          points={g.right}
+          fill="#f3e4dc"
+          stroke="#c0522a"
           strokeWidth="1.6"
           strokeLinejoin="round"
         />
         <polygon
-          points="120,60 70,35 120,10 170,35"
-          fill="#bfdbfe"
-          stroke="#2563eb"
+          points={g.topFace}
+          fill="#fdfaf8"
+          stroke="#c0522a"
           strokeWidth="1.6"
           strokeLinejoin="round"
         />
@@ -40436,9 +40502,17 @@ function BoxSizeCard({ l, w, h, weight, cbm }) {
           fill="#475569"
           fontWeight="600"
         >
-          <text transform="translate(80 120) rotate(26.5)">L {fmt(l)}</text>
-          <text transform="translate(139 118) rotate(-26.5)">W {fmt(w)}</text>
-          <text x="178" y="68">
+          <text
+            transform={`translate(${g.lx.toFixed(1)} ${g.ly.toFixed(1)}) rotate(26.5)`}
+          >
+            L {fmt(l)}
+          </text>
+          <text
+            transform={`translate(${g.wx.toFixed(1)} ${g.wy.toFixed(1)}) rotate(-26.5)`}
+          >
+            W {fmt(w)}
+          </text>
+          <text x={g.hx.toFixed(1)} y={g.hy.toFixed(1)}>
             H {fmt(h)}
           </text>
         </g>
@@ -40607,22 +40681,22 @@ function BoxSizeCell({ dims, box }) {
     >
       <polygon
         points="12,21 3,16 3,8 12,13"
-        fill="#dbeafe"
-        stroke="#2563eb"
+        fill="#f7f0ec"
+        stroke="#c0522a"
         strokeWidth="1.5"
         strokeLinejoin="round"
       />
       <polygon
         points="12,21 21,16 21,8 12,13"
-        fill="#eff6ff"
-        stroke="#2563eb"
+        fill="#f3e4dc"
+        stroke="#c0522a"
         strokeWidth="1.5"
         strokeLinejoin="round"
       />
       <polygon
         points="12,13 3,8 12,3 21,8"
-        fill="#bfdbfe"
-        stroke="#2563eb"
+        fill="#fdfaf8"
+        stroke="#c0522a"
         strokeWidth="1.5"
         strokeLinejoin="round"
       />
