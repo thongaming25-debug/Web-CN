@@ -3300,6 +3300,7 @@ const NAV_SECTIONS = [
     label: "Customers",
     items: [
       { label: "Customers", icon: "Users", path: "/customers" },
+      { label: "My Referral", icon: "QrCode", path: "/my-referral" },
       { label: "Customer Chat", icon: "MessageCircle", path: "/customer-chat" },
       { label: "Devices", icon: "Smartphone", path: "/devices" },
       {
@@ -3691,6 +3692,10 @@ const PERMISSION_GROUPS = [
         "commission.view",
         "Business Overview: Sale Commissions report (a role with 'own Referral only' sees just own numbers)",
       ],
+      [
+        "commission.close",
+        "Sale Commissions: Close month, Mark paid and Reopen (Monthly closing)",
+      ],
       ["order_completed.view", "View Order Completed (menu & list)"],
       ["payment.manage", "Top Up Wallet & Record Shipping Payments"],
       ["shipping_fee.pay_wallet", "Shipping Fee: Pay from Customer Wallet"],
@@ -3826,6 +3831,7 @@ const PATH_VIEW = {
   "/customer-transfer": "customer_transfer.view",
   "/deleted-accounts": "customer.view",
   "/referrals": "customer.view",
+  "/my-referral": "referral.own_only",
   "/sale-commissions": "commission.view",
   "/customer-recovery": "customer.recovery.view",
   "/orders": "order.view",
@@ -5461,6 +5467,9 @@ const visInterval = (fn, ms) =>
 // Rule: every feature/fix bumps this (MAJOR.MINOR.PATCH — feature = MINOR,
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
+//  1.31.0 (2026-12-24) Sale Commissions: Monthly closing (Close month keeps a snapshot of each sale's commission, Mark paid, Reopen); new permission commission.close; a sale sees closed months in My Sales Overview
+//  1.30.0 (2026-12-24) Referral: share link (customer/login?ref=CODE, code filled in automatically) + QR, suggested next code, KPI + "New this month" / completed orders, My Referral page for Sale staff
+//  1.29.0 (2026-12-24) Merge Customers: Recent merges list with "Undo merge" (returns the moved records and wallet balance, restores the old account; only merges made from now on can be undone)
 //  1.28.0 (2026-12-24) KG-only parcels show a "Weight" card: a cube on a scale platform that grows with the weight (forms + parcel list)
 //  1.27.6 (2026-12-24) Box size 3D uses the warm orange-brown outline
 //  1.27.5 (2026-12-24) Box size card draws the 3D box to the real L : W : H proportions
@@ -5521,7 +5530,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.28.0";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.31.0";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -50970,6 +50979,22 @@ const CustomerApp = (() => {
       setRefName(lk[0].name || "");
       setRefOpen(false);
     }
+    // Link from a sale (…/customer/login?ref=CODE): open Sign up with the code applied.
+    useEffect(() => {
+      const code = new URLSearchParams(window.location.search).get("ref");
+      if (!code || !supabase) return;
+      setMode("signup");
+      (async () => {
+        const { data: lk } = await supabase.rpc("referral_lookup", {
+          p_code: code.trim(),
+        });
+        if (lk?.[0]?.valid) {
+          setF((p) => ({ ...p, ref: code.trim().toUpperCase() }));
+          setRefName(lk[0].name || "");
+        }
+      })();
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
     // Stay on this page while the sign-in animation plays.
     if (me && !overlay) return <Navigate to={P()} replace />;
 
@@ -66855,12 +66880,263 @@ function SaleListModal({ kind, items, onClose, onChanged }) {
   );
 }
 
-function ReferralFormModal({ row, onClose, onSaved, groups, teams }) {
+// ---- Referral sharing / stats helpers -----------------------------------
+function referralLink(code) {
+  return `${window.location.origin}/customer/login?ref=${encodeURIComponent(code)}`;
+}
+// Suggest the next free code in the same style as the existing ones (e.g. SO-001 -> SO-002).
+function suggestNextReferralCode(rows) {
+  const used = new Set(
+    (rows || []).map((r) => String(r.code || "").toUpperCase()),
+  );
+  const pat = {};
+  (rows || []).forEach((r) => {
+    if (r.is_company) return;
+    const m = /^([A-Z]+)-(\d+)$/.exec(String(r.code || "").toUpperCase());
+    if (m) pat[m[1]] = Math.max(pat[m[1]] || 0, Number(m[2]));
+  });
+  const prefixes = Object.keys(pat);
+  const prefix = prefixes.length
+    ? prefixes.sort((a, b) => pat[b] - pat[a])[0]
+    : "SO";
+  let n = (pat[prefix] || 0) + 1;
+  const pad = (v) => String(v).padStart(3, "0");
+  while (used.has(`${prefix}-${pad(n)}`)) n += 1;
+  return `${prefix}-${pad(n)}`;
+}
+function useReferralMonthStats(referralId) {
+  const [st, setSt] = useState({ loading: true, newBy: {}, doneBy: {} });
+  useEffect(() => {
+    let alive = true;
+    if (!supabase) return undefined;
+    const d = new Date();
+    const pad = (v) => String(v).padStart(2, "0");
+    const from = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-01`;
+    const to = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    (async () => {
+      const [c, r] = await Promise.all([
+        supabase
+          .from("customers")
+          .select("referral_id")
+          .not("referral_id", "is", null)
+          .gte("created_at", `${from}T00:00:00+07:00`)
+          .limit(5000),
+        supabase.rpc("sale_commission_report", {
+          p_from: from,
+          p_to: to,
+          p_group: null,
+          p_team: null,
+          p_referral: referralId || null,
+        }),
+      ]);
+      if (!alive) return;
+      const newBy = {};
+      (c.data || []).forEach((x) => {
+        newBy[x.referral_id] = (newBy[x.referral_id] || 0) + 1;
+      });
+      const doneBy = {};
+      (r.data || []).forEach((x) => {
+        doneBy[x.referral_id] =
+          Number(x.pl_orders || 0) + Number(x.ship_orders || 0);
+      });
+      setSt({ loading: false, newBy, doneBy });
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [referralId]);
+  return st;
+}
+function ReferralShareBody({ code }) {
+  const link = referralLink(code);
+  const [qr, setQr] = useState("");
+  useEffect(() => {
+    let alive = true;
+    import("qrcode")
+      .then(({ default: QRCode }) =>
+        QRCode.toDataURL(link, {
+          margin: 1,
+          width: 280,
+          errorCorrectionLevel: "M",
+        }),
+      )
+      .then((u) => alive && setQr(u))
+      .catch(() => alive && setQr(""));
+    return () => {
+      alive = false;
+    };
+  }, [link]);
+  const copy = async (text, what) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      emitCBToast("ok", "Copied", what);
+    } catch {
+      emitCBToast("err", "Cannot copy", "Please copy it manually.");
+    }
+  };
+  return (
+    <div className="flex flex-col gap-5 sm:flex-row">
+      <div className="shrink-0 text-center">
+        <div className="grid h-[160px] w-[160px] place-items-center rounded-xl border border-slate-200 bg-white">
+          {qr ? (
+            <img src={qr} alt={`QR ${code}`} className="h-[150px] w-[150px]" />
+          ) : (
+            <span className="px-3 text-xs text-slate-400">
+              QR not available
+            </span>
+          )}
+        </div>
+        <div className="mt-1 text-xs text-slate-400">Scan to register</div>
+      </div>
+      <div className="min-w-0 flex-1 space-y-3">
+        <div>
+          <div className="text-xs font-semibold text-slate-500">
+            Sign-up link
+          </div>
+          <div className="mt-1 break-all rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800">
+            {link}
+          </div>
+        </div>
+        <div>
+          <div className="text-xs font-semibold text-slate-500">
+            Referral code
+          </div>
+          <div className="mt-1 inline-block rounded-lg bg-blue-50 px-3 py-1.5 font-mono text-sm font-bold text-blue-700">
+            {code}
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => copy(link, "Sign-up link copied")}
+            className="cbx-btn bg-blue-600 text-white border-transparent hover:bg-blue-700"
+          >
+            <Icons.Link size={15} /> Copy link
+          </button>
+          <button
+            type="button"
+            onClick={() => copy(code, "Referral code copied")}
+            className="cbx-btn"
+          >
+            <Icons.Copy size={15} /> Copy code
+          </button>
+          {qr && (
+            <a href={qr} download={`referral-${code}.png`} className="cbx-btn">
+              <Icons.Download size={15} /> Download QR
+            </a>
+          )}
+        </div>
+        <div className="text-xs text-slate-400">
+          The code is filled in automatically when the customer opens this link.
+        </div>
+      </div>
+    </div>
+  );
+}
+function ReferralShareModal({ row, onClose }) {
+  return (
+    <CrModalShell
+      title="Share Referral"
+      subtitle={`${row.name} · ${row.code}`}
+      onClose={onClose}
+      busy={false}
+      error=""
+      footer={
+        <button type="button" onClick={onClose} className={CR_BTN_GHOST}>
+          <Icons.X size={14} /> Close
+        </button>
+      }
+    >
+      <ReferralShareBody code={row.code} />
+    </CrModalShell>
+  );
+}
+function MyReferralPage() {
+  const [ref, setRef] = useState(undefined);
+  const [cnt, setCnt] = useState(0);
+  useEffect(() => {
+    if (!supabase) return;
+    (async () => {
+      const { data: ids } = await supabase.rpc("my_referral_ids");
+      const id = Array.isArray(ids) ? ids[0] : null;
+      if (!id) return setRef(null);
+      const [{ data: r }, { data: c }] = await Promise.all([
+        supabase.from("referrals").select("*").eq("id", id).maybeSingle(),
+        supabase.rpc("referral_customer_counts"),
+      ]);
+      setRef(r || null);
+      setCnt(
+        Number((c || []).find((x) => x.referral_id === id)?.customers || 0),
+      );
+    })();
+  }, []);
+  const stats = useReferralMonthStats(ref?.id);
+  if (ref === undefined)
+    return <div className="p-6 text-sm text-slate-400">Loading…</div>;
+  return (
+    <div className="w-full min-w-0">
+      <h1 className="cb-page-title text-3xl font-extrabold tracking-tight text-slate-900">
+        My Referral
+      </h1>
+      <p className="mt-1 text-sm text-slate-500">
+        Share your code or link with new customers. Customers who register with
+        it belong to you.
+      </p>
+      {!ref ? (
+        <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-800">
+          No Referral is linked to your account yet. Ask an admin to create one
+          for you.
+        </div>
+      ) : (
+        <div className="mt-5 space-y-4">
+          <div className="grid gap-3 sm:grid-cols-4">
+            {[
+              ["My code", ref.code],
+              ["My customers", cnt],
+              [
+                "New customers this month",
+                stats.loading ? "…" : stats.newBy[ref.id] || 0,
+              ],
+              [
+                "Completed orders this month",
+                stats.loading ? "…" : stats.doneBy[ref.id] || 0,
+              ],
+            ].map(([l, v]) => (
+              <div
+                key={l}
+                className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
+              >
+                <div className="text-xs font-semibold text-slate-500">{l}</div>
+                <div
+                  className={`mt-1 text-2xl font-extrabold text-slate-900 ${l === "My code" ? "font-mono text-blue-700" : ""}`}
+                >
+                  {v}
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <ReferralShareBody code={ref.code} />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ReferralFormModal({
+  row,
+  onClose,
+  onSaved,
+  groups,
+  teams,
+  suggestCode,
+}) {
   // groups / teams: [{id,name}] from Sale Groups / Teams lists
   const isNew = !row?.id;
   const [f, setF] = useState({
     name: row?.name || "",
-    code: row?.code || "",
+    code: row?.code || suggestCode || "",
     segment: row?.segment || "",
     team: row?.team || "",
     note: row?.note || "",
@@ -66997,7 +67273,15 @@ function ReferralFormModal({ row, onClose, onSaved, groups, teams }) {
             />
           </CrField>
         )}
-        <CrField label="Code" required>
+        <CrField
+          label="Code"
+          required
+          hint={
+            isNew && suggestCode
+              ? "Suggested from the next free number. You can change it."
+              : undefined
+          }
+        >
           <input
             style={WTU_NO_RING}
             className={`${CR_FIELD} font-mono uppercase`}
@@ -67060,6 +67344,292 @@ function ReferralFormModal({ row, onClose, onSaved, groups, teams }) {
 // (Parse Link order = "Complete Order", Shipment = "Completed"), by month tier.
 // A role with "own Referral only" sees just their own row (enforced by RLS).
 // ------------------------------------------------------------
+function CommissionMonthlyClosing() {
+  const { user } = useAuth();
+  const canClose = hasPermission(user, "commission.close");
+  const [list, setList] = useState(null);
+  const [open, setOpen] = useState(null); // month string of the snapshot being viewed
+  const [busy, setBusy] = useState("");
+  const [reopenFor, setReopenFor] = useState(null); // month key waiting for a reason
+  const [reopenReason, setReopenReason] = useState("");
+  const usd = (n) =>
+    `$${Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const load = React.useCallback(async () => {
+    const { data, error } = await supabase.rpc("commission_months_list");
+    setList(error ? [] : data || []);
+  }, []);
+  useEffect(() => {
+    load();
+  }, [load]);
+  // Months that have finished and are not closed yet (last 6).
+  const closable = useMemo(() => {
+    const out = [];
+    const now = new Date();
+    const done = new Set((list || []).map((m) => String(m.month).slice(0, 7)));
+    for (let i = 1; i <= 6; i++) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      if (!done.has(k)) out.push(k);
+    }
+    return out;
+  }, [list]);
+  const label = (k) =>
+    new Date(`${String(k).slice(0, 7)}-01T00:00:00`).toLocaleString("en-US", {
+      month: "long",
+      year: "numeric",
+    });
+  async function act(kind, month) {
+    const key = String(month).slice(0, 7);
+    let reason = "";
+    if (kind === "close") {
+      const ok = await confirmDialog({
+        title: "Close month",
+        message: `Freeze the commission numbers of ${label(key)}? Later changes to rates or orders will not change this month. You can reopen it until it is marked as paid.`,
+        confirmText: "Close month",
+        cancelText: "Cancel",
+        tone: "primary",
+      });
+      if (!ok) return;
+    } else if (kind === "paid") {
+      const ok = await confirmDialog({
+        title: "Mark as paid",
+        message: `Mark ${label(key)} as paid to the sales? A paid month cannot be reopened.`,
+        confirmText: "Mark paid",
+        cancelText: "Cancel",
+        tone: "primary",
+      });
+      if (!ok) return;
+    } else {
+      reason = reopenReason.trim();
+      if (reason.length < 3)
+        return emitCBToast(
+          "err",
+          "Reason required",
+          "Enter a reason (at least 3 characters).",
+        );
+    }
+    setBusy(key + kind);
+    const call =
+      kind === "close"
+        ? supabase.rpc("commission_close_month", { p_month: `${key}-01` })
+        : kind === "paid"
+          ? supabase.rpc("commission_mark_paid", {
+              p_month: `${key}-01`,
+              p_note: null,
+            })
+          : supabase.rpc("commission_reopen_month", {
+              p_month: `${key}-01`,
+              p_reason: reason,
+            });
+    const { error } = await call;
+    setBusy("");
+    if (error) return emitCBToast("err", "Cannot update month", error.message);
+    emitCBToast(
+      "ok",
+      kind === "close"
+        ? "Month closed"
+        : kind === "paid"
+          ? "Marked as paid"
+          : "Month reopened",
+      label(key),
+    );
+    setReopenFor(null);
+    setReopenReason("");
+    load();
+  }
+  if (list === null) return null;
+  if (list.length === 0 && !(canClose && closable.length)) return null;
+  const viewing = list.find((m) => String(m.month).slice(0, 7) === open);
+  return (
+    <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="mb-3 flex items-center justify-between">
+        <div className="text-[15px] font-bold text-slate-900">
+          Monthly closing
+        </div>
+        <div className="text-xs text-slate-400">
+          Closed months keep their numbers even if rates or orders change later
+        </div>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead>
+            <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500">
+              <th className="px-2 py-2">Month</th>
+              <th className="px-2 py-2 text-right">Total commission</th>
+              <th className="px-2 py-2 text-right">Sales</th>
+              <th className="px-2 py-2">Status</th>
+              <th className="px-2 py-2">Closed / Paid by</th>
+              <th className="px-2 py-2" />
+            </tr>
+          </thead>
+          <tbody>
+            {canClose &&
+              closable.map((k) => (
+                <tr key={k} className="border-b border-slate-100">
+                  <td className="px-2 py-3 font-semibold">{label(k)}</td>
+                  <td className="px-2 py-3 text-right text-slate-400">—</td>
+                  <td className="px-2 py-3 text-right text-slate-400">—</td>
+                  <td className="px-2 py-3">
+                    <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-800">
+                      Open
+                    </span>
+                  </td>
+                  <td className="px-2 py-3 text-xs text-slate-400">
+                    Ready to close
+                  </td>
+                  <td className="px-2 py-3 text-right">
+                    <button
+                      type="button"
+                      disabled={busy === k + "close"}
+                      onClick={() => act("close", k)}
+                      className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50"
+                    >
+                      Close month
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            {list.map((m) => {
+              const k = String(m.month).slice(0, 7);
+              return (
+                <tr key={k} className="border-b border-slate-100">
+                  <td className="px-2 py-3 font-semibold">{label(k)}</td>
+                  <td className="px-2 py-3 text-right tabular-nums">
+                    {usd(m.total)}
+                  </td>
+                  <td className="px-2 py-3 text-right tabular-nums">
+                    {m.sales}
+                  </td>
+                  <td className="px-2 py-3">
+                    <span
+                      className={`rounded-full px-2.5 py-1 text-xs font-semibold ${m.status === "paid" ? "bg-emerald-100 text-emerald-800" : "bg-blue-100 text-blue-700"}`}
+                    >
+                      {m.status === "paid" ? "Paid" : "Closed"}
+                    </span>
+                  </td>
+                  <td className="px-2 py-3 text-xs text-slate-500">
+                    {m.status === "paid"
+                      ? `Paid ${new Date(m.paid_at).toLocaleDateString()} · ${m.paid_by || ""}`
+                      : `${m.closed_by || ""} · ${new Date(m.closed_at).toLocaleDateString()}`}
+                  </td>
+                  <td className="px-2 py-3 text-right whitespace-nowrap">
+                    <button
+                      type="button"
+                      onClick={() => setOpen(open === k ? null : k)}
+                      className="mr-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700"
+                    >
+                      {open === k ? "Hide" : "View"}
+                    </button>
+                    {canClose && m.status === "closed" && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={!!busy}
+                          onClick={() => act("paid", k)}
+                          className="mr-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50"
+                        >
+                          Mark paid
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!!busy}
+                          onClick={() => {
+                            setReopenFor(reopenFor === k ? null : k);
+                            setReopenReason("");
+                          }}
+                          className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 disabled:opacity-50"
+                        >
+                          Reopen
+                        </button>
+                      </>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {reopenFor && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm">
+          <span className="font-semibold text-amber-800">
+            Reopen {label(reopenFor)}:
+          </span>
+          <input
+            value={reopenReason}
+            onChange={(e) => setReopenReason(e.target.value)}
+            placeholder="Reason (recorded)"
+            className="h-10 min-w-[220px] flex-1 rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none"
+          />
+          <button
+            type="button"
+            disabled={!!busy}
+            onClick={() => act("reopen", reopenFor)}
+            className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
+          >
+            Reopen month
+          </button>
+          <button
+            type="button"
+            onClick={() => setReopenFor(null)}
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+      {viewing && (
+        <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200">
+          <div className="border-b border-slate-100 bg-slate-50 px-3 py-2 text-sm font-bold text-slate-800">
+            {label(open)} · closed snapshot
+          </div>
+          <table className="w-full text-left text-sm">
+            <thead>
+              <tr className="text-xs font-semibold text-slate-500">
+                <th className="px-3 py-2">Sale</th>
+                <th className="px-3 py-2">Group</th>
+                <th className="px-3 py-2 text-right">Parse Link</th>
+                <th className="px-3 py-2 text-right">Shipment</th>
+                <th className="px-3 py-2 text-right">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(viewing.rows || []).map((r) => (
+                <tr key={r.referral_id} className="border-t border-slate-100">
+                  <td className="px-3 py-2">
+                    {r.name}{" "}
+                    <span className="text-xs text-slate-400">{r.code}</span>
+                  </td>
+                  <td className="px-3 py-2 text-slate-600">
+                    {r.sale_group || "—"}
+                  </td>
+                  <td className="px-3 py-2 text-right tabular-nums">
+                    {usd(r.pl_commission)}
+                  </td>
+                  <td className="px-3 py-2 text-right tabular-nums">
+                    {usd(r.ship_commission)}
+                  </td>
+                  <td className="px-3 py-2 text-right font-bold tabular-nums text-emerald-700">
+                    {usd(r.total_commission)}
+                  </td>
+                </tr>
+              ))}
+              <tr className="border-t border-slate-200 bg-slate-50 font-bold">
+                <td className="px-3 py-2" colSpan={4}>
+                  Total
+                </td>
+                <td className="px-3 py-2 text-right tabular-nums">
+                  {usd(viewing.total)}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SaleCommissionsPage({ embedded = false }) {
   const { user } = useAuth();
   const ownOnly =
@@ -67374,6 +67944,7 @@ function SaleCommissionsPage({ embedded = false }) {
         Commission is counted on the month the order became Complete. Tiers are
         set per Sale Group in Settings → Commissions.
       </p>
+      <CommissionMonthlyClosing />
     </div>
   );
 }
@@ -67389,6 +67960,8 @@ function ReferralsPage() {
   const [modal, setModal] = useState(null); // null | {} | row
   const [busyId, setBusyId] = useState(null);
   const [staffName, setStaffName] = useState({});
+  const [shareRow, setShareRow] = useState(null);
+  const stats = useReferralMonthStats(null);
   useEffect(() => {
     if (!supabase) return;
     supabase
@@ -67473,6 +68046,39 @@ function ReferralsPage() {
           </div>
         )}
       </div>
+      <div className="mb-4 grid gap-3 sm:grid-cols-4">
+        {[
+          ["Referrals", rows.filter((r) => r.status === "active").length],
+          [
+            "Customers",
+            Object.values(counts)
+              .reduce((a, b) => a + b, 0)
+              .toLocaleString("en-US"),
+          ],
+          [
+            "New customers this month",
+            stats.loading
+              ? "…"
+              : Object.values(stats.newBy).reduce((a, b) => a + b, 0),
+          ],
+          [
+            "Completed orders this month",
+            stats.loading
+              ? "…"
+              : Object.values(stats.doneBy).reduce((a, b) => a + b, 0),
+          ],
+        ].map(([l, v]) => (
+          <div
+            key={l}
+            className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
+          >
+            <div className="text-xs font-semibold text-slate-500">{l}</div>
+            <div className="mt-1 text-2xl font-extrabold text-slate-900">
+              {v}
+            </div>
+          </div>
+        ))}
+      </div>
       <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="flex items-center gap-2 border-b border-slate-100 p-3">
           <div className="h-10 w-72 overflow-hidden rounded-lg border border-slate-300 bg-white">
@@ -67497,6 +68103,7 @@ function ReferralsPage() {
                 <th className="px-4 py-2.5">Team</th>
                 <th className="px-4 py-2.5">Staff</th>
                 <th className="px-4 py-2.5 text-right">Customers</th>
+                <th className="px-4 py-2.5 text-right">New this month</th>
                 <th className="px-4 py-2.5">Status</th>
                 <th className="px-4 py-2.5 text-right">Actions</th>
               </tr>
@@ -67512,6 +68119,7 @@ function ReferralsPage() {
                     { key: "t" },
                     { key: "s" },
                     { key: "k" },
+                    { key: "k2" },
                     { key: "st", status: true },
                     { key: "a" },
                   ]}
@@ -67520,7 +68128,7 @@ function ReferralsPage() {
               {!loading && list.length === 0 && (
                 <tr>
                   <td
-                    colSpan={8}
+                    colSpan={9}
                     className="px-4 py-10 text-center text-slate-400"
                   >
                     No referrals found.
@@ -67558,6 +68166,9 @@ function ReferralsPage() {
                   <td className="px-4 py-3 text-right font-semibold tabular-nums">
                     {(counts[r.id] || 0).toLocaleString("en-US")}
                   </td>
+                  <td className="px-4 py-3 text-right tabular-nums text-slate-700">
+                    {stats.loading ? "…" : stats.newBy[r.id] || 0}
+                  </td>
                   <td className="px-4 py-3">
                     <span
                       className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${r.status === "active" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}
@@ -67568,6 +68179,14 @@ function ReferralsPage() {
                   <td className="px-4 py-3 text-right">
                     {canEdit && (
                       <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          title="Share link / QR"
+                          onClick={() => setShareRow(r)}
+                          className="grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-blue-50 hover:text-blue-700"
+                        >
+                          <Icons.QrCode size={15} />
+                        </button>
                         <button
                           type="button"
                           title="Edit"
@@ -67600,9 +68219,13 @@ function ReferralsPage() {
           row={modal}
           teams={saleTeams}
           groups={saleGroups}
+          suggestCode={suggestNextReferralCode(rows)}
           onClose={() => setModal(null)}
           onSaved={reload}
         />
+      )}
+      {shareRow && (
+        <ReferralShareModal row={shareRow} onClose={() => setShareRow(null)} />
       )}
       {listModal && (
         <SaleListModal
@@ -88228,6 +88851,48 @@ function MergeCustomersPage() {
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
   const [done, setDone] = useState(null);
+  const [hist, setHist] = useState(null);
+  const [undoRow, setUndoRow] = useState(null);
+  const [undoReason, setUndoReason] = useState("");
+  const [undoing, setUndoing] = useState(false);
+  const [undoErr, setUndoErr] = useState("");
+  const loadHist = React.useCallback(async () => {
+    const { data, error } = await supabase.rpc("support_merge_history");
+    setHist(error ? [] : data || []);
+  }, []);
+  useEffect(() => {
+    if (can) loadHist();
+  }, [can, loadHist]);
+  async function runUndo() {
+    if (undoReason.trim().length < 3)
+      return setUndoErr("Enter a reason (at least 3 characters).");
+    const ok = await confirmDialog({
+      title: "Undo merge",
+      message: `Return the records and wallet balance moved by this merge from ${undoRow.to_code} back to ${undoRow.from_code}, and restore ${undoRow.from_code}? This is recorded in Audit Logs.`,
+      confirmText: "Undo merge",
+      cancelText: "Cancel",
+    });
+    if (!ok) return;
+    setUndoing(true);
+    setUndoErr("");
+    const { data, error } = await supabase.rpc("support_undo_merge", {
+      p_merge: undoRow.id,
+      p_reason: undoReason.trim(),
+    });
+    setUndoing(false);
+    if (error)
+      return setUndoErr(
+        (error.message || "Undo failed.").replace(
+          /^Cannot undo: /,
+          "Cannot undo: ",
+        ),
+      );
+    emitCBToast("ok", "Merge undone", `${data.to} → ${data.from}`);
+    setUndoRow(null);
+    setUndoReason("");
+    setDone(null);
+    loadHist();
+  }
   async function preview() {
     if (!from || !to) return setErr("Choose both customers.");
     setBusy(true);
@@ -88294,6 +88959,7 @@ function MergeCustomersPage() {
     setFrom(null);
     setTo(null);
     setReason("");
+    loadHist();
   }
   return (
     <SupportTkShell
@@ -88415,6 +89081,177 @@ function MergeCustomersPage() {
               </button>
             </>
           )}
+        </div>
+      )}
+      {hist && hist.length > 0 && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="mb-3 text-[15px] font-bold text-slate-900">
+            Recent merges
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500">
+                  <th className="px-2 py-2">Date</th>
+                  <th className="px-2 py-2">From → Into</th>
+                  <th className="px-2 py-2">Moved</th>
+                  <th className="px-2 py-2">Wallet moved</th>
+                  <th className="px-2 py-2">By</th>
+                  <th className="px-2 py-2">Status</th>
+                  <th className="px-2 py-2" />
+                </tr>
+              </thead>
+              <tbody>
+                {hist.map((h) => {
+                  const c = h.counts || {};
+                  const other = Object.entries(c)
+                    .filter(([k]) => !["orders", "packages"].includes(k))
+                    .reduce((a, [, v]) => a + Number(v || 0), 0);
+                  return (
+                    <tr
+                      key={h.id}
+                      className="border-b border-slate-100 align-middle"
+                    >
+                      <td className="px-2 py-3 whitespace-nowrap">
+                        {new Date(h.created_at).toLocaleString()}
+                      </td>
+                      <td className="px-2 py-3">
+                        <b>{h.from_code}</b> {h.from_name}
+                        <br />→ <b>{h.to_code}</b> {h.to_name}
+                      </td>
+                      <td className="px-2 py-3">
+                        {Number(c.orders || 0)} orders ·{" "}
+                        {Number(c.packages || 0)} shipments
+                        {other > 0 && (
+                          <div className="text-xs text-slate-400">
+                            + {other} other records
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-2 py-3">
+                        ${Number(h.balance_moved || 0).toFixed(2)}
+                      </td>
+                      <td className="px-2 py-3">{h.merged_by || "—"}</td>
+                      <td className="px-2 py-3">
+                        {h.undone_at ? (
+                          <span className="rounded-full bg-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600">
+                            Undone {new Date(h.undone_at).toLocaleDateString()}
+                          </span>
+                        ) : h.block ? (
+                          <>
+                            <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-800">
+                              Blocked
+                            </span>
+                            <div className="mt-1 text-xs text-slate-400">
+                              {h.block}
+                            </div>
+                          </>
+                        ) : (
+                          <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-800">
+                            Can undo
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-2 py-3 text-right">
+                        {!h.undone_at && (
+                          <button
+                            type="button"
+                            disabled={!!h.block}
+                            onClick={() => {
+                              setUndoRow(h);
+                              setUndoReason("");
+                              setUndoErr("");
+                            }}
+                            className="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700 disabled:opacity-40"
+                          >
+                            Undo merge
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <div className="mt-2 text-xs text-slate-400">
+            Only merges made after this feature was added can be undone.
+          </div>
+        </div>
+      )}
+      {undoRow && (
+        <div className="space-y-3 rounded-2xl border border-red-200 bg-white p-5 text-sm shadow-sm">
+          <div className="text-[15px] font-bold text-slate-900">Undo merge</div>
+          <div className="grid gap-2 md:grid-cols-2">
+            <div className="rounded-xl bg-slate-50 p-3">
+              <div className="text-xs uppercase text-slate-400">
+                Restore account
+              </div>
+              <b>
+                {undoRow.from_code} · {undoRow.from_name}
+              </b>
+            </div>
+            <div className="rounded-xl bg-slate-50 p-3">
+              <div className="text-xs uppercase text-slate-400">
+                Move back from
+              </div>
+              <b>
+                {undoRow.to_code} · {undoRow.to_name}
+              </b>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {Object.entries(undoRow.counts || {}).map(([k, v]) => (
+              <span
+                key={k}
+                className="rounded-full bg-blue-50 px-3 py-1 font-semibold text-blue-700"
+              >
+                {k.replace(/_/g, " ")}: {v}
+              </span>
+            ))}
+            <span className="rounded-full bg-blue-50 px-3 py-1 font-semibold text-blue-700">
+              wallet: ${Number(undoRow.balance_moved || 0).toFixed(2)}
+            </span>
+          </div>
+          <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-800">
+            Only records that were moved by this merge are returned. Anything{" "}
+            {undoRow.to_code} created later stays with {undoRow.to_code}. Shop
+            orders, payments and wallet history were never moved, so they stay
+            where they are.
+          </div>
+          <input
+            value={undoReason}
+            onChange={(e) => setUndoReason(e.target.value)}
+            placeholder="Reason (recorded)"
+            className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+          />
+          {undoErr && (
+            <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 font-medium text-red-700">
+              {undoErr}
+            </div>
+          )}
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={runUndo}
+              disabled={undoing}
+              className={CR_BTN_PRIMARY}
+            >
+              {undoing ? (
+                <Icons.Loader2 size={15} className="animate-spin" />
+              ) : (
+                <Icons.Undo2 size={15} />
+              )}{" "}
+              Undo merge
+            </button>
+            <button
+              type="button"
+              onClick={() => setUndoRow(null)}
+              className={CR_BTN_GHOST}
+            >
+              Cancel
+            </button>
+          </div>
         </div>
       )}
     </SupportTkShell>
@@ -133429,6 +134266,7 @@ function AdminApp() {
               <Route path="/addresses" element={<AddressManagementPage />} />
               <Route path="/kh-warehouse" element={<KhWarehousePage />} />
               <Route path="/roles" element={<RoleManagementPage />} />
+              <Route path="/my-referral" element={<MyReferralPage />} />
               <Route
                 path="/customer-features"
                 element={<CustomerFeaturesPage />}
