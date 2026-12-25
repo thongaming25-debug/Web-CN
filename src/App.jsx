@@ -3683,6 +3683,10 @@ const PERMISSION_GROUPS = [
       ["report.wallet", "Business Overview: Wallet Transactions report"],
       ["report.operations", "Business Overview: Operations report"],
       ["report.aging", "Business Overview: Aging Parcels report"],
+      [
+        "report.order_sale",
+        "Business Overview: Order Sale Report (Shipment and Parse Link sales by referral)",
+      ],
       ["report.stock", "Business Overview: Warehouse Stock report"],
       ["report.customers", "Business Overview: Customers report"],
       ["report.top", "Business Overview: Top Customers report"],
@@ -5500,6 +5504,12 @@ const visInterval = (fn, ms) =>
 //  1.43.3 (2026-12-24) Customer Value tables: clearer bolder text, plain action column (no double shadow), blue Label like the reference
 //  1.43.4 (2026-12-24) Customer Value: Create opens the full form straight away (Information + Configuration), filled in when the Customer ID matches
 //  1.43.5 (2026-12-24) Parcels charged by weight show KG: Package tab Size shows kg, Costing shows kg ÷ KG-per-CBM = m³ × Normal/Sensitive rate, and the box card shows the weight instead of the box size
+//  1.44.0 (2026-12-24) Order Sale Report (Business Overview > Financial, permission report.order_sale): Shipment Order and Parse-Link Order tabs, totals, filters, Summary By Referral and CSV download
+//  1.44.1 (2026-12-24) Order Sale Report: Shipment Order opens on today's inbound (all parcels, paid or not) with Inbound/Updated columns and statuses incl. Pending Shipping Payment / Shipping Paid; Parse-Link opens on today's paid sales
+//  1.44.2 (2026-12-25) Order Sale Report: Shipment status uses our real stages (Inbound Origin → Completed); shipping fee marked Paid/Unpaid like other pages
+//  1.44.3 (2026-12-25) Packages / Inbound Origin / Outbound Origin / Sorting: row trash button replaced by sticky ⋮ Action menu (Open details, Delete) like Customers
+//  1.44.4 (2026-12-25) Order Sale Report: statuses use the shared badges/names (Shipment + Parse Link) and rows open Package / Parse Link order detail in a new tab
+//  1.44.5 (2026-12-25) Order Sale Report: filters use the shared ChipSelect dropdown (Status, Warehouse, Sale Team, Referral)
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -5571,7 +5581,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.43.5";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.44.5";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -29215,7 +29225,9 @@ function ListPage({
               ? { label: "Clear filters", onClick: clearAllFilters }
               : undefined
           }
-          actionsClassName={path === "/customers" ? "cb-cust-act" : ""}
+          actionsClassName={
+            path === "/customers" || isLinkedTk ? "cb-cust-act" : ""
+          }
           rowActions={
             path === "/customers"
               ? (row) => (
@@ -29262,45 +29274,76 @@ function ListPage({
                     ]}
                   />
                 )
-              : !isUsersModule &&
-                  (canEditRows ||
-                    canDeleteRows ||
-                    canResetPassword ||
-                    canResetPin) &&
-                  !isExceptionsModule &&
-                  !isTransferModule
+              : isLinkedTk && canDeleteRows
                 ? (row) => (
-                    <div className="inline-flex items-center gap-1">
-                      {canResetPassword && (
-                        <RowAction
-                          label="Reset Password"
-                          subject={row.id}
-                          icon="KeyRound"
-                          tone="warn"
-                          onClick={() => setResetPwRow(row)}
-                        />
-                      )}
-                      {canResetPin && (
-                        <RowAction
-                          label="Reset PIN"
-                          subject={row.id}
-                          icon="ShieldCheck"
-                          tone="warn"
-                          onClick={() => setResetPinRow(row)}
-                        />
-                      )}
-                      {canDeleteRows && (
-                        <RowAction
-                          label="Delete"
-                          subject={isLinkedTk ? row.tk : (row.id ?? row.name)}
-                          icon="Trash2"
-                          tone="danger"
-                          onClick={() => setDeletingRow(row)}
-                        />
-                      )}
-                    </div>
+                    <RowKebabMenu
+                      label={`Actions ${row.tk}`}
+                      items={[
+                        ...(path === "/packages" ||
+                        path === "/inbound-origin" ||
+                        path === "/outbound-origin"
+                          ? [
+                              {
+                                label: "Open details",
+                                icon: "ExternalLink",
+                                onClick: () =>
+                                  window.open(
+                                    pkgRowHref(row),
+                                    "_blank",
+                                    "noopener,noreferrer",
+                                  ),
+                              },
+                              "sep",
+                            ]
+                          : []),
+                        {
+                          label: "Delete",
+                          icon: "Trash2",
+                          tone: "danger",
+                          onClick: () => setDeletingRow(row),
+                        },
+                      ]}
+                    />
                   )
-                : undefined
+                : !isUsersModule &&
+                    (canEditRows ||
+                      canDeleteRows ||
+                      canResetPassword ||
+                      canResetPin) &&
+                    !isExceptionsModule &&
+                    !isTransferModule
+                  ? (row) => (
+                      <div className="inline-flex items-center gap-1">
+                        {canResetPassword && (
+                          <RowAction
+                            label="Reset Password"
+                            subject={row.id}
+                            icon="KeyRound"
+                            tone="warn"
+                            onClick={() => setResetPwRow(row)}
+                          />
+                        )}
+                        {canResetPin && (
+                          <RowAction
+                            label="Reset PIN"
+                            subject={row.id}
+                            icon="ShieldCheck"
+                            tone="warn"
+                            onClick={() => setResetPinRow(row)}
+                          />
+                        )}
+                        {canDeleteRows && (
+                          <RowAction
+                            label="Delete"
+                            subject={isLinkedTk ? row.tk : (row.id ?? row.name)}
+                            icon="Trash2"
+                            tone="danger"
+                            onClick={() => setDeletingRow(row)}
+                          />
+                        )}
+                      </div>
+                    )
+                  : undefined
           }
         />
         {path === "/customers" && refRow && (
@@ -101293,6 +101336,735 @@ function CvLevelModal({ level, levels, onClose, onSaved }) {
   );
 }
 
+const OS_TODAY = { preset: "today", from: "", to: "" };
+const osMoney = (n) =>
+  `$${Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const osDay = (iso, withTime) => {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  const date = d.toLocaleDateString("en-US", {
+    timeZone: "Asia/Phnom_Penh",
+    month: "short",
+    day: "2-digit",
+    year: "numeric",
+  });
+  if (!withTime) return date;
+  return `${date} ${d.toLocaleTimeString("en-US", { timeZone: "Asia/Phnom_Penh", hour: "2-digit", minute: "2-digit" })}`;
+};
+
+function OrderSaleReportPage({ embedded }) {
+  const [kind, setKind] = useState("shipment"); // shipment | parselink
+  const [sub, setSub] = useState("sale"); // sale | referral
+  const [opts, setOpts] = useState({
+    referrals: [],
+    teams: [],
+    warehouses: [],
+    ship_status: [],
+    pl_status: [],
+  });
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  // Shipment Order opens on what was inbound today; Parse-Link on what customers paid today.
+  const [paid, setPaid] = useState(EMPTY_DATE_RANGE);
+  const [inb, setInb] = useState(OS_TODAY);
+  const [upd, setUpd] = useState(EMPTY_DATE_RANGE);
+  const [status, setStatus] = useState("");
+  const [wh, setWh] = useState("");
+  const [team, setTeam] = useState("");
+  const [ref, setRef] = useState("");
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(15);
+  useEffect(() => {
+    if (supabase)
+      supabase
+        .rpc("order_sale_options")
+        .then(({ data }) => data && setOpts(data));
+  }, []);
+  const load = async () => {
+    setLoading(true);
+    const p = resolveDateRange(paid),
+      i = resolveDateRange(inb),
+      u = resolveDateRange(upd);
+    const nz = (v) => v || null;
+    const res =
+      kind === "shipment"
+        ? await supabase.rpc("order_sale_shipments", {
+            p_upd_from: nz(u.from),
+            p_upd_to: nz(u.to),
+            p_inb_from: nz(i.from),
+            p_inb_to: nz(i.to),
+            p_paid_from: nz(p.from),
+            p_paid_to: nz(p.to),
+            p_status: nz(status),
+            p_wh: nz(wh),
+            p_team: nz(team),
+            p_ref: nz(ref),
+          })
+        : await supabase.rpc("order_sale_parselink", {
+            p_paid_from: nz(p.from),
+            p_paid_to: nz(p.to),
+            p_status: nz(status),
+            p_team: nz(team),
+            p_ref: nz(ref),
+          });
+    if (res.error) {
+      setError(res.error.message);
+      setRows([]);
+    } else {
+      setError("");
+      setRows(res.data || []);
+    }
+    setLoading(false);
+  };
+  useEffect(() => {
+    if (supabase) load();
+  }, [kind, paid, inb, upd, status, wh, team, ref]);
+  useEffect(
+    () => setPage(0),
+    [kind, sub, paid, inb, upd, status, wh, team, ref, pageSize],
+  );
+  const switchKind = (k) => {
+    setKind(k);
+    setStatus("");
+    setWh("");
+    setTeam("");
+    setRef("");
+    setSub("sale");
+    setUpd(EMPTY_DATE_RANGE);
+    setInb(k === "shipment" ? OS_TODAY : EMPTY_DATE_RANGE);
+    setPaid(k === "parselink" ? OS_TODAY : EMPTY_DATE_RANGE);
+  };
+  const isShip = kind === "shipment";
+  const totalFee = rows.reduce(
+    (a, r) => a + Number(isShip ? r.freight_fee : r.total) || 0,
+    0,
+  );
+  const totalPaid = rows.reduce((a, r) => a + (Number(r.paid_amount) || 0), 0);
+  const totalCbm = rows.reduce((a, r) => a + (Number(r.cbm) || 0), 0);
+  const custSet = new Set(rows.map((r) => r.customer_id));
+  const refSet = new Set(rows.map((r) => r.referral_code).filter(Boolean));
+  const groups = (() => {
+    const m = new Map();
+    rows.forEach((r) => {
+      const k = r.referral_code || "—";
+      const g = m.get(k) || {
+        code: k,
+        team: r.team || "",
+        customers: new Set(),
+        orders: 0,
+        fee: 0,
+        paid: 0,
+        cbm: 0,
+      };
+      g.customers.add(r.customer_id);
+      g.orders += 1;
+      g.fee += Number(isShip ? r.freight_fee : r.total) || 0;
+      g.paid += Number(r.paid_amount) || 0;
+      g.cbm += Number(r.cbm) || 0;
+      m.set(k, g);
+    });
+    return [...m.values()].sort((a, b) => b.fee - a.fee);
+  })();
+  const list = sub === "sale" ? rows : groups;
+  const pageCount = Math.max(1, Math.ceil(list.length / pageSize));
+  const curPage = Math.min(page, pageCount - 1);
+  const paged = list.slice(curPage * pageSize, curPage * pageSize + pageSize);
+  const skCols = Array.from({ length: 9 }, (_, i) => ({ key: `c${i}` }));
+  const hasFilter = !!(
+    status ||
+    wh ||
+    team ||
+    ref ||
+    inb.preset ||
+    inb.from ||
+    upd.preset ||
+    upd.from ||
+    paid.preset ||
+    paid.from
+  );
+  const clear = () => {
+    setStatus("");
+    setWh("");
+    setTeam("");
+    setRef("");
+    setInb(EMPTY_DATE_RANGE);
+    setUpd(EMPTY_DATE_RANGE);
+    setPaid(EMPTY_DATE_RANGE);
+  };
+  const stamp = (iso) =>
+    iso ? (
+      <div>
+        <div className="font-bold">{osDay(iso)}</div>
+        <div className="text-xs font-medium text-slate-500">
+          {new Date(iso).toLocaleTimeString("en-US", {
+            timeZone: "Asia/Phnom_Penh",
+            hour: "2-digit",
+            minute: "2-digit",
+          })}{" "}
+          · {timeAgoLabel(iso)}
+        </div>
+      </div>
+    ) : (
+      "—"
+    );
+  const download = () => {
+    const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    let head, body;
+    if (sub === "referral") {
+      head = [
+        "Referral code",
+        "Team",
+        "Customers",
+        "Orders",
+        ...(isShip
+          ? ["Total CBM", "Total shipping fee", "Total paid"]
+          : ["Total"]),
+      ];
+      body = groups.map((g) => [
+        g.code,
+        g.team,
+        g.customers.size,
+        g.orders,
+        ...(isShip
+          ? [g.cbm.toFixed(3), g.fee.toFixed(2), g.paid.toFixed(2)]
+          : [g.fee.toFixed(2)]),
+      ]);
+    } else if (isShip) {
+      head = [
+        "Tracking number",
+        "Paid at",
+        "Inbound at",
+        "Updated at",
+        "Customer ID",
+        "Customer",
+        "Phone",
+        "Referral code",
+        "Warehouse",
+        "Status",
+        "Total CBM",
+        "Total shipping fee",
+        "Total paid",
+      ];
+      body = rows.map((r) => [
+        r.tk,
+        osDay(r.paid_at, true),
+        osDay(r.inbound_at, true),
+        osDay(r.updated_at, true),
+        r.customer_code,
+        r.customer_name,
+        r.customer_phone,
+        r.referral_code,
+        r.warehouse_name || r.warehouse,
+        statusLabel(r.status),
+        Number(r.cbm || 0).toFixed(3),
+        Number(r.freight_fee || 0).toFixed(2),
+        Number(r.paid_amount || 0).toFixed(2),
+      ]);
+    } else {
+      head = [
+        "Order ID",
+        "Paid at",
+        "Updated at",
+        "Customer ID",
+        "Customer",
+        "Phone",
+        "Shipping method",
+        "Referral code",
+        "Status",
+        "Total",
+      ];
+      body = rows.map((r) => [
+        r.order_id,
+        osDay(r.paid_at, true),
+        osDay(r.updated_at, true),
+        r.customer_code,
+        r.customer_name,
+        r.customer_phone,
+        r.shipping_method,
+        r.referral_code,
+        statusLabel(r.status),
+        Number(r.total || 0).toFixed(2),
+      ]);
+    }
+    const csv =
+      "\ufeff" + [head, ...body].map((r) => r.map(q).join(",")).join("\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(
+      new Blob([csv], { type: "text/csv;charset=utf-8" }),
+    );
+    a.download = `order-sale-${kind}-${sub}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  const Kpi = ({ icon: I, tint, label, value, hint }) => (
+    <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <span
+        className="grid h-11 w-11 shrink-0 place-items-center rounded-xl"
+        style={{ background: tint + "1a", color: tint }}
+      >
+        <I size={20} />
+      </span>
+      <div className="min-w-0">
+        <div className="text-xs font-semibold text-slate-500">{label}</div>
+        <div className="text-2xl font-extrabold text-slate-950">
+          {loading ? <Skeleton className="mt-1 h-6 w-20" /> : value}
+        </div>
+        {hint && !loading && (
+          <div className="text-[11px] text-slate-500">{hint}</div>
+        )}
+      </div>
+    </div>
+  );
+  const th =
+    "whitespace-nowrap px-3 py-3 text-[12px] font-bold uppercase tracking-wide text-slate-600";
+  const td =
+    "whitespace-nowrap px-3 py-3.5 text-[14px] font-semibold text-slate-950";
+  const chip = (r) =>
+    isShip ? (
+      <StatusBadge label={r.status} />
+    ) : (
+      <CnStatusBadge status={r.status} />
+    );
+  // Opens the detail in a new tab (same as Packages / Parse Link Orders pages).
+  const openRow = (href) => (e) => {
+    if (e?.target?.closest?.("a,button,input,select,textarea,label")) return;
+    if (window.getSelection && String(window.getSelection())) return;
+    window.open(href, "_blank", "noopener,noreferrer");
+  };
+  const statusLabel = (v) =>
+    isShip ? TK_STAGE_DISPLAY[v] || v : cnStageLabel(v);
+  const plStatuses = [...CN_ORDER_STATUS_FLOW, CN_ORDER_TERMINAL];
+  // Shipping fee marked like the other pages: green Paid / red Unpaid under the amount.
+  const feeCell = (r) => {
+    const f = shippingFeeOf(r);
+    if (f.state === "none") return osMoney(r.freight_fee);
+    const ok = f.state === "paid";
+    return (
+      <div className="leading-tight">
+        <div
+          className={`font-bold ${ok ? "text-[#16A34A]" : "text-[#DC2626]"}`}
+        >
+          {osMoney(ok ? f.total : f.due)}
+        </div>
+        <div
+          className={`text-[11px] font-semibold ${ok ? "text-[#16A34A]" : "text-[#DC2626]"}`}
+        >
+          {ok ? "Paid" : "Unpaid"}
+        </div>
+      </div>
+    );
+  };
+  const cust = (r) => (
+    <div>
+      <div className="font-bold">
+        {r.customer_name || "—"}{" "}
+        <span className="text-xs font-medium text-slate-500">
+          {r.customer_code}
+        </span>
+      </div>
+      {r.customer_phone && (
+        <div className="text-xs font-medium text-slate-500">
+          {r.customer_phone}
+        </div>
+      )}
+    </div>
+  );
+  const subBtn = (k, label, n) => (
+    <button
+      key={k}
+      type="button"
+      onClick={() => setSub(k)}
+      className={`-mb-px flex items-center gap-2 border-b-2 px-1 pb-2.5 text-sm font-bold ${sub === k ? "border-indigo-600 text-indigo-700" : "border-transparent text-slate-500 hover:text-slate-800"}`}
+    >
+      {label}
+      {n != null && !loading && (
+        <span className="rounded-full bg-slate-100 px-2 text-xs text-slate-600">
+          {n}
+        </span>
+      )}
+    </button>
+  );
+  const kindBtn = (k, label) => (
+    <button
+      key={k}
+      type="button"
+      onClick={() => switchKind(k)}
+      className={`-mb-px border-b-2 px-1 pb-3 text-base font-bold ${kind === k ? "border-indigo-600 text-indigo-700" : "border-transparent text-slate-500 hover:text-slate-800"}`}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <div className="w-full min-w-0">
+      {!embedded && (
+        <h1 className="cb-page-title text-3xl font-extrabold tracking-tight text-slate-900">
+          Order Sale Report
+        </h1>
+      )}
+      <div className="flex gap-6 border-b border-slate-200">
+        {kindBtn("shipment", "Shipment Order")}
+        {kindBtn("parselink", "Parse-Link Order")}
+      </div>
+      {error && (
+        <p className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">
+          {error}
+        </p>
+      )}
+      <div
+        className={`mt-4 grid gap-3 ${isShip ? "sm:grid-cols-2 lg:grid-cols-3" : "sm:grid-cols-2 lg:grid-cols-4"}`}
+      >
+        {isShip ? (
+          <>
+            <Kpi
+              icon={Icons.Truck}
+              tint="#4f46e5"
+              label="Total Shipping Fee"
+              value={osMoney(totalFee)}
+            />
+            <Kpi
+              icon={Icons.CreditCard}
+              tint="#059669"
+              label="Total Paid"
+              value={osMoney(totalPaid)}
+            />
+            <Kpi
+              icon={Icons.Box}
+              tint="#9333ea"
+              label="Total CBM"
+              value={totalCbm.toFixed(3)}
+            />
+            <Kpi
+              icon={Icons.Users}
+              tint="#a855f7"
+              label="Total Customers"
+              value={custSet.size}
+            />
+            <Kpi
+              icon={Icons.ClipboardList}
+              tint="#ea580c"
+              label="Total Order"
+              value={rows.length}
+            />
+            <Kpi
+              icon={Icons.UserPlus}
+              tint="#db2777"
+              label="Total Referral"
+              value={refSet.size}
+            />
+          </>
+        ) : (
+          <>
+            <Kpi
+              icon={Icons.DollarSign}
+              tint="#4f46e5"
+              label="Total Payment"
+              value={osMoney(totalFee)}
+            />
+            <Kpi
+              icon={Icons.Users}
+              tint="#a855f7"
+              label="Total Customers"
+              value={custSet.size}
+            />
+            <Kpi
+              icon={Icons.ClipboardList}
+              tint="#ea580c"
+              label="Total Order"
+              value={rows.length}
+            />
+            <Kpi
+              icon={Icons.UserPlus}
+              tint="#db2777"
+              label="Total Referral"
+              value={refSet.size}
+            />
+          </>
+        )}
+      </div>
+      <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="flex gap-6 border-b border-slate-100">
+          {subBtn("sale", "Order Sale", rows.length)}
+          {subBtn("referral", "Summary By Referral", groups.length)}
+        </div>
+        <div className="mt-4 flex flex-wrap items-center gap-2.5">
+          {isShip && (
+            <DateRangeFilter
+              label="Updated Between"
+              value={upd}
+              onChange={setUpd}
+            />
+          )}
+          {isShip && (
+            <DateRangeFilter
+              label="Inbound Between"
+              value={inb}
+              onChange={setInb}
+            />
+          )}
+          <DateRangeFilter
+            label="Paid Between"
+            value={paid}
+            onChange={setPaid}
+          />
+          <ChipSelect
+            icon="Tag"
+            label="Status"
+            clearLabel="All Status"
+            value={status}
+            onChange={(v) => setStatus(v || "")}
+            options={(isShip ? opts.ship_status : plStatuses).map((x) => ({
+              value: x,
+              label: statusLabel(x),
+            }))}
+          />
+          {isShip && (
+            <ChipSelect
+              icon="Warehouse"
+              label="Warehouse"
+              clearLabel="All Warehouses"
+              value={wh}
+              onChange={(v) => setWh(v || "")}
+              options={opts.warehouses.map((w) => ({
+                value: w.code,
+                label: w.name || w.code,
+              }))}
+            />
+          )}
+          <ChipSelect
+            icon="Users"
+            label="Sale Team"
+            clearLabel="All Teams"
+            value={team}
+            onChange={(v) => setTeam(v || "")}
+            options={opts.teams.map((t) => ({ value: t, label: t }))}
+          />
+          <ChipSelect
+            icon="UserCheck"
+            label="Referral"
+            clearLabel="All Referrals"
+            value={ref}
+            onChange={(v) => setRef(v || "")}
+            options={opts.referrals.map((r) => ({
+              value: r.code,
+              label: r.code,
+            }))}
+          />
+          {hasFilter && (
+            <button
+              type="button"
+              onClick={clear}
+              className="inline-flex h-11 items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-4 text-sm font-bold text-red-600"
+            >
+              <Icons.X size={15} /> Clear
+            </button>
+          )}
+          <div className="ml-auto flex items-center gap-2">
+            <button
+              type="button"
+              onClick={download}
+              disabled={loading || !rows.length}
+              className="inline-flex h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-bold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+            >
+              <Icons.Download size={16} /> Download
+            </button>
+            <button
+              type="button"
+              title="Refresh"
+              aria-label="Refresh"
+              onClick={load}
+              className="grid h-11 w-11 place-items-center rounded-xl border border-slate-200 bg-white text-slate-800 hover:bg-slate-50"
+            >
+              <Icons.RefreshCw
+                size={16}
+                className={loading ? "animate-spin" : ""}
+              />
+            </button>
+          </div>
+        </div>
+        <div className="mt-4 overflow-hidden rounded-xl border border-slate-200">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[1050px] text-left">
+              <thead className="bg-slate-50">
+                {sub === "referral" ? (
+                  <tr>
+                    {[
+                      "Referral code",
+                      "Sale Team",
+                      "Customers",
+                      "Orders",
+                      ...(isShip
+                        ? ["Total CBM", "Total shipping fee", "Total paid"]
+                        : ["Total"]),
+                    ].map((h) => (
+                      <th key={h} className={th}>
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                ) : isShip ? (
+                  <tr>
+                    {[
+                      "Inbound at",
+                      "Updated at",
+                      "Tracking number",
+                      "Customer",
+                      "Referral code",
+                      "Warehouse",
+                      "Status",
+                      "Total CBM",
+                      "Total shipping fee",
+                    ].map((h) => (
+                      <th key={h} className={th}>
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                ) : (
+                  <tr>
+                    {[
+                      "Paid at",
+                      "Updated at",
+                      "Order ID",
+                      "Customer",
+                      "Shipping method",
+                      "Referral code",
+                      "Status",
+                      "Total",
+                    ].map((h) => (
+                      <th key={h} className={th}>
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                )}
+              </thead>
+              <tbody>
+                {loading ? (
+                  <SkeletonTableRows columns={skCols} rows={8} />
+                ) : sub === "referral" ? (
+                  paged.map((g) => (
+                    <tr
+                      key={g.code}
+                      className="border-t border-slate-100 hover:bg-slate-50/60"
+                    >
+                      <td className={`${td} font-bold`}>
+                        {g.code === "—" ? "No referral" : g.code}
+                      </td>
+                      <td className={td}>{g.team || "—"}</td>
+                      <td className={td}>{g.customers.size}</td>
+                      <td className={td}>{g.orders}</td>
+                      {isShip ? (
+                        <>
+                          <td className={td}>{g.cbm.toFixed(3)} m³</td>
+                          <td className={td}>{osMoney(g.fee)}</td>
+                          <td className={td}>{osMoney(g.paid)}</td>
+                        </>
+                      ) : (
+                        <td className={td}>{osMoney(g.fee)}</td>
+                      )}
+                    </tr>
+                  ))
+                ) : isShip ? (
+                  paged.map((r) => (
+                    <tr
+                      key={r.tk}
+                      onClick={openRow(`/packages/${encodeURIComponent(r.tk)}`)}
+                      className="cursor-pointer border-t border-slate-100 hover:bg-blue-50/40"
+                    >
+                      <td className={td}>{stamp(r.inbound_at)}</td>
+                      <td className={td}>{stamp(r.updated_at)}</td>
+                      <td className={`${td} font-mono`}>
+                        <HoverCopy value={r.tk} label="Copy tracking number">
+                          <Link
+                            to={`/packages/${encodeURIComponent(r.tk)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-semibold text-slate-900 hover:underline"
+                          >
+                            {r.tk}
+                          </Link>
+                        </HoverCopy>
+                      </td>
+                      <td className={td}>{cust(r)}</td>
+                      <td className={td}>{r.referral_code || "—"}</td>
+                      <td className={td}>
+                        {r.warehouse_name || r.warehouse || "—"}
+                      </td>
+                      <td className={td}>{chip(r)}</td>
+                      <td className={td}>
+                        {Number(r.cbm) > 0
+                          ? `${Number(r.cbm).toFixed(3)} m³`
+                          : "—"}
+                      </td>
+                      <td className={td}>{feeCell(r)}</td>
+                    </tr>
+                  ))
+                ) : (
+                  paged.map((r) => (
+                    <tr
+                      key={r.order_id}
+                      onClick={openRow(
+                        `/cn-orders/${encodeURIComponent(r.order_id)}`,
+                      )}
+                      className="cursor-pointer border-t border-slate-100 hover:bg-blue-50/40"
+                    >
+                      <td className={td}>{osDay(r.paid_at, true)}</td>
+                      <td className={td}>{osDay(r.updated_at, true)}</td>
+                      <td className={`${td} font-mono`}>
+                        <HoverCopy value={r.order_id} label="Copy order ID">
+                          <Link
+                            to={`/cn-orders/${encodeURIComponent(r.order_id)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-semibold text-slate-900 hover:underline"
+                          >
+                            {r.order_id}
+                          </Link>
+                        </HoverCopy>
+                      </td>
+                      <td className={td}>{cust(r)}</td>
+                      <td className={td}>{r.shipping_method || "—"}</td>
+                      <td className={td}>{r.referral_code || "—"}</td>
+                      <td className={td}>{chip(r)}</td>
+                      <td className={td}>{osMoney(r.total)}</td>
+                    </tr>
+                  ))
+                )}
+                {!loading && list.length === 0 && (
+                  <tr>
+                    <td
+                      colSpan={9}
+                      className="px-4 py-12 text-center text-slate-400"
+                    >
+                      No data for this filter.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          {loading ? (
+            <div className="flex items-center justify-end border-t border-slate-100 px-4 py-3">
+              <Skeleton className="h-3 w-40" />
+            </div>
+          ) : (
+            <PaginationBar
+              page={curPage}
+              pageCount={pageCount}
+              total={list.length}
+              shown={paged.length}
+              onPage={setPage}
+              pageSize={pageSize}
+              onPageSize={(n) => setPageSize(n)}
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ClaimActionMenu({ items, disabled }) {
   const [pos, setPos] = useState(null);
   const btn = useRef(null);
@@ -102616,6 +103388,14 @@ const BO_REPORTS = [
     desc: "Top ups, Parse Link and shipping income, refunds, wallet balance and daily top up vs spending.",
   },
   {
+    key: "order_sale",
+    group: "Financial",
+    title: "Order Sale Report",
+    icon: "ClipboardList",
+    tone: "#4f46e5",
+    desc: "Shipment and Parse Link sales with referral, team, warehouse and status filters, a summary by referral and a download.",
+  },
+  {
     key: "orders",
     group: "Financial",
     title: "Order Completed",
@@ -102881,6 +103661,7 @@ const BO_REPORT_PERM = {
   orders: "order_completed.view",
   unpaid: "report.unpaid",
   aging: "report.aging",
+  order_sale: "report.order_sale",
   wallet: "report.wallet",
   operations: "report.operations",
   stock: "report.stock",
@@ -102960,6 +103741,7 @@ function BusinessOverviewPage() {
       tab === "orders" ||
       tab === "commissions" ||
       tab === "aging" ||
+      tab === "order_sale" ||
       BO_LIST_KINDS.includes(tab)
     )
       return;
@@ -103034,29 +103816,33 @@ function BusinessOverviewPage() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {tab !== "commissions" &&
-              !["unpaid", "stock", "cash", "aging"].includes(tab) && (
+              !["unpaid", "stock", "cash", "aging", "order_sale"].includes(
+                tab,
+              ) && (
                 <DateRangeFilter
                   label="Period"
                   value={range}
                   onChange={setRange}
                 />
               )}
-            {tab !== "commissions" && tab !== "aging" && (
-              <button
-                type="button"
-                title="Refresh"
-                aria-label="Refresh"
-                disabled={rSpin}
-                onClick={rClick}
-                className="cbx-chip justify-center"
-                style={{ width: 44, padding: 0 }}
-              >
-                <Icons.RefreshCw
-                  size={16}
-                  className={rSpin ? "animate-spin" : ""}
-                />
-              </button>
-            )}
+            {tab !== "commissions" &&
+              tab !== "aging" &&
+              tab !== "order_sale" && (
+                <button
+                  type="button"
+                  title="Refresh"
+                  aria-label="Refresh"
+                  disabled={rSpin}
+                  onClick={rClick}
+                  className="cbx-chip justify-center"
+                  style={{ width: 44, padding: 0 }}
+                >
+                  <Icons.RefreshCw
+                    size={16}
+                    className={rSpin ? "animate-spin" : ""}
+                  />
+                </button>
+              )}
           </div>
         </div>
       ) : (
@@ -103080,6 +103866,8 @@ function BusinessOverviewPage() {
         <SaleCommissionsPage embedded />
       ) : tab === "aging" ? (
         <AgingParcelsPage embedded />
+      ) : tab === "order_sale" ? (
+        <OrderSaleReportPage embedded />
       ) : tab === "orders" ? (
         <OrderCompletedTab from={from} to={to} nonce={ocNonce} />
       ) : BO_LIST_KINDS.includes(tab) ? (
