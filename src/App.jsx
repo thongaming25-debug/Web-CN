@@ -5510,6 +5510,11 @@ const visInterval = (fn, ms) =>
 //  1.44.3 (2026-12-25) Packages / Inbound Origin / Outbound Origin / Sorting: row trash button replaced by sticky ⋮ Action menu (Open details, Delete) like Customers
 //  1.44.4 (2026-12-25) Order Sale Report: statuses use the shared badges/names (Shipment + Parse Link) and rows open Package / Parse Link order detail in a new tab
 //  1.44.5 (2026-12-25) Order Sale Report: filters use the shared ChipSelect dropdown (Status, Warehouse, Sale Team, Referral)
+//  1.45.0 (2026-12-25) Customs Inspection badge for goods held at Outbound Origin in Packages/Inbound/Outbound lists and the Order Sale Report (status itself unchanged; new filter option)
+//  1.45.1 (2026-12-25) Parse Link order Package tab: goods charged by KG (Small CBM by KG / Weight Only) show KG package, weight card and KG costing instead of CBM
+//  1.45.2 (2026-12-25) Order Sale Report layout polish: right-aligned numbers, lighter type, Download/Refresh beside the tabs, Size S/M/L and KG shown in Total CBM instead of a dash
+//  1.46.0 (2026-12-25) Admin tables: Customer Value type style everywhere (semibold dark cells, bold headers)
+//  1.46.1 (2026-12-25) Dark mode: table cells (text-slate-950/800 etc.) readable in Customer Value and other tables
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -5581,7 +5586,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.44.5";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.46.1";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -18287,6 +18292,7 @@ const CN_ONLY_STATUSES = new Set([
   "Intransit",
   "Arrive Destination",
   "Shipping to China WH",
+  "Customs Inspection",
 ]);
 const AIR_UNAMBIGUOUS_STATUSES = new Set([
   "Received at Indonesia Warehouse",
@@ -40169,24 +40175,21 @@ function detailPackageRow(
     typeLabel:
       sizeClass && sizeClass !== "OVER"
         ? "CUSTOM package"
-        : p?.pricing_method === "Weight Only" || wb
+        : byKg || wb
           ? "KG package"
           : "CBM package",
     customRate: !!p?.freight_overridden,
     hasSize: hasSize || !!kgCosting,
-    sizeText: wb
-      ? `${wb.kg} kg`
-      : byKg && kgVal > 0 && !hasDims
-        ? `${kgVal} kg`
-        : null,
+    sizeText: wb ? `${wb.kg} kg` : byKg && kgVal > 0 ? `${kgVal} kg` : null,
     qty: quantity,
-    dims: hasDims && !wb ? `${l} x ${w} x ${h} cm` : null,
+    dims:
+      hasDims && !wb && !(byKg && kgVal > 0) ? `${l} x ${w} x ${h} cm` : null,
     box: wb
       ? { l: 0, w: 0, h: 0, weight: wb.kg, cbm: null, byWeight: wb }
-      : hasDims
-        ? { l, w, h, weight: p?.weight_kg ?? p?.weight, cbm: cbmNum }
-        : byKg && kgVal > 0
-          ? { l: 0, w: 0, h: 0, weight: kgVal, cbm: null }
+      : byKg && kgVal > 0
+        ? { l: 0, w: 0, h: 0, weight: kgVal, cbm: null }
+        : hasDims
+          ? { l, w, h, weight: p?.weight_kg ?? p?.weight, cbm: cbmNum }
           : null,
     costing:
       sizeClass && sizeClass !== "OVER"
@@ -84731,7 +84734,7 @@ function CnOrderDetailPage() {
           supabase
             .from("packages")
             .select(
-              "tk,status,shelf_number,freight_fee,paid_amount,paid_at,updated_at,package_type,size_class,length_cm,width_cm,height_cm,cbm,package_count,freight_overridden,extra_parcels",
+              "tk,status,shelf_number,freight_fee,paid_amount,paid_at,updated_at,package_type,size_class,length_cm,width_cm,height_cm,cbm,package_count,freight_overridden,extra_parcels,weight_kg,weight,pricing_method,rate,cargo_type,customer_id",
             )
             .eq("cn_order_id", data.id),
           // "Request Shipping Payment" flag (needs cn-ship-pay-request.sql;
@@ -84776,6 +84779,12 @@ function CnOrderDetailPage() {
               package_count: m.package_count,
               freight_overridden: m.freight_overridden,
               extra_parcels: m.extra_parcels || null,
+              weight_kg: m.weight_kg ?? x.weight_kg,
+              weight: m.weight ?? x.weight,
+              pricing_method: m.pricing_method,
+              rate: m.rate,
+              cargo_type: m.cargo_type,
+              customer_id: m.customer_id ?? x.customer_id,
             }
           : x;
       });
@@ -101495,8 +101504,8 @@ function OrderSaleReportPage({ embedded }) {
   const stamp = (iso) =>
     iso ? (
       <div>
-        <div className="font-bold">{osDay(iso)}</div>
-        <div className="text-xs font-medium text-slate-500">
+        <div className="font-semibold text-slate-900">{osDay(iso)}</div>
+        <div className="text-xs font-normal text-slate-500">
           {new Date(iso).toLocaleTimeString("en-US", {
             timeZone: "Asia/Phnom_Penh",
             hour: "2-digit",
@@ -101617,12 +101626,18 @@ function OrderSaleReportPage({ embedded }) {
     </div>
   );
   const th =
-    "whitespace-nowrap px-3 py-3 text-[12px] font-bold uppercase tracking-wide text-slate-600";
+    "whitespace-nowrap px-4 py-3 text-[11.5px] font-semibold uppercase tracking-wider text-slate-500";
+  const thr = `${th} text-right`;
   const td =
-    "whitespace-nowrap px-3 py-3.5 text-[14px] font-semibold text-slate-950";
+    "whitespace-nowrap px-4 py-3.5 align-middle text-[15px] font-semibold text-slate-950";
+  const tdr = `${td} text-right tabular-nums`;
   const chip = (r) =>
     isShip ? (
-      <StatusBadge label={r.status} />
+      <StatusBadge
+        label={r.customs_inspection_at ? "Customs Inspection" : r.status}
+      />
+    ) : r.customs_inspection_at ? (
+      <StatusBadge label="Customs Inspection" />
     ) : (
       <CnStatusBadge status={r.status} />
     );
@@ -101633,8 +101648,17 @@ function OrderSaleReportPage({ embedded }) {
     window.open(href, "_blank", "noopener,noreferrer");
   };
   const statusLabel = (v) =>
-    isShip ? TK_STAGE_DISPLAY[v] || v : cnStageLabel(v);
-  const plStatuses = [...CN_ORDER_STATUS_FLOW, CN_ORDER_TERMINAL];
+    v === "Customs Inspection"
+      ? v
+      : isShip
+        ? TK_STAGE_DISPLAY[v] || v
+        : cnStageLabel(v);
+  const plStatuses = [
+    ...CN_ORDER_STATUS_FLOW.flatMap((x) =>
+      x === "Outbound" ? [x, "Customs Inspection"] : [x],
+    ),
+    CN_ORDER_TERMINAL,
+  ];
   // Shipping fee marked like the other pages: green Paid / red Unpaid under the amount.
   const feeCell = (r) => {
     const f = shippingFeeOf(r);
@@ -101655,16 +101679,33 @@ function OrderSaleReportPage({ embedded }) {
       </div>
     );
   };
+  // Total CBM cell: real CBM when we have it; fixed-size boxes (S/M/L) and KG-priced goods show how they were charged instead of an empty dash.
+  const cbmCell = (r) => {
+    if (Number(r.cbm) > 0) return `${Number(r.cbm).toFixed(3)} m³`;
+    if (r.size_class && r.size_class !== "OVER")
+      return (
+        <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">
+          Size {r.size_class}
+        </span>
+      );
+    if (Number(r.weight_kg) > 0)
+      return (
+        <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">
+          {Number(r.weight_kg)} kg
+        </span>
+      );
+    return "—";
+  };
   const cust = (r) => (
     <div>
-      <div className="font-bold">
+      <div className="font-semibold text-slate-900">
         {r.customer_name || "—"}{" "}
-        <span className="text-xs font-medium text-slate-500">
+        <span className="ml-0.5 text-xs font-normal text-slate-400">
           {r.customer_code}
         </span>
       </div>
       {r.customer_phone && (
-        <div className="text-xs font-medium text-slate-500">
+        <div className="text-xs font-normal text-slate-500">
           {r.customer_phone}
         </div>
       )}
@@ -101783,9 +101824,33 @@ function OrderSaleReportPage({ embedded }) {
         )}
       </div>
       <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="flex gap-6 border-b border-slate-100">
-          {subBtn("sale", "Order Sale", rows.length)}
-          {subBtn("referral", "Summary By Referral", groups.length)}
+        <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-100">
+          <div className="flex gap-6">
+            {subBtn("sale", "Order Sale", rows.length)}
+            {subBtn("referral", "Summary By Referral", groups.length)}
+          </div>
+          <div className="mb-2 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={download}
+              disabled={loading || !rows.length}
+              className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+            >
+              <Icons.Download size={16} /> Download
+            </button>
+            <button
+              type="button"
+              title="Refresh"
+              aria-label="Refresh"
+              onClick={load}
+              className="grid h-10 w-10 place-items-center rounded-xl border border-slate-200 bg-white text-slate-800 hover:bg-slate-50"
+            >
+              <Icons.RefreshCw
+                size={16}
+                className={loading ? "animate-spin" : ""}
+              />
+            </button>
+          </div>
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-2.5">
           {isShip && (
@@ -101859,28 +101924,6 @@ function OrderSaleReportPage({ embedded }) {
               <Icons.X size={15} /> Clear
             </button>
           )}
-          <div className="ml-auto flex items-center gap-2">
-            <button
-              type="button"
-              onClick={download}
-              disabled={loading || !rows.length}
-              className="inline-flex h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-bold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
-            >
-              <Icons.Download size={16} /> Download
-            </button>
-            <button
-              type="button"
-              title="Refresh"
-              aria-label="Refresh"
-              onClick={load}
-              className="grid h-11 w-11 place-items-center rounded-xl border border-slate-200 bg-white text-slate-800 hover:bg-slate-50"
-            >
-              <Icons.RefreshCw
-                size={16}
-                className={loading ? "animate-spin" : ""}
-              />
-            </button>
-          </div>
         </div>
         <div className="mt-4 overflow-hidden rounded-xl border border-slate-200">
           <div className="overflow-x-auto">
@@ -101896,8 +101939,8 @@ function OrderSaleReportPage({ embedded }) {
                       ...(isShip
                         ? ["Total CBM", "Total shipping fee", "Total paid"]
                         : ["Total"]),
-                    ].map((h) => (
-                      <th key={h} className={th}>
+                    ].map((h, i) => (
+                      <th key={h} className={i >= 4 ? thr : th}>
                         {h}
                       </th>
                     ))}
@@ -101915,7 +101958,7 @@ function OrderSaleReportPage({ embedded }) {
                       "Total CBM",
                       "Total shipping fee",
                     ].map((h) => (
-                      <th key={h} className={th}>
+                      <th key={h} className={h.startsWith("Total") ? thr : th}>
                         {h}
                       </th>
                     ))}
@@ -101932,7 +101975,7 @@ function OrderSaleReportPage({ embedded }) {
                       "Status",
                       "Total",
                     ].map((h) => (
-                      <th key={h} className={th}>
+                      <th key={h} className={h === "Total" ? thr : th}>
                         {h}
                       </th>
                     ))}
@@ -101948,7 +101991,7 @@ function OrderSaleReportPage({ embedded }) {
                       key={g.code}
                       className="border-t border-slate-100 hover:bg-slate-50/60"
                     >
-                      <td className={`${td} font-bold`}>
+                      <td className={`${td} font-semibold text-slate-900`}>
                         {g.code === "—" ? "No referral" : g.code}
                       </td>
                       <td className={td}>{g.team || "—"}</td>
@@ -101956,12 +101999,12 @@ function OrderSaleReportPage({ embedded }) {
                       <td className={td}>{g.orders}</td>
                       {isShip ? (
                         <>
-                          <td className={td}>{g.cbm.toFixed(3)} m³</td>
-                          <td className={td}>{osMoney(g.fee)}</td>
-                          <td className={td}>{osMoney(g.paid)}</td>
+                          <td className={tdr}>{g.cbm.toFixed(3)} m³</td>
+                          <td className={tdr}>{osMoney(g.fee)}</td>
+                          <td className={tdr}>{osMoney(g.paid)}</td>
                         </>
                       ) : (
-                        <td className={td}>{osMoney(g.fee)}</td>
+                        <td className={tdr}>{osMoney(g.fee)}</td>
                       )}
                     </tr>
                   ))
@@ -101974,7 +102017,7 @@ function OrderSaleReportPage({ embedded }) {
                     >
                       <td className={td}>{stamp(r.inbound_at)}</td>
                       <td className={td}>{stamp(r.updated_at)}</td>
-                      <td className={`${td} font-mono`}>
+                      <td className={td}>
                         <HoverCopy value={r.tk} label="Copy tracking number">
                           <Link
                             to={`/packages/${encodeURIComponent(r.tk)}`}
@@ -101992,12 +102035,8 @@ function OrderSaleReportPage({ embedded }) {
                         {r.warehouse_name || r.warehouse || "—"}
                       </td>
                       <td className={td}>{chip(r)}</td>
-                      <td className={td}>
-                        {Number(r.cbm) > 0
-                          ? `${Number(r.cbm).toFixed(3)} m³`
-                          : "—"}
-                      </td>
-                      <td className={td}>{feeCell(r)}</td>
+                      <td className={tdr}>{cbmCell(r)}</td>
+                      <td className={tdr}>{feeCell(r)}</td>
                     </tr>
                   ))
                 ) : (
@@ -102011,7 +102050,7 @@ function OrderSaleReportPage({ embedded }) {
                     >
                       <td className={td}>{osDay(r.paid_at, true)}</td>
                       <td className={td}>{osDay(r.updated_at, true)}</td>
-                      <td className={`${td} font-mono`}>
+                      <td className={td}>
                         <HoverCopy value={r.order_id} label="Copy order ID">
                           <Link
                             to={`/cn-orders/${encodeURIComponent(r.order_id)}`}
@@ -102027,7 +102066,7 @@ function OrderSaleReportPage({ embedded }) {
                       <td className={td}>{r.shipping_method || "—"}</td>
                       <td className={td}>{r.referral_code || "—"}</td>
                       <td className={td}>{chip(r)}</td>
-                      <td className={td}>{osMoney(r.total)}</td>
+                      <td className={tdr}>{osMoney(r.total)}</td>
                     </tr>
                   ))
                 )}
@@ -105160,6 +105199,12 @@ const PAY_STATUS = {
 // A TK always shows its real stage (like a Parse Link Order). Whether the shipping fee
 // is paid is shown by the Paid / Unpaid badge on the fee itself, not as a status.
 function pkgDisplayStatus(p) {
+  // Goods held by customs stay at Outbound Origin; only the badge changes.
+  if (
+    p?.customs_inspection_at &&
+    /^outbound( origin)?$/i.test(String(p.status || "").trim())
+  )
+    return "Customs Inspection";
   return p?.status;
 }
 const walletErr = (e) =>
@@ -139050,7 +139095,10 @@ html.cb-admin-dark .bg-mist-50\\/70,html.cb-admin-dark .bg-mist-50\\/60,html.cb-
 html.cb-admin-dark .bg-mist-100,html.cb-admin-dark .bg-slate-100{background-color:#262626!important}
 html.cb-admin-dark .bg-mist-200,html.cb-admin-dark .bg-slate-200{background-color:#333!important}
 html.cb-admin-dark .hover\\:bg-mist-50:hover,html.cb-admin-dark .hover\\:bg-slate-50:hover,html.cb-admin-dark .hover\\:bg-mist-100:hover,html.cb-admin-dark .hover\\:bg-slate-100:hover{background-color:#262626!important}
-html.cb-admin-dark .text-ink-900,html.cb-admin-dark .text-slate-900{color:#f5f5f5!important}
+html.cb-admin-dark .text-ink-900,html.cb-admin-dark .text-slate-900,html.cb-admin-dark .text-slate-950,html.cb-admin-dark .text-slate-800,html.cb-admin-dark .text-black{color:#f5f5f5!important}
+html.cb-admin-dark .text-slate-600,html.cb-admin-dark .text-slate-700{color:#cbd5e1!important}
+html.cb-admin-dark .cb-app main table td{color:#f1f5f9;font-weight:600}
+html.cb-admin-dark .cb-app main table th{color:#cbd5e1}
 html.cb-admin-dark .text-ink-800,html.cb-admin-dark .text-slate-800{color:#ededed!important}
 html.cb-admin-dark .text-ink-700,html.cb-admin-dark .text-slate-700{color:#d4d4d4!important}
 html.cb-admin-dark .text-ink-600,html.cb-admin-dark .text-slate-600{color:#b5b5b5!important}
@@ -139105,6 +139153,10 @@ html.cb-admin-dark .bg-ink-800,html.cb-admin-dark .bg-ink-700{background-color:#
 .cb-app main table td{padding-top:16px;padding-bottom:16px;}
 .cb-app main table td :is(.rounded-full,.rounded-md,.rounded-sm){font-weight:500;padding:2px 10px;}
 
+/* ---- Table type (Customer Value look): clear, dark, semibold cells + bold headers, every admin table ---- */
+html:not(.cb-admin-dark) .cb-app main table td{font-weight:600;color:#020617;}
+.cb-app main table th{font-weight:700;}
+.cb-app main table td :is(.text-xs,[class~="text-[11px]"],[class~="text-[12px]"]){font-weight:500;}
 `;
 
 // Keeps the browser tab title + icon in sync with Settings → Company Profile
