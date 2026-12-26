@@ -5519,6 +5519,7 @@ const visInterval = (fn, ms) =>
 //  1.48.0 (2026-12-26) Customer app Profile: customer's level badge + progress to next level (RPC customer_my_level)
 //  1.48.1 (2026-12-26) Premium level badge: metallic gradient per rank (Bronze/Silver/Gold/Platinum/Diamond) on admin and customer app
 //  1.48.2 (2026-12-26) Customer app Profile: removed Edit Profile button and Wallet/Points cards (already in menu); level card restyled like menu rows and cached so it does not reload
+//  1.48.3 (2026-12-26) Order Sale Report: cached per filter set (stale-while-revalidate) so tab switches/revisits show data instantly; skeleton only on a first load
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -5590,7 +5591,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.48.2";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.48.3";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -101530,18 +101531,63 @@ const osDay = (iso, withTime) => {
   return `${date} ${d.toLocaleTimeString("en-US", { timeZone: "Asia/Phnom_Penh", hour: "2-digit", minute: "2-digit" })}`;
 };
 
+// Stale-while-revalidate cache: every filter combination is remembered for this browser session, so switching tabs or coming back
+// shows the last rows instantly (no skeleton) and refreshes quietly; the skeleton only shows for a combination never loaded before.
+const _osCache = {};
+let _osOpts = null;
+function osRequest(kind, f) {
+  const p = resolveDateRange(f.paid),
+    i = resolveDateRange(f.inb),
+    u = resolveDateRange(f.upd);
+  const nz = (v) => v || null;
+  const isShip = kind === "shipment";
+  const fn = isShip ? "order_sale_shipments" : "order_sale_parselink";
+  const args = isShip
+    ? {
+        p_upd_from: nz(u.from),
+        p_upd_to: nz(u.to),
+        p_inb_from: nz(i.from),
+        p_inb_to: nz(i.to),
+        p_paid_from: nz(p.from),
+        p_paid_to: nz(p.to),
+        p_status: nz(f.status),
+        p_wh: nz(f.wh),
+        p_team: nz(f.team),
+        p_ref: nz(f.ref),
+      }
+    : {
+        p_paid_from: nz(p.from),
+        p_paid_to: nz(p.to),
+        p_status: nz(f.status),
+        p_team: nz(f.team),
+        p_ref: nz(f.ref),
+      };
+  return { fn, args, key: fn + JSON.stringify(args) };
+}
 function OrderSaleReportPage({ embedded }) {
   const [kind, setKind] = useState("shipment"); // shipment | parselink
   const [sub, setSub] = useState("sale"); // sale | referral
-  const [opts, setOpts] = useState({
-    referrals: [],
-    teams: [],
-    warehouses: [],
-    ship_status: [],
-    pl_status: [],
+  const [opts, setOpts] = useState(
+    _osOpts || {
+      referrals: [],
+      teams: [],
+      warehouses: [],
+      ship_status: [],
+      pl_status: [],
+    },
+  );
+  const _first = osRequest("shipment", {
+    paid: EMPTY_DATE_RANGE,
+    inb: OS_TODAY,
+    upd: EMPTY_DATE_RANGE,
+    status: "",
+    wh: "",
+    team: "",
+    ref: "",
   });
-  const [rows, setRows] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [rows, setRows] = useState(() => _osCache[_first.key] || []);
+  const [loading, setLoading] = useState(() => !_osCache[_first.key]);
+  const reqKey = useRef("");
   const [error, setError] = useState("");
   // Shipment Order opens on what was inbound today; Parse-Link on what customers paid today.
   const [paid, setPaid] = useState(EMPTY_DATE_RANGE);
@@ -101555,42 +101601,33 @@ function OrderSaleReportPage({ embedded }) {
   const [pageSize, setPageSize] = useState(15);
   useEffect(() => {
     if (supabase)
-      supabase
-        .rpc("order_sale_options")
-        .then(({ data }) => data && setOpts(data));
+      supabase.rpc("order_sale_options").then(({ data }) => {
+        if (data) {
+          _osOpts = data;
+          setOpts(data);
+        }
+      });
   }, []);
   const load = async () => {
-    setLoading(true);
-    const p = resolveDateRange(paid),
-      i = resolveDateRange(inb),
-      u = resolveDateRange(upd);
-    const nz = (v) => v || null;
-    const res =
-      kind === "shipment"
-        ? await supabase.rpc("order_sale_shipments", {
-            p_upd_from: nz(u.from),
-            p_upd_to: nz(u.to),
-            p_inb_from: nz(i.from),
-            p_inb_to: nz(i.to),
-            p_paid_from: nz(p.from),
-            p_paid_to: nz(p.to),
-            p_status: nz(status),
-            p_wh: nz(wh),
-            p_team: nz(team),
-            p_ref: nz(ref),
-          })
-        : await supabase.rpc("order_sale_parselink", {
-            p_paid_from: nz(p.from),
-            p_paid_to: nz(p.to),
-            p_status: nz(status),
-            p_team: nz(team),
-            p_ref: nz(ref),
-          });
+    const rq = osRequest(kind, { paid, inb, upd, status, wh, team, ref });
+    reqKey.current = rq.key;
+    const hit = _osCache[rq.key];
+    if (hit) {
+      setRows(hit);
+      setError("");
+      setLoading(false);
+    } else {
+      setRows([]);
+      setLoading(true);
+    }
+    const res = await supabase.rpc(rq.fn, rq.args);
+    if (reqKey.current !== rq.key) return; // a newer request replaced this one
     if (res.error) {
       setError(res.error.message);
-      setRows([]);
+      if (!hit) setRows([]);
     } else {
       setError("");
+      _osCache[rq.key] = res.data || [];
       setRows(res.data || []);
     }
     setLoading(false);
