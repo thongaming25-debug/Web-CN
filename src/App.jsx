@@ -5521,6 +5521,7 @@ const visInterval = (fn, ms) =>
 //  1.48.2 (2026-12-26) Customer app Profile: removed Edit Profile button and Wallet/Points cards (already in menu); level card restyled like menu rows and cached so it does not reload
 //  1.48.3 (2026-12-26) Order Sale Report: cached per filter set (stale-while-revalidate) so tab switches/revisits show data instantly; skeleton only on a first load
 //  1.48.4 (2026-12-26) Customer Information card + level badge cached (no reload on revisit); Tracking History shows staff email straight away (map kept per session, skeleton instead of a flashing name)
+//  1.48.5 (2026-12-26) Parse Link / Shipment detail header: actions stay on the right on narrower windows (left block shrinks, buttons wrap among themselves) instead of dropping under the title
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -5592,7 +5593,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.48.4";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.48.5";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -84212,6 +84213,7 @@ html.cb-admin-dark .cn-detail-page{--cn-surface:#1b1b1b;--cn-soft:#141414;--cn-b
 .cn-detail-title{font-size:28px;font-weight:750;line-height:1.3;letter-spacing:-.025em;overflow-wrap:anywhere}
 .cn-detail-eyebrow{font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--cn-muted)}
 .cn-detail-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;max-width:100%}
+@media(min-width:900px){.cn-detail-header{flex-wrap:nowrap}.cn-detail-header>div:first-child{flex:1 1 280px;min-width:0}.cn-detail-header>.cn-detail-actions{flex:0 1 auto;max-width:66%}}
 .cn-detail-page .cn-detail-actions>button,.cn-detail-page .cn-detail-actions>div>button{height:38px;border-radius:8px}
 .cn-detail-button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;padding:7px 12px;border:1px solid var(--cn-border);border-radius:8px;background:var(--cn-surface);color:var(--cn-text);font-size:13px;font-weight:600}
 .cn-detail-button:hover{background:var(--cn-soft)}
