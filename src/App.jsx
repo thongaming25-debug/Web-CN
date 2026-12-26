@@ -5520,6 +5520,7 @@ const visInterval = (fn, ms) =>
 //  1.48.1 (2026-12-26) Premium level badge: metallic gradient per rank (Bronze/Silver/Gold/Platinum/Diamond) on admin and customer app
 //  1.48.2 (2026-12-26) Customer app Profile: removed Edit Profile button and Wallet/Points cards (already in menu); level card restyled like menu rows and cached so it does not reload
 //  1.48.3 (2026-12-26) Order Sale Report: cached per filter set (stale-while-revalidate) so tab switches/revisits show data instantly; skeleton only on a first load
+//  1.48.4 (2026-12-26) Customer Information card + level badge cached (no reload on revisit); Tracking History shows staff email straight away (map kept per session, skeleton instead of a flashing name)
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -5591,7 +5592,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.48.3";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.48.4";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -19107,16 +19108,32 @@ function InfoGrid({ items }) {
 // cache it. Works for old rows too. Unknown actors ("System", etc.) are
 // shown unchanged, and so is anything while the lookup is still loading.
 // ------------------------------------------------------------
-let _staffEmailMap = null;
+// The map is kept for the browser session (sessionStorage) so a name never flashes before its email on a later visit/refresh.
+const _STAFF_MAP_KEY = "jz_staff_email_map";
+let _staffEmailMap = (() => {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(_STAFF_MAP_KEY) || "null");
+    return v && typeof v === "object" ? v : null;
+  } catch {
+    return null;
+  }
+})();
 let _staffEmailLoading = false;
+let _staffEmailFetched = false;
 const _staffEmailSubs = new Set();
 function _finishStaffEmailLoad(map) {
   _staffEmailMap = map;
   _staffEmailLoading = false;
+  try {
+    sessionStorage.setItem(_STAFF_MAP_KEY, JSON.stringify(map));
+  } catch {
+    /* ignore */
+  }
   _staffEmailSubs.forEach((fn) => fn());
 }
 function loadStaffEmailMap() {
-  if (_staffEmailMap || _staffEmailLoading || !supabase) return;
+  if (_staffEmailFetched || _staffEmailLoading || !supabase) return;
+  _staffEmailFetched = true;
   _staffEmailLoading = true;
   supabase
     .from("users")
@@ -19124,6 +19141,7 @@ function loadStaffEmailMap() {
     .then(
       ({ data, error }) => {
         const map = {};
+        if (error) _staffEmailFetched = false; // e.g. not signed in yet: try again later
         if (!error)
           (data || []).forEach((u) => {
             const k = String(u?.name || "")
@@ -19177,9 +19195,14 @@ function Timeline({ steps }) {
         const done = step.state === "done";
         const active = step.state === "active";
         const isLast = i === steps.length - 1;
-        const meta = [step.time, step.proceedBy && emailOf(step.proceedBy)]
+        const actorReady = _staffEmailReady();
+        const meta = [
+          step.time,
+          step.proceedBy && actorReady && emailOf(step.proceedBy),
+        ]
           .filter(Boolean)
           .join(" · ");
+        const actorPending = !!step.proceedBy && !actorReady;
         return (
           <div key={step.label} className="flex gap-4">
             <div className="flex flex-col items-center">
@@ -19207,7 +19230,12 @@ function Timeline({ steps }) {
                 {step.label}
               </p>
               {(done || active) && (meta || active) && (
-                <p className="mt-0.5 text-sm text-slate-600">{meta || "—"}</p>
+                <p className="mt-0.5 text-sm text-slate-600">
+                  {meta || (actorPending ? "" : "—")}
+                  {actorPending && (
+                    <span className="ml-1 inline-block h-3 w-40 animate-pulse rounded bg-slate-200 align-middle" />
+                  )}
+                </p>
               )}
             </div>
           </div>
@@ -38556,12 +38584,15 @@ function PrintLabelModal({ open, onClose, pkg, custId, custName }) {
 // Compact "Customer Details" card for the TK detail sidebar — phone,
 // email, default receiving address and a quick package count, fetched
 // straight from `customers` / `customer_addresses` by customer_id.
+// Last known Customer Information per customer (this browser session): reopening a detail page shows it instantly
+// and refreshes quietly in the background, so the card never flashes a skeleton again.
+const _custCardCache = {};
 function CustomerDetailsCard({ customerId }) {
-  const [info, setInfo] = useState(null); // null = loading, false = nothing to show
+  const [info, setInfo] = useState(() => _custCardCache[customerId] ?? null); // null = loading, false = nothing to show
 
   useEffect(() => {
     let alive = true;
-    setInfo(null);
+    setInfo(_custCardCache[customerId] ?? null);
     if (!supabase || !customerId) {
       setInfo(false);
       return;
@@ -38585,6 +38616,12 @@ function CustomerDetailsCard({ customerId }) {
           .eq("customer_id", customerId),
       ]);
       if (!alive) return;
+      if (cust)
+        _custCardCache[customerId] = {
+          ...cust,
+          address: addrs?.[0] || null,
+          pkgCount: count ?? 0,
+        };
       setInfo(
         cust
           ? { ...cust, address: addrs?.[0] || null, pkgCount: count ?? 0 }
@@ -41612,6 +41649,9 @@ function PackageDetail() {
     };
   }, [tk, loadDbHistory]);
 
+  useEffect(() => {
+    loadStaffEmailMap();
+  }, []); // warm the staff name→email map before Tracking History opens
   const sourceRecord = livePackage || registryRecord;
   const data = sourceRecord ? { ...baseline, ...sourceRecord } : baseline;
   const timeline = getTimeline(tk); // logic uses this (real stages only)
@@ -100621,17 +100661,19 @@ function LevelPill({ name, rank, size = "sm", title }) {
 }
 
 // Level badge (Bronze / Silver / Gold…) used on the customer detail page, customer cards and the Customer Value list.
+const _custLevelCache = {};
 function CustomerLevelBadge({ customerId, className = "" }) {
-  const [lv, setLv] = useState(null);
+  const [lv, setLv] = useState(() => _custLevelCache[customerId] || null);
   useEffect(() => {
     let alive = true;
-    setLv(null);
+    setLv(_custLevelCache[customerId] || null);
     if (!supabase || !customerId) return undefined;
     (async () => {
       try {
         const { data } = await supabase.rpc("customer_level_of", {
           p_customer: customerId,
         });
+        if (data && data.level_name) _custLevelCache[customerId] = data;
         if (alive) setLv(data && data.level_name ? data : null);
       } catch {
         /* badge is optional */
