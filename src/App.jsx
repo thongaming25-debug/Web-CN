@@ -5515,6 +5515,10 @@ const visInterval = (fn, ms) =>
 //  1.45.2 (2026-12-25) Order Sale Report layout polish: right-aligned numbers, lighter type, Download/Refresh beside the tabs, Size S/M/L and KG shown in Total CBM instead of a dash
 //  1.46.0 (2026-12-25) Admin tables: Customer Value type style everywhere (semibold dark cells, bold headers)
 //  1.46.1 (2026-12-25) Dark mode: table cells (text-slate-950/800 etc.) readable in Customer Value and other tables
+//  1.47.0 (2026-12-26) Customer level badge (Crown + Bronze/Silver/Gold) on the customer detail header, Customer Information cards and Customer Value list
+//  1.48.0 (2026-12-26) Customer app Profile: customer's level badge + progress to next level (RPC customer_my_level)
+//  1.48.1 (2026-12-26) Premium level badge: metallic gradient per rank (Bronze/Silver/Gold/Platinum/Diamond) on admin and customer app
+//  1.48.2 (2026-12-26) Customer app Profile: removed Edit Profile button and Wallet/Points cards (already in menu); level card restyled like menu rows and cached so it does not reload
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -5586,7 +5590,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.46.1";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.48.2";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -38626,8 +38630,11 @@ function CustomerDetailsCard({ customerId }) {
           {(info.name || "?").slice(0, 1).toUpperCase()}
         </div>
         <div className="min-w-0">
-          <div className="text-sm font-semibold text-ink-900 truncate">
-            {info.name || "—"}
+          <div className="flex items-center gap-1.5">
+            <span className="text-sm font-semibold text-ink-900 truncate">
+              {info.name || "—"}
+            </span>
+            <CustomerLevelBadge customerId={info.id} />
           </div>
           <div className="text-xs text-ink-600/50">
             {fmtCustomerId(info.customer_code) || "—"}
@@ -59984,54 +59991,8 @@ const CustomerApp = (() => {
                 {me.customer_role || DEFAULT_CUSTOMER_ROLE}
               </span>
             </div>
-            <button
-              type="button"
-              data-haptic
-              onClick={() => nav(P("/profile/info"))}
-              className="jz-pf-edit"
-            >
-              <Icons.Pencil size={15} />
-              {tr("Edit Profile", "កែប្រែប្រវត្តិរូប")}
-            </button>
           </div>
-          {(feat("wallet") || (loyalty.on && loyalty.data)) && (
-            <div
-              className={`jz-pf-stats ${feat("wallet") && loyalty.on && loyalty.data ? "is-two" : ""}`}
-            >
-              {feat("wallet") && (
-                <button
-                  type="button"
-                  data-haptic
-                  className="jz-pf-stat"
-                  onClick={() => nav(P("/wallet"))}
-                >
-                  <span className="jz-pf-stat-ic is-green">
-                    <Wallet size={18} strokeWidth={2.4} />
-                  </span>
-                  <span className="jz-pf-stat-k">{tr("Wallet", "កាបូប")}</span>
-                  <b
-                    className={`jz-pf-stat-v ${wallet?.balance < 0 ? "is-neg" : ""}`}
-                  >
-                    {walletReady ? moneyS(wallet.balance) : "…"}
-                  </b>
-                </button>
-              )}
-              {loyalty.on && loyalty.data && (
-                <button
-                  type="button"
-                  data-haptic
-                  className="jz-pf-stat"
-                  onClick={() => nav(P("/points"))}
-                >
-                  <span className="jz-pf-stat-ic is-amber">
-                    <Gift size={18} strokeWidth={2.4} />
-                  </span>
-                  <span className="jz-pf-stat-k">{tr("Points", "ពិន្ទុ")}</span>
-                  <b className="jz-pf-stat-v">{fmtPts(loyalty.data.balance)}</b>
-                </button>
-              )}
-            </div>
-          )}
+          <MyLevelCard tr={tr} meId={me.id} />
           {qrOpen && <MyQrSheet onClose={() => setQrOpen(false)} />}
           <TelegramMenuRow variant="banner" />
           {links.length > 0 && (
@@ -100599,6 +100560,208 @@ const CV_STICKY = "sticky right-0 bg-slate-50 px-3 py-3 text-right";
 const CV_STICKY_TH =
   "sticky right-0 bg-slate-50 px-3 py-3 text-right text-lg font-black leading-none text-slate-900";
 
+// Premium level pill: metallic gradient per rank (Bronze → Silver → Gold → Platinum → Diamond).
+const LEVEL_SKINS = [
+  {
+    bg: "linear-gradient(135deg,#f9dcc0 0%,#d9966a 52%,#b06a35 100%)",
+    fg: "#4a2408",
+    bd: "#b9783f",
+    glow: "rgba(176,106,53,.35)",
+  },
+  {
+    bg: "linear-gradient(135deg,#ffffff 0%,#cfd8e3 52%,#94a3b8 100%)",
+    fg: "#1e293b",
+    bd: "#94a3b8",
+    glow: "rgba(100,116,139,.35)",
+  },
+  {
+    bg: "linear-gradient(135deg,#fff6bf 0%,#f7c948 50%,#d49a06 100%)",
+    fg: "#583800",
+    bd: "#d9a21b",
+    glow: "rgba(217,162,27,.45)",
+  },
+  {
+    bg: "linear-gradient(135deg,#312e81 0%,#4f46e5 55%,#7c3aed 100%)",
+    fg: "#f5f3ff",
+    bd: "#6d5ef0",
+    glow: "rgba(99,102,241,.5)",
+  },
+  {
+    bg: "linear-gradient(135deg,#0f172a 0%,#0e7490 55%,#22d3ee 100%)",
+    fg: "#ecfeff",
+    bd: "#22d3ee",
+    glow: "rgba(34,211,238,.5)",
+  },
+];
+const levelSkin = (rank) =>
+  LEVEL_SKINS[Math.min(Math.max(0, Number(rank) || 0), LEVEL_SKINS.length - 1)];
+function LevelPill({ name, rank, size = "sm", title }) {
+  const k = levelSkin(rank);
+  const big = size === "lg";
+  return (
+    <span
+      title={title}
+      className={`inline-flex items-center gap-1.5 rounded-full font-extrabold tracking-wide ${big ? "px-3.5 py-1.5 text-sm" : "px-2.5 py-0.5 text-[11px]"}`}
+      style={{
+        background: k.bg,
+        color: k.fg,
+        border: `1px solid ${k.bd}`,
+        boxShadow: `inset 0 1px 0 rgba(255,255,255,.55), 0 1px 6px ${k.glow}`,
+        textShadow:
+          k.fg.startsWith("#f") || k.fg.startsWith("#e")
+            ? "none"
+            : "0 1px 0 rgba(255,255,255,.35)",
+      }}
+    >
+      <Icons.Crown size={big ? 15 : 12} fill="currentColor" strokeWidth={1.8} />
+      {name}
+    </span>
+  );
+}
+
+// Level badge (Bronze / Silver / Gold…) used on the customer detail page, customer cards and the Customer Value list.
+function CustomerLevelBadge({ customerId, className = "" }) {
+  const [lv, setLv] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    setLv(null);
+    if (!supabase || !customerId) return undefined;
+    (async () => {
+      try {
+        const { data } = await supabase.rpc("customer_level_of", {
+          p_customer: customerId,
+        });
+        if (alive) setLv(data && data.level_name ? data : null);
+      } catch {
+        /* badge is optional */
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [customerId]);
+  if (!lv) return null;
+  const next = lv.next_level_name
+    ? ` · ${cvMoney(Number(lv.next_min) - Number(lv.spend))} to ${lv.next_level_name}`
+    : "";
+  return (
+    <span className={className}>
+      <LevelPill
+        name={lv.level_name}
+        rank={lv.rank}
+        title={`Customer level ${lv.level_name} · spent ${cvMoney(lv.spend)}${next}${lv.is_override ? " · set manually" : ""}`}
+      />
+    </span>
+  );
+}
+
+// Customer app: the customer's own level + progress to the next one (name and progress only, never other customers' rates).
+// Cached per customer (memory + localStorage) so it shows instantly on every visit/refresh and updates quietly in the background.
+const _myLevelCache = {};
+const _myLevelKey = (id) => `jz_my_level_${id}`;
+function _readMyLevel(id) {
+  if (!id) return null;
+  if (_myLevelCache[id]) return _myLevelCache[id];
+  try {
+    const v = JSON.parse(localStorage.getItem(_myLevelKey(id)) || "null");
+    if (v && v.level_name) {
+      _myLevelCache[id] = v;
+      return v;
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+function MyLevelCard({ tr, meId }) {
+  const [lv, setLv] = useState(() => _readMyLevel(meId));
+  useEffect(() => {
+    let alive = true;
+    setLv(_readMyLevel(meId));
+    if (!supabase || !meId) return undefined;
+    (async () => {
+      try {
+        const { data } = await supabase.rpc("customer_my_level");
+        if (!alive) return;
+        if (data && data.level_name) {
+          _myLevelCache[meId] = data;
+          try {
+            localStorage.setItem(_myLevelKey(meId), JSON.stringify(data));
+          } catch {
+            /* ignore */
+          }
+          setLv((old) =>
+            JSON.stringify(old) === JSON.stringify(data) ? old : data,
+          );
+        }
+      } catch {
+        /* optional */
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [meId]);
+  if (!lv) return null;
+  const skin = levelSkin(lv.rank);
+  const spend = Number(lv.spend) || 0;
+  const hasNext = !!lv.next_level_name && Number(lv.next_min) > 0;
+  const base = Number(lv.level_min) || 0;
+  const pct = hasNext
+    ? Math.max(
+        5,
+        Math.min(
+          100,
+          ((spend - base) / Math.max(1, Number(lv.next_min) - base)) * 100,
+        ),
+      )
+    : 100;
+  // Same look as the menu rows below: white card, 44px gradient tile, 15px semibold label.
+  return (
+    <div className="bg-white rounded-2xl shadow-[0_2px_12px_-4px_rgba(15,40,90,.12)] px-4 py-3">
+      <div className="flex items-center gap-3.5">
+        <span
+          className="w-11 h-11 rounded-[14px] grid place-items-center shrink-0"
+          style={{
+            background: skin.bg,
+            color: skin.fg,
+            boxShadow: `inset 0 1px 0 rgba(255,255,255,.5), 0 7px 14px -8px ${skin.glow}`,
+          }}
+        >
+          <Icons.Crown size={22} fill="currentColor" strokeWidth={1.8} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-[15px] font-semibold text-slate-900">
+              {lv.level_name}{" "}
+              <span className="text-[12px] font-medium text-slate-400">
+                {tr("Level", "កម្រិត")}
+              </span>
+            </span>
+            <span className="text-[13px] font-medium text-slate-500">
+              {tr("Spent", "ចំណាយ")} {cvMoney(spend)}
+            </span>
+          </div>
+          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
+            <div
+              className="h-full rounded-full"
+              style={{ width: `${pct}%`, background: skin.bg }}
+            />
+          </div>
+        </div>
+      </div>
+      <p className="mt-2 pl-[58px] text-[12.5px] font-medium text-slate-500">
+        {hasNext
+          ? tr(
+              `${cvMoney(Number(lv.next_min) - spend)} more to reach ${lv.next_level_name}`,
+              `ត្រូវចំណាយបន្ថែម ${cvMoney(Number(lv.next_min) - spend)} ដើម្បីឡើងដល់ ${lv.next_level_name}`,
+            )
+          : tr("You are at the highest level", "អ្នកនៅកម្រិតខ្ពស់បំផុតហើយ")}
+      </p>
+    </div>
+  );
+}
+
 function CustomerValuePage() {
   const { user } = useAuth();
   const canManage = hasPermission(user, "customer_value.manage");
@@ -100795,8 +100958,14 @@ function CustomerValuePage() {
                             </span>
                           )}
                         </td>
-                        <td className={`${td} font-bold text-blue-700`}>
-                          {r.level_name}
+                        <td className={td}>
+                          <LevelPill
+                            name={r.level_name}
+                            rank={Math.max(
+                              0,
+                              levels.findIndex((l) => l.id === r.level_id),
+                            )}
+                          />
                         </td>
                         <td className={td}>
                           <div className="font-bold">{cvMoney(r.spend)}</div>
@@ -110998,6 +111167,7 @@ function CustomerDetailPage() {
                   />
                   {isActive ? "Active" : cust.status}
                 </span>
+                <CustomerLevelBadge customerId={cust.id} />
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-1.5">
                 <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs text-slate-600">
