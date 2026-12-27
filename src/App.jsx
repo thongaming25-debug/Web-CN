@@ -5528,6 +5528,7 @@ const visInterval = (fn, ms) =>
 //  1.49.0 (2026-12-27) DB flag is_rollback on status_history / cn_order_history (set automatically by trigger, old rows back-filled); timelines use the flag instead of guessing from remark text; customer Parse Link timeline now receives the flag
 //  1.49.1 (2026-12-27) Customer Shipment detail: after a Rollback the later stages show Pending again (no old date) and a re-entered stage shows its new time; customer_package_timeline view skips rollback rows
 //  1.50.0 (2026-12-27) Customer Profile: brand cover banner behind the avatar with softly moving water waves (reduced-motion safe, dark mode aware)
+//  1.51.0 (2026-12-27) Customer splash: white screen with moving water waves at the bottom and a truck driving along a route to a pin instead of the thin bar (reduced-motion safe)
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -5599,7 +5600,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.50.0";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.51.0";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -33714,13 +33715,11 @@ function CustomerChatPage() {
   }, [loadCanned]);
   async function addCanned() {
     if (!cTitle.trim() || !cBody.trim()) return;
-    const { error } = await supabase
-      .from("support_canned")
-      .insert({
-        title: cTitle.trim(),
-        body: cBody.trim(),
-        sort: canned.length + 10,
-      });
+    const { error } = await supabase.from("support_canned").insert({
+      title: cTitle.trim(),
+      body: cBody.trim(),
+      sort: canned.length + 10,
+    });
     if (error) return emitCBToast("err", "Could not save", error.message);
     setCTitle("");
     setCBody("");
@@ -66795,8 +66794,8 @@ const CustomerApp = (() => {
       } catch {
         /* ignore */
       }
-      const t1 = setTimeout(() => setLeaving(true), 1500);
-      const t2 = setTimeout(() => setShow(false), 1950);
+      const t1 = setTimeout(() => setLeaving(true), 1800);
+      const t2 = setTimeout(() => setShow(false), 2250);
       return () => {
         clearTimeout(t1);
         clearTimeout(t2);
@@ -66821,20 +66820,44 @@ const CustomerApp = (() => {
           overflow: "hidden",
         }}
       >
-        <style>{`@keyframes jzSplashIn{from{opacity:0;transform:scale(.86) translateY(8px)}to{opacity:1;transform:none}}@keyframes jzSplashBar{from{transform:translateX(-100%)}to{transform:translateX(260%)}}@keyframes jzSplashFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}@media (prefers-reduced-motion:reduce){.jz-splash-logo,.jz-splash-bar i{animation:none!important}}`}</style>
-        <div
-          style={{
-            position: "absolute",
-            left: "-20%",
-            right: "-20%",
-            bottom: "-18%",
-            height: "46%",
-            borderRadius: "50%",
-            background: dark
-              ? "radial-gradient(closest-side,rgba(96,165,250,.14),transparent)"
-              : "radial-gradient(closest-side,rgba(20,40,75,.07),transparent)",
-          }}
-        />
+        <style>{`@keyframes jzSplashIn{from{opacity:0;transform:scale(.86) translateY(8px)}to{opacity:1;transform:none}}@keyframes jzSplashBar{from{transform:translateX(-100%)}to{transform:translateX(260%)}}@keyframes jzSplashFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}@keyframes jzWave{from{transform:translate3d(0,0,0)}to{transform:translate3d(-50%,0,0)}}@keyframes jzTruckGo{from{left:0}to{left:calc(100% - 46px)}}@keyframes jzRouteGo{from{width:0}to{width:calc(100% - 23px)}}@keyframes jzPinPop{0%,70%{transform:scale(.6);opacity:.5}85%{transform:scale(1.25);opacity:1}100%{transform:scale(1);opacity:1}}@keyframes jzTruckBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-1.5px)}}.jz-splash-wave{position:absolute;left:0;bottom:-1px;width:200%;will-change:transform}@media (prefers-reduced-motion:reduce){.jz-splash-logo,.jz-splash-wave,.jz-splash-truck,.jz-splash-done{animation:none!important}.jz-splash-truck{left:calc(100% - 46px)!important}.jz-splash-done{width:calc(100% - 23px)!important}}`}</style>
+        {[
+          [
+            "M0 34 C100 8 200 8 300 34 S500 60 600 34 S800 8 900 34 S1100 60 1200 34 V80 H0Z",
+            150,
+            dark ? "rgba(96,165,250,.14)" : "rgba(37,99,235,.20)",
+            "15s",
+            "",
+          ],
+          [
+            "M0 40 C75 62 225 62 300 40 S450 18 600 40 S750 62 900 40 S1050 18 1200 40 V80 H0Z",
+            118,
+            dark ? "rgba(96,165,250,.26)" : "rgba(37,99,235,.40)",
+            "10s",
+            " reverse",
+          ],
+          [
+            "M0 46 C100 30 200 30 300 46 S500 62 600 46 S800 30 900 46 S1100 62 1200 46 V80 H0Z",
+            78,
+            dark ? "#1d3a8a" : "#1d4ed8",
+            "7s",
+            "",
+          ],
+        ].map(([d, h, fill, dur, dir], k) => (
+          <svg
+            key={k}
+            className="jz-splash-wave"
+            viewBox="0 0 1200 80"
+            preserveAspectRatio="none"
+            style={{
+              height: h,
+              fill,
+              animation: `jzWave ${dur} linear infinite${dir}`,
+            }}
+          >
+            <path d={d} />
+          </svg>
+        ))}
         <div
           className="jz-splash-logo"
           style={{
@@ -66861,27 +66884,113 @@ const CustomerApp = (() => {
           />
         </div>
         <div
-          className="jz-splash-bar"
           style={{
             position: "absolute",
-            bottom: "calc(env(safe-area-inset-bottom) + 64px)",
-            width: 96,
-            height: 3,
-            borderRadius: 3,
-            overflow: "hidden",
-            background: dark ? "rgba(255,255,255,.12)" : "rgba(20,40,75,.10)",
+            bottom: "calc(env(safe-area-inset-bottom) + 196px)",
+            width: "min(72vw, 300px)",
+            height: 46,
           }}
         >
-          <i
+          <div
             style={{
-              display: "block",
-              width: "38%",
-              height: "100%",
-              borderRadius: 3,
-              background: "#f47c20",
-              animation: "jzSplashBar 1.1s ease-in-out infinite",
+              position: "absolute",
+              left: 0,
+              right: 11,
+              bottom: 8,
+              borderTop: `3px dashed ${dark ? "rgba(255,255,255,.22)" : "rgba(20,40,75,.18)"}`,
             }}
           />
+          <div
+            className="jz-splash-done"
+            style={{
+              position: "absolute",
+              left: 0,
+              bottom: 7,
+              height: 5,
+              borderRadius: 5,
+              background: "linear-gradient(90deg,#fb923c,#f47c20)",
+              animation: "jzRouteGo 1.5s cubic-bezier(.45,0,.2,1) .15s both",
+            }}
+          />
+          <svg
+            className="jz-splash-done"
+            width="22"
+            height="30"
+            viewBox="0 0 24 32"
+            style={{
+              position: "absolute",
+              right: -2,
+              bottom: 7,
+              transformOrigin: "50% 100%",
+              animation: "jzPinPop 1.65s ease-out .15s both",
+            }}
+          >
+            <path
+              d="M12 0C5.4 0 0 5.2 0 11.6 0 20 12 32 12 32s12-12 12-20.4C24 5.2 18.6 0 12 0z"
+              fill="#f47c20"
+            />
+            <circle cx="12" cy="11.5" r="4.6" fill="#fff" />
+          </svg>
+          <div
+            className="jz-splash-truck"
+            style={{
+              position: "absolute",
+              bottom: 5,
+              left: 0,
+              width: 46,
+              animation: "jzTruckGo 1.5s cubic-bezier(.45,0,.2,1) .15s both",
+            }}
+          >
+            <svg
+              width="46"
+              height="28"
+              viewBox="0 0 64 38"
+              style={{
+                display: "block",
+                animation: "jzTruckBob .35s ease-in-out infinite",
+              }}
+            >
+              <rect x="2" y="4" width="38" height="24" rx="3" fill="#f47c20" />
+              <rect
+                x="6"
+                y="9"
+                width="30"
+                height="2.5"
+                rx="1.2"
+                fill="#fff"
+                opacity=".55"
+              />
+              <rect
+                x="6"
+                y="15"
+                width="22"
+                height="2.5"
+                rx="1.2"
+                fill="#fff"
+                opacity=".35"
+              />
+              <path
+                d="M42 10h11.5c1.6 0 3 .8 3.9 2.1L62 19v9H42z"
+                fill="#14284b"
+              />
+              <path
+                d="M45 13h8.4c.7 0 1.3.3 1.7.9l2.6 3.7H45z"
+                fill="#bcd2ff"
+              />
+              <rect
+                x="0"
+                y="27"
+                width="62"
+                height="3"
+                rx="1.5"
+                fill="#14284b"
+              />
+              <circle cx="14" cy="31" r="5" fill="#14284b" />
+              <circle cx="14" cy="31" r="2" fill="#fff" />
+              <circle cx="50" cy="31" r="5" fill="#14284b" />
+              <circle cx="50" cy="31" r="2" fill="#fff" />
+            </svg>
+          </div>
         </div>
       </div>,
       document.body,
@@ -68237,13 +68346,11 @@ function ReferralFormModal({
       user_id: f.user_id || null,
     };
     const { error } = isNew
-      ? await supabase
-          .from("referrals")
-          .insert({
-            ...payload,
-            code,
-            created_by: user?.name || user?.email || null,
-          })
+      ? await supabase.from("referrals").insert({
+          ...payload,
+          code,
+          created_by: user?.name || user?.email || null,
+        })
       : await supabase
           .from("referrals")
           .update(row.is_company ? payload : { ...payload, code })
@@ -136564,14 +136671,12 @@ function MobScanScreen() {
             `${pkg.tk} cannot be sent (current Status: ${pkg.status})`,
           );
         if (supabase) {
-          const { error } = await supabase
-            .from("outbound_origin")
-            .insert({
-              tk: pkg.tk,
-              method: "Sea",
-              package_id: pkg.id,
-              created_by: operator,
-            });
+          const { error } = await supabase.from("outbound_origin").insert({
+            tk: pkg.tk,
+            method: "Sea",
+            package_id: pkg.id,
+            created_by: operator,
+          });
           if (error) console.error("[outbound_origin] insert failed", error);
         }
         await upsertPackage({
