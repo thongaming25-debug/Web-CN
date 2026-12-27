@@ -5522,6 +5522,11 @@ const visInterval = (fn, ms) =>
 //  1.48.3 (2026-12-26) Order Sale Report: cached per filter set (stale-while-revalidate) so tab switches/revisits show data instantly; skeleton only on a first load
 //  1.48.4 (2026-12-26) Customer Information card + level badge cached (no reload on revisit); Tracking History shows staff email straight away (map kept per session, skeleton instead of a flashing name)
 //  1.48.5 (2026-12-26) Parse Link / Shipment detail header: actions stay on the right on narrower windows (left block shrinks, buttons wrap among themselves) instead of dropping under the title
+//  1.48.6 (2026-12-27) Tracking History: after a Rollback a stage keeps its original person + date (rollback rows no longer overwrite it); rolled-back stages keep their old who/when shown greyed
+//  1.48.7 (2026-12-27) Rollback keeps original who/when also in Parse Link timeline and linked-TK scanner names; rolled-back Parse Link stages shown greyed as rolled back
+//  1.48.8 (2026-12-27) Process Tracking page: rolled-back stages are marked rolled back instead of looking like fresh steps
+//  1.49.0 (2026-12-27) DB flag is_rollback on status_history / cn_order_history (set automatically by trigger, old rows back-filled); timelines use the flag instead of guessing from remark text; customer Parse Link timeline now receives the flag
+//  1.49.1 (2026-12-27) Customer Shipment detail: after a Rollback the later stages show Pending again (no old date) and a re-entered stage shows its new time; customer_package_timeline view skips rollback rows
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -5593,7 +5598,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.48.5";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.49.1";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -9345,13 +9350,42 @@ function PackageTrackingProvider({ children }) {
     );
     // Shared status log from Supabase — the same for Admin and Staff.
     const sharedLog = dbHistory[key] || [];
+    // Rollback rows (and the "Status updated" row written right after one)
+    // must not overwrite who/when REALLY processed a stage: after a rollback
+    // the stage keeps its original person + date.
+    const rbTimes = sharedLog
+      .filter(
+        (r) =>
+          r.is_rollback === true ||
+          /^rollback/i.test(String(r.remark || "").trim()),
+      )
+      .map((r) => ({
+        s: String(r.status || "").trim(),
+        t: new Date(r.created_at).getTime(),
+      }));
+    const isRollbackRow = (r) => {
+      if (r.is_rollback === true) return true; // DB flag (set by trigger)
+      if (/^rollback/i.test(String(r.remark || "").trim())) return true;
+      const t = new Date(r.created_at).getTime();
+      const st = String(r.status || "").trim();
+      return (
+        String(r.remark || "").trim() === "Status updated" &&
+        rbTimes.some((x) => x.s === st && t >= x.t - 2000 && t - x.t <= 3000)
+      );
+    };
     const stageEntry = (label) => {
       for (let j = sharedLog.length - 1; j >= 0; j--) {
-        if (String(sharedLog[j].status || "").trim() === label)
+        if (
+          String(sharedLog[j].status || "").trim() === label &&
+          !isRollbackRow(sharedLog[j])
+        )
           return sharedLog[j];
       }
       return null;
     };
+    // Stages that were reached before but are now ahead of the status again
+    // (rolled back): keep their last who/when so the history is not lost.
+    const wasRolledBack = (label) => rbTimes.length > 0 && !!stageEntry(label);
     return PACKAGE_STAGES.map((label, i) => {
       const previous = localTimeline?.[i];
       const logged = stageEntry(label);
@@ -9375,6 +9409,15 @@ function PackageTrackingProvider({ children }) {
           // last resort (it can still hold the first person's name).
           proceedBy:
             loggedBy || dbPackage?.updated_by || previous?.proceedBy || null,
+        };
+      }
+      if (wasRolledBack(label)) {
+        return {
+          label,
+          state: "pending",
+          rolledBack: true,
+          time: loggedTime,
+          proceedBy: loggedBy,
         };
       }
       return { label, state: "pending", time: null, proceedBy: null };
@@ -19230,6 +19273,11 @@ function Timeline({ steps }) {
               >
                 {step.label}
               </p>
+              {step.rolledBack && meta && (
+                <p className="mt-0.5 text-sm italic text-slate-400">
+                  {meta} · rolled back
+                </p>
+              )}
               {(done || active) && (meta || active) && (
                 <p className="mt-0.5 text-sm text-slate-600">
                   {meta || (actorPending ? "" : "—")}
@@ -54587,6 +54635,7 @@ const CustomerApp = (() => {
         .from("customer_package_timeline")
         .select("status, reached_at")
         .eq("tk", tk)
+        .order("reached_at", { ascending: true }) // latest entry of a stage wins (re-entered after a rollback = new time)
         .then(({ data }) =>
           setReached(
             Object.fromEntries(
@@ -54824,7 +54873,8 @@ const CustomerApp = (() => {
                     </p>
                     <p className="text-xs text-slate-500">
                       {reached
-                        ? fmtStamp(
+                        ? i > curIdx ||
+                          fmtStamp(
                             reached[en] ||
                               (en === "Customs Inspection"
                                 ? s.customsAt
@@ -62622,7 +62672,7 @@ const CustomerApp = (() => {
         });
         const { data: h } = await supabase
           .from("cn_order_history")
-          .select("event,status,created_at")
+          .select("event,status,created_at,is_rollback")
           .eq("cn_order_id", data.id)
           .order("created_at", { ascending: true });
         setHistory(h || []);
@@ -72333,6 +72383,7 @@ function ProcessTrackingPage() {
                                 ? "Pending"
                                 : "In progress"}
                             {step.proceedBy ? ` · ${step.proceedBy}` : ""}
+                            {step.rolledBack ? " · rolled back" : ""}
                           </div>
                         </div>
                       </div>
@@ -81105,6 +81156,26 @@ const _tkScannerCache = {};
 const _tkScannerInflight = {};
 // Who scanned each TK stage of a Parse Link order. Shared by the timeline and by the
 // detail page (which calls it early so the drawer opens with data ready).
+// Predicate: is this history row part of a Rollback (the "Rollback from X to Y"
+// row itself, or the "Status updated" row written right after it)? Those rows
+// must never replace who/when really processed a stage.
+function makeRollbackRowTest(rows, remarkOf) {
+  const rb = (rows || [])
+    .filter((r) => /^rollback/i.test(String(remarkOf(r) || "").trim()))
+    .map((r) => ({
+      s: String(r.status || "").trim(),
+      t: new Date(r.created_at).getTime(),
+    }));
+  return (r) => {
+    if (r.is_rollback === true) return true; // DB flag (set by trigger)
+    const rm = String(remarkOf(r) || "").trim();
+    if (/^rollback/i.test(rm)) return true;
+    if (!rb.length || rm !== "Status updated") return false;
+    const t = new Date(r.created_at).getTime();
+    const st = String(r.status || "").trim();
+    return rb.some((x) => x.s === st && t >= x.t - 2000 && t - x.t <= 3000);
+  };
+}
 function fetchTkScanners(orderId) {
   if (!supabase || !orderId) return Promise.resolve({});
   if (_tkScannerInflight[orderId]) return _tkScannerInflight[orderId];
@@ -81119,11 +81190,13 @@ function fetchTkScanners(orderId) {
     if (tks.length) {
       const { data: hist } = await supabase
         .from("status_history")
-        .select("tk,status,created_by,created_at")
+        .select("tk,status,created_by,created_at,remark,is_rollback")
         .in("tk", tks)
         .order("created_at", { ascending: true })
         .limit(2000);
+      const isRb = makeRollbackRowTest(hist, (r) => r.remark);
       (hist || []).forEach((h) => {
+        if (isRb(h)) return;
         const stage = TK_TO_CN_STATUS[String(h.status || "").trim()];
         if (!stage || !h.created_by || /^system/i.test(h.created_by)) return;
         // ascending order: the latest scan of a stage wins
@@ -81244,11 +81317,13 @@ function CnStatusTimeline({
   };
   // Keep the full status-history row so the staff/admin timeline can show
   // who processed each milestone, matching Package/TK Tracking History.
+  const isCnRollbackRow = makeRollbackRowTest(history, (r) => r.note);
   const historyEntryOf = (s) =>
     s === "Customs Inspection"
       ? customsEntry
       : [...history].reverse().find((h) => {
           if (h.event !== "status") return false;
+          if (isCnRollbackRow(h)) return false;
           return customerView
             ? toCustomerStatus(h.status) === s
             : cnNormalizeStatus(h.status) === s;
@@ -81416,6 +81491,12 @@ function CnStatusTimeline({
               >
                 {cnStageLabel(s)}
               </p>
+              {!t && !cv && !done && !active && !refunded && tRaw && (
+                <p className="text-sm italic text-slate-400 mt-0.5">
+                  {formatDbTimestamp(tRaw)}
+                  {processorOf(s) ? ` · ${processorOf(s)}` : ""} · rolled back
+                </p>
+              )}
               {t && !cv ? (
                 <p className="text-sm text-slate-600 mt-0.5">
                   {formatDbTimestamp(t)}
