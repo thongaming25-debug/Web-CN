@@ -5527,6 +5527,7 @@ const visInterval = (fn, ms) =>
 //  1.48.8 (2026-12-27) Process Tracking page: rolled-back stages are marked rolled back instead of looking like fresh steps
 //  1.49.0 (2026-12-27) DB flag is_rollback on status_history / cn_order_history (set automatically by trigger, old rows back-filled); timelines use the flag instead of guessing from remark text; customer Parse Link timeline now receives the flag
 //  1.49.1 (2026-12-27) Customer Shipment detail: after a Rollback the later stages show Pending again (no old date) and a re-entered stage shows its new time; customer_package_timeline view skips rollback rows
+//  1.50.0 (2026-12-27) Customer Profile: brand cover banner behind the avatar with softly moving water waves (reduced-motion safe, dark mode aware)
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -5598,7 +5599,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.49.1";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.50.0";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -60004,6 +60005,26 @@ const CustomerApp = (() => {
         </header>
         <div className="px-4 pt-1 space-y-4">
           <div className="jz-pf-hero text-center">
+            <div className="jz-pf-cover" aria-hidden="true">
+              {["w1", "w2", "w3"].map((w) => (
+                <svg
+                  key={w}
+                  className={`jz-pf-wave ${w}`}
+                  viewBox="0 0 1200 80"
+                  preserveAspectRatio="none"
+                >
+                  <path
+                    d={
+                      w === "w1"
+                        ? "M0 34 C100 8 200 8 300 34 S500 60 600 34 S800 8 900 34 S1100 60 1200 34 V80 H0Z"
+                        : w === "w2"
+                          ? "M0 40 C75 62 225 62 300 40 S450 18 600 40 S750 62 900 40 S1050 18 1200 40 V80 H0Z"
+                          : "M0 46 C100 30 200 30 300 46 S500 62 600 46 S800 30 900 46 S1100 62 1200 46 V80 H0Z"
+                    }
+                  />
+                </svg>
+              ))}
+            </div>
             <input
               ref={fileRef}
               type="file"
@@ -139264,6 +139285,18 @@ html.cb-admin-dark .cb-app main table td :is(.rounded-full,.rounded-md){border:1
 /* ===== Customer Profile — premium layout ===== */
 .jz-customer .jz-pf-hero{position:relative;margin:calc(-1 * (max(.75rem,env(safe-area-inset-top)) + 44px + .5rem + 4px)) -1rem 0;padding:calc(max(.75rem,env(safe-area-inset-top)) + 44px + .5rem + 4px + 6px) 1rem 18px;--jz-bar:#fff;--jz-bar0:rgba(255,255,255,0);background:linear-gradient(180deg,var(--jz-bar) 0,var(--jz-bar) 14px,var(--jz-bar0) 130px),radial-gradient(110% 80% at 50% 38%,rgba(59,130,246,.30) 0%,rgba(99,102,241,.15) 48%,rgba(255,255,255,0) 78%),linear-gradient(180deg,rgba(219,234,254,.8) 0%,rgba(243,246,251,0) 100%);border-radius:0 0 32px 32px;}
 .jz-customer.cb-cust-dark .jz-pf-hero{--jz-bar:#1b1b1b;--jz-bar0:rgba(27,27,27,0);background:linear-gradient(180deg,var(--jz-bar) 0,var(--jz-bar) 14px,var(--jz-bar0) 130px),radial-gradient(120% 90% at 50% 0%,rgba(59,130,246,.30) 0%,rgba(99,102,241,.14) 45%,rgba(0,0,0,0) 75%);}
+/* Profile hero cover: brand banner with gently moving water waves */
+.jz-customer .jz-pf-hero{background:none!important;}
+.jz-customer .jz-pf-hero>*:not(.jz-pf-cover){position:relative;z-index:1;}
+.jz-customer .jz-pf-cover{position:absolute;left:0;right:0;top:0;height:158px;overflow:hidden;z-index:0;background:linear-gradient(125deg,#1d4ed8 0,#2563eb 42%,#4f7cf0 78%,#f59e0b 150%);}
+.jz-customer.cb-cust-dark .jz-pf-cover{background:linear-gradient(125deg,#13286b 0,#1a3a9c 45%,#2b4fc0 80%,#a35a0f 150%);}
+.jz-customer .jz-pf-cover:before{content:"";position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.2) 1.4px,transparent 1.6px);background-size:18px 18px;-webkit-mask-image:linear-gradient(180deg,#000 0,rgba(0,0,0,.2) 80%);mask-image:linear-gradient(180deg,#000 0,rgba(0,0,0,.2) 80%);}
+.jz-customer .jz-pf-wave{position:absolute;left:0;bottom:-1px;width:200%;height:64px;will-change:transform;}
+.jz-customer .jz-pf-wave.w1{fill:rgba(255,255,255,.18);animation:jz-wave 15s linear infinite;height:76px;}
+.jz-customer .jz-pf-wave.w2{fill:rgba(255,255,255,.30);animation:jz-wave 10s linear infinite reverse;height:62px;}
+.jz-customer .jz-pf-wave.w3{fill:var(--jz-c-page,#f3f6fb);animation:jz-wave 7s linear infinite;height:44px;}
+@keyframes jz-wave{from{transform:translate3d(0,0,0)}to{transform:translate3d(-50%,0,0)}}
+@media (prefers-reduced-motion:reduce){.jz-customer .jz-pf-wave{animation:none!important;}}
 html:has(.jz-customer),body:has(.jz-customer){background:#f3f6fb;}
 html:has(.jz-customer.cb-cust-dark),body:has(.jz-customer.cb-cust-dark){background:#0b1323;}
 /* ===== Customer Shop — premium ===== */
