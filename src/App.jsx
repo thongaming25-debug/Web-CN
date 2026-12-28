@@ -5581,6 +5581,8 @@ const visInterval = (fn, ms) =>
 //  1.53.9 (2026-12-28) Order Sale Report: server-side paging (15 rows per request, skeleton + per-page cache), totals/referral summary computed on the server, Shipping method replaces Warehouse column, Referral filter fixed
 //  1.54.0 (2026-12-28) Shipment Insurance: customers buy insurance (1.5% of goods value) for Shipment parcels held at Customs Inspection; admin Shipment Insurance page (approve/reject, wallet debit), settings, and insurance shown in admin and customer shipment detail
 //  1.54.1 (2026-12-28) Shipment Insurance: admin can create a request for a customer (Request for customer) - tracking lookup, value, category, receipts
+//  1.54.2 (2026-12-28) Shipment Insurance: click a row to open the request detail (Approve / Reject inside)
+//  1.54.3 (2026-12-28) Shipment order detail: Shipment Insurance card (Insured / Pending approval) under Shipping Payment
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -5652,7 +5654,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.54.1";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.54.3";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -41687,7 +41689,7 @@ function PackageInsuranceCard({ tk }) {
   const [r, setR] = useState(undefined);
   useEffect(() => {
     let alive = true;
-    if (!supabase || !tk) return;
+    if (!supabase || !tk) return undefined;
     supabase
       .rpc("admin_insurance_for_tk", { p_tk: tk })
       .then(({ data, error }) => {
@@ -41700,30 +41702,36 @@ function PackageInsuranceCard({ tk }) {
   if (!r) return null;
   const ok = r.status === "Approved";
   return (
-    <div className={`cb-surface shipment-card p-5`}>
-      <h2 className="flex items-center gap-2 font-display font-bold text-sm text-ink-900 mb-3">
-        <Icons.ShieldCheck size={16} className="text-emerald-600" />
-        Shipment Insurance
-        <span
-          className={`ml-auto rounded-full px-2.5 py-0.5 text-xs font-semibold ${ok ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}
-        >
-          {ok ? "Paid" : "Pending approval"}
-        </span>
-      </h2>
-      <InfoGrid
-        items={[
-          { label: "Request", value: r.ins_no },
-          { label: "Category", value: r.category },
-          { label: "Goods value", value: money(r.declared_value) },
-          {
-            label: `Insurance fee (${Number(r.rate_pct)}%)`,
-            value: (
-              <span className="text-signal-blue font-bold">{money(r.fee)}</span>
-            ),
-          },
-        ]}
-      />
-    </div>
+    <DetailPaymentCard
+      title="Shipment Insurance"
+      badge={<CnPaymentBadge status={ok ? "Paid" : "Unpaid"} />}
+      lines={[
+        {
+          key: r.id,
+          title: `Insurance fee (${Number(r.rate_pct)}%)`,
+          subtitle: `${r.ins_no} · ${r.category} · value ${money(r.declared_value)}`,
+          date: ok
+            ? `Approved · ${new Date(r.resolved_at || r.created_at).toLocaleString("en-CA", { timeZone: "Asia/Phnom_Penh", hour12: false }).slice(0, 16).replace(",", "")}`
+            : `Requested · ${new Date(r.created_at).toLocaleString("en-CA", { timeZone: "Asia/Phnom_Penh", hour12: false }).slice(0, 16).replace(",", "")}`,
+          amount: Number(r.fee),
+          badge: (
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${ok ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-amber-50 text-amber-700 border border-amber-200"}`}
+            >
+              {ok ? "Insured" : "Pending approval"}
+            </span>
+          ),
+        },
+      ]}
+      info={[
+        {
+          label: "Charged from",
+          value: ok ? "Customer wallet" : "Customer wallet (on approval)",
+        },
+      ]}
+      paid={ok ? Number(r.fee) : 0}
+      outstanding={ok ? 0 : Number(r.fee)}
+    />
   );
 }
 
@@ -42278,6 +42286,9 @@ function PackageDetail() {
           ]}
         />
         <PayShippingCard pkg={data} stage={currentStage} />
+        {!isCustomerRole && !data.cn_order_id && (
+          <PackageInsuranceCard tk={data.tk} />
+        )}
       </div>
     ) : null;
 
@@ -42974,10 +42985,6 @@ function PackageDetail() {
                         ]}
                       />
                     </div>
-                  )}
-
-                  {!isCustomerRole && !data.cn_order_id && (
-                    <PackageInsuranceCard tk={data.tk} />
                   )}
 
                   <div className={`${CARD} p-5`}>
@@ -104742,7 +104749,8 @@ function InsuranceAdminPage() {
                 paged.map((r) => (
                   <tr
                     key={r.id}
-                    className="border-t border-slate-100 align-middle hover:bg-slate-50/60"
+                    onClick={() => setModal(r)}
+                    className="cursor-pointer border-t border-slate-100 align-middle hover:bg-slate-50/60"
                   >
                     <td className="px-4 py-3">
                       <div className="font-bold text-slate-900">
@@ -104766,9 +104774,11 @@ function InsuranceAdminPage() {
                       {r.ins_no}
                     </td>
                     <td className="px-4 py-3 font-mono text-[13px] font-semibold text-slate-900">
-                      <HoverCopy value={r.tk} label="Copy tracking number">
-                        {r.tk}
-                      </HoverCopy>
+                      <span onClick={(e) => e.stopPropagation()}>
+                        <HoverCopy value={r.tk} label="Copy tracking number">
+                          {r.tk}
+                        </HoverCopy>
+                      </span>
                     </td>
                     <td className="px-4 py-3">
                       <div className="font-bold text-slate-900">
@@ -104802,7 +104812,10 @@ function InsuranceAdminPage() {
                         {r.status}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-right">
+                    <td
+                      className="px-4 py-3 text-right"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       <ClaimActionMenu items={actionsFor(r)} />
                     </td>
                   </tr>
