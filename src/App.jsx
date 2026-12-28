@@ -5563,6 +5563,11 @@ const visInterval = (fn, ms) =>
 //  1.53.2 (2026-12-28) User detail now matches Customer detail layout (compact header, readable colours) and shows a skeleton while loading
 //  1.53.3 (2026-12-28) User detail Action menu no longer clipped by header
 //  1.53.4 (2026-12-28) Order Sale Report Download is now a real Excel file (.xlsx) with numbers as numbers and a TOTAL row
+//  1.53.5 (2026-12-28) Parse Link order Package tab: Add parcel button like Shipment (picks the Tracking Number when there are several)
+//  1.53.6 (2026-12-28) Paid shipping fee locks Add parcel too (Shipment and Parse Link): roll back the shipping fee first
+//  1.53.7 (2026-12-28) Order Sale Report Parse-Link: Product order + Shipping fee + Total (cards, table, referral summary, Excel); RPC order_sale_parselink returns ship_fee/ship_paid
+//  1.53.8 (2026-12-28) Shipping method shows the Land/Sea/Air icon in Shipment Lookup and Order Sale Report (Parse-Link)
+//  1.53.9 (2026-12-28) Order Sale Report: server-side paging (15 rows per request, skeleton + per-page cache), totals/referral summary computed on the server, Shipping method replaces Warehouse column, Referral filter fixed
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -5634,7 +5639,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.53.4";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.53.9";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -7652,6 +7657,22 @@ function ShipMethodIcon({ m, size = 16, className = "" }) {
     normShipMethod(m) || "Land"
   ];
   return <I size={size} className={className} />;
+}
+// Icon + name used wherever a shipping method is listed (Land / Sea / Air).
+function ShipMethodTag({ value, size = 15 }) {
+  const m = normShipMethod(value);
+  if (!m)
+    return value ? (
+      <span className="text-ink-800">{value}</span>
+    ) : (
+      <span className="text-ink-600/50">—</span>
+    );
+  return (
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap font-medium text-ink-800">
+      <ShipMethodIcon m={m} size={size} className="text-signal-blue" />
+      {m}
+    </span>
+  );
 }
 // Effective shipping method of a TK: the Parse Link order's choice first, then the
 // package's own method, otherwise Land. Land and Sea are priced the same way;
@@ -36362,9 +36383,9 @@ function ShipmentLookup() {
                             )}
                           </td>
                           <td className="px-5 py-3.5 whitespace-nowrap">
-                            <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-sky-50 text-sky-700 font-medium text-xs">
-                              {row.shipping_method_display || "—"}
-                            </span>
+                            <ShipMethodTag
+                              value={row.shipping_method_display}
+                            />
                           </td>
                           <td className="px-5 py-3.5 whitespace-nowrap">
                             {(() => {
@@ -42797,7 +42818,7 @@ function PackageDetail() {
                     }),
                   ]}
                   onAddParcel={
-                    canEditSize && pkgShippingMethod(data) !== "Air"
+                    canEditExisting && pkgShippingMethod(data) !== "Air"
                       ? () => setShowUpdatePkg({ mode: "add" })
                       : undefined
                   }
@@ -86905,6 +86926,24 @@ function CnOrderDetailPage() {
                 ];
               })}
               shippingMethod={normShipMethod(row.shipping_method) || "Land"}
+              onAddParcel={
+                hasPermission(user, "tk.edit") &&
+                (normShipMethod(row.shipping_method) || "Land") !== "Air" &&
+                cnEditableTks(parcels).length > 0
+                  ? () => {
+                      const tks = cnEditableTks(parcels);
+                      if (tks.length === 1)
+                        openEditPkg(tks[0], {
+                          ...parcelDrawerInfo(tks[0]),
+                          part: { mode: "add" },
+                        });
+                      else {
+                        setPickEditMode("add");
+                        setPickEditOpen(true);
+                      }
+                    }
+                  : undefined
+              }
               onCopy={(v) => copyDetailText(v, "Tracking number")}
             />
           )}
@@ -87036,7 +87075,11 @@ function CnOrderDetailPage() {
       {pickEditOpen && (
         <CnModalShell
           title="Edit Package"
-          subtitle="This order has several Tracking Numbers. Which one do you want to edit?"
+          subtitle={
+            pickEditMode === "add"
+              ? "This order has several Tracking Numbers. Which one do you want to add a parcel to?"
+              : "This order has several Tracking Numbers. Which one do you want to edit?"
+          }
           onClose={() => setPickEditOpen(false)}
           onSubmit={(e) => e.preventDefault()}
           submitLabel="Close"
@@ -87052,9 +87095,11 @@ function CnOrderDetailPage() {
                   setPickEditOpen(false);
                   openEditPkg(
                     tk,
-                    pickEditMode === "drawer"
-                      ? parcelDrawerInfo(tk)
-                      : undefined,
+                    pickEditMode === "add"
+                      ? { ...parcelDrawerInfo(tk), part: { mode: "add" } }
+                      : pickEditMode === "drawer"
+                        ? parcelDrawerInfo(tk)
+                        : undefined,
                   );
                 }}
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-left font-mono text-sm font-semibold hover:bg-slate-50"
@@ -101934,8 +101979,14 @@ function osRequest(kind, f) {
         p_team: nz(f.team),
         p_ref: nz(f.ref),
       };
-  return { fn, args, key: fn + JSON.stringify(args) };
+  return {
+    fn,
+    args,
+    key: fn + JSON.stringify(args),
+    sumArgs: { p_kind: kind, ...args },
+  };
 }
+const _osSum = {};
 function OrderSaleReportPage({ embedded }) {
   const [kind, setKind] = useState("shipment"); // shipment | parselink
   const [sub, setSub] = useState("sale"); // sale | referral
@@ -101948,17 +101999,24 @@ function OrderSaleReportPage({ embedded }) {
       pl_status: [],
     },
   );
-  const _first = osRequest("shipment", {
-    paid: EMPTY_DATE_RANGE,
-    inb: OS_TODAY,
-    upd: EMPTY_DATE_RANGE,
-    status: "",
-    wh: "",
-    team: "",
-    ref: "",
-  });
-  const [rows, setRows] = useState(() => _osCache[_first.key] || []);
-  const [loading, setLoading] = useState(() => !_osCache[_first.key]);
+  const OS_EMPTY_SUM = {
+    count: 0,
+    customers: 0,
+    referrals: 0,
+    fee: 0,
+    paid: 0,
+    cbm: 0,
+    prod: 0,
+    ship: 0,
+    shipPaid: 0,
+    groups: [],
+  };
+  const [rows, setRows] = useState([]); // only the rows of the current page (loaded from the server)
+  const [total, setTotal] = useState(0);
+  const [sm, setSm] = useState(OS_EMPTY_SUM);
+  const [sumLoading, setSumLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
+  const [loading, setLoading] = useState(true);
   const reqKey = useRef("");
   const [error, setError] = useState("");
   // Shipment Order opens on what was inbound today; Parse-Link on what customers paid today.
@@ -101980,37 +102038,76 @@ function OrderSaleReportPage({ embedded }) {
         }
       });
   }, []);
+  // Rows: one page at a time (15 by default) from the server; every page already visited is kept in
+  // the cache, so going back is instant and only a never-seen page shows the skeleton.
   const load = async () => {
     const rq = osRequest(kind, { paid, inb, upd, status, wh, team, ref });
-    reqKey.current = rq.key;
-    const hit = _osCache[rq.key];
+    const pk = `${rq.key}|${pageSize}|${page}`;
+    reqKey.current = pk;
+    const hit = _osCache[pk];
     if (hit) {
-      setRows(hit);
+      setRows(hit.rows);
+      setTotal(hit.total);
       setError("");
       setLoading(false);
     } else {
       setRows([]);
       setLoading(true);
     }
-    const res = await supabase.rpc(rq.fn, rq.args);
-    if (reqKey.current !== rq.key) return; // a newer request replaced this one
+    const res = await supabase.rpc(rq.fn, {
+      ...rq.args,
+      p_limit: pageSize,
+      p_offset: page * pageSize,
+    });
+    if (reqKey.current !== pk) return; // a newer request replaced this one
     if (res.error) {
       setError(res.error.message);
-      if (!hit) setRows([]);
+      if (!hit) {
+        setRows([]);
+        setTotal(0);
+      }
     } else {
+      const data = res.data || [];
+      const t = data.length ? Number(data[0].total_count) || data.length : 0;
       setError("");
-      _osCache[rq.key] = res.data || [];
-      setRows(res.data || []);
+      _osCache[pk] = { rows: data, total: t };
+      setRows(data);
+      setTotal(t);
     }
     setLoading(false);
   };
+  // Totals + Summary By Referral are computed on the server for the whole filter (not just this page).
+  const sumReq = useRef("");
+  const loadSummary = async () => {
+    const rq = osRequest(kind, { paid, inb, upd, status, wh, team, ref });
+    sumReq.current = rq.key;
+    const hit = _osSum[rq.key];
+    if (hit) {
+      setSm(hit);
+      setSumLoading(false);
+    } else {
+      setSm(OS_EMPTY_SUM);
+      setSumLoading(true);
+    }
+    const res = await supabase.rpc("order_sale_summary", rq.sumArgs);
+    if (sumReq.current !== rq.key) return;
+    if (!res.error && res.data) {
+      _osSum[rq.key] = { ...OS_EMPTY_SUM, ...res.data };
+      setSm(_osSum[rq.key]);
+    }
+    setSumLoading(false);
+  };
   useEffect(() => {
     if (supabase) load();
+  }, [kind, paid, inb, upd, status, wh, team, ref, page, pageSize]);
+  useEffect(() => {
+    if (supabase) loadSummary();
   }, [kind, paid, inb, upd, status, wh, team, ref]);
   useEffect(
     () => setPage(0),
-    [kind, sub, paid, inb, upd, status, wh, team, ref, pageSize],
+    [kind, paid, inb, upd, status, wh, team, ref, pageSize],
   );
+  useEffect(() => setPage(0), [sub]);
   const switchKind = (k) => {
     setKind(k);
     setStatus("");
@@ -102023,41 +102120,35 @@ function OrderSaleReportPage({ embedded }) {
     setPaid(k === "parselink" ? OS_TODAY : EMPTY_DATE_RANGE);
   };
   const isShip = kind === "shipment";
-  const totalFee = rows.reduce(
-    (a, r) => a + Number(isShip ? r.freight_fee : r.total) || 0,
-    0,
-  );
-  const totalPaid = rows.reduce((a, r) => a + (Number(r.paid_amount) || 0), 0);
-  const totalCbm = rows.reduce((a, r) => a + (Number(r.cbm) || 0), 0);
-  const custSet = new Set(rows.map((r) => r.customer_id));
-  const refSet = new Set(rows.map((r) => r.referral_code).filter(Boolean));
-  const groups = (() => {
-    const m = new Map();
-    rows.forEach((r) => {
-      const k = r.referral_code || "—";
-      const g = m.get(k) || {
-        code: k,
-        team: r.team || "",
-        customers: new Set(),
-        orders: 0,
-        fee: 0,
-        paid: 0,
-        cbm: 0,
-      };
-      g.customers.add(r.customer_id);
-      g.orders += 1;
-      g.fee += Number(isShip ? r.freight_fee : r.total) || 0;
-      g.paid += Number(r.paid_amount) || 0;
-      g.cbm += Number(r.cbm) || 0;
-      m.set(k, g);
-    });
-    return [...m.values()].sort((a, b) => b.fee - a.fee);
-  })();
-  const list = sub === "sale" ? rows : groups;
-  const pageCount = Math.max(1, Math.ceil(list.length / pageSize));
+  const totalFee = Number(sm.fee) || 0;
+  const totalPaid = Number(sm.paid) || 0;
+  // Parse-Link: product order amount + Cambodia shipping fee of its TKs.
+  const totalShip = Number(sm.ship) || 0;
+  const totalProd = Number(sm.prod) || 0;
+  const plGrand = (r) => (Number(r.total) || 0) + (Number(r.ship_fee) || 0);
+  const totalCbm = Number(sm.cbm) || 0;
+  const orderCount = Number(sm.count) || 0;
+  const groups = (sm.groups || []).map((g) => ({
+    ...g,
+    customers: Number(g.customers) || 0,
+    orders: Number(g.orders) || 0,
+    fee: Number(g.fee) || 0,
+    paid: Number(g.paid) || 0,
+    cbm: Number(g.cbm) || 0,
+    prod: Number(g.prod) || 0,
+    ship: Number(g.ship) || 0,
+  }));
+  const listCount = sub === "sale" ? total : groups.length;
+  const pageCount = Math.max(1, Math.ceil(listCount / pageSize));
   const curPage = Math.min(page, pageCount - 1);
-  const paged = list.slice(curPage * pageSize, curPage * pageSize + pageSize);
-  const skCols = Array.from({ length: 9 }, (_, i) => ({ key: `c${i}` }));
+  const paged =
+    sub === "sale"
+      ? rows
+      : groups.slice(curPage * pageSize, curPage * pageSize + pageSize);
+  const busy = sub === "sale" ? loading : sumLoading;
+  const skCols = Array.from({ length: isShip ? 9 : 10 }, (_, i) => ({
+    key: `c${i}`,
+  }));
   const hasFilter = !!(
     status ||
     wh ||
@@ -102095,129 +102186,158 @@ function OrderSaleReportPage({ embedded }) {
     ) : (
       "—"
     );
-  const download = () => {
+  const download = async () => {
+    if (exporting) return;
     const n2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
     const n3 = (v) => Math.round((Number(v) || 0) * 1000) / 1000;
     let head, body, sheet;
-    if (sub === "referral") {
-      sheet = "Summary By Referral";
-      head = [
-        "Referral code",
-        "Team",
-        "Customers",
-        "Orders",
-        ...(isShip
-          ? ["Total CBM", "Total shipping fee ($)", "Total paid ($)"]
-          : ["Total ($)"]),
-      ];
-      body = groups.map((g) => [
-        g.code,
-        g.team,
-        g.customers.size,
-        g.orders,
-        ...(isShip ? [n3(g.cbm), n2(g.fee), n2(g.paid)] : [n2(g.fee)]),
-      ]);
-      body.push([
-        "TOTAL",
-        "",
-        new Set(rows.map((r) => r.customer_id)).size,
-        rows.length,
-        ...(isShip
-          ? [n3(totalCbm), n2(totalFee), n2(totalPaid)]
-          : [n2(totalFee)]),
-      ]);
-    } else if (isShip) {
-      sheet = "Shipment Order";
-      head = [
-        "Tracking number",
-        "Paid at",
-        "Inbound at",
-        "Updated at",
-        "Customer ID",
-        "Customer",
-        "Phone",
-        "Referral code",
-        "Warehouse",
-        "Status",
-        "Total CBM",
-        "Total shipping fee ($)",
-        "Total paid ($)",
-      ];
-      body = rows.map((r) => [
-        r.tk,
-        r.paid_at ? osDay(r.paid_at, true) : "",
-        osDay(r.inbound_at, true),
-        osDay(r.updated_at, true),
-        r.customer_code,
-        r.customer_name,
-        r.customer_phone,
-        r.referral_code,
-        r.warehouse_name || r.warehouse,
-        statusLabel(r.status),
-        n3(r.cbm),
-        n2(r.freight_fee),
-        n2(r.paid_amount),
-      ]);
-      body.push([
-        "TOTAL",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        `${rows.length} orders`,
-        n3(totalCbm),
-        n2(totalFee),
-        n2(totalPaid),
-      ]);
-    } else {
-      sheet = "Parse-Link Order";
-      head = [
-        "Order ID",
-        "Paid at",
-        "Updated at",
-        "Customer ID",
-        "Customer",
-        "Phone",
-        "Shipping method",
-        "Referral code",
-        "Status",
-        "Total ($)",
-      ];
-      body = rows.map((r) => [
-        r.order_id,
-        osDay(r.paid_at, true),
-        osDay(r.updated_at, true),
-        r.customer_code,
-        r.customer_name,
-        r.customer_phone,
-        r.shipping_method,
-        r.referral_code,
-        statusLabel(r.status),
-        n2(r.total),
-      ]);
-      body.push([
-        "TOTAL",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        `${rows.length} orders`,
-        n2(totalFee),
-      ]);
+    try {
+      if (sub === "referral") {
+        sheet = "Summary By Referral";
+        head = [
+          "Referral code",
+          "Team",
+          "Customers",
+          "Orders",
+          ...(isShip
+            ? ["Total CBM", "Total shipping fee ($)", "Total paid ($)"]
+            : ["Product order ($)", "Shipping fee ($)", "Total ($)"]),
+        ];
+        body = groups.map((g) => [
+          g.code,
+          g.team,
+          g.customers,
+          g.orders,
+          ...(isShip
+            ? [n3(g.cbm), n2(g.fee), n2(g.paid)]
+            : [n2(g.prod), n2(g.ship), n2(g.prod + g.ship)]),
+        ]);
+        body.push([
+          "TOTAL",
+          "",
+          Number(sm.customers) || 0,
+          orderCount,
+          ...(isShip
+            ? [n3(totalCbm), n2(totalFee), n2(totalPaid)]
+            : [n2(totalProd), n2(totalShip), n2(totalProd + totalShip)]),
+        ]);
+      } else {
+        setExporting(true);
+        const rq = osRequest(kind, { paid, inb, upd, status, wh, team, ref });
+        const res = await supabase.rpc(rq.fn, {
+          ...rq.args,
+          p_limit: 100000,
+          p_offset: 0,
+        });
+        if (res.error) throw new Error(res.error.message);
+        const all = res.data || [];
+        if (isShip) {
+          sheet = "Shipment Order";
+          head = [
+            "Tracking number",
+            "Paid at",
+            "Inbound at",
+            "Updated at",
+            "Customer ID",
+            "Customer",
+            "Phone",
+            "Referral code",
+            "Shipping method",
+            "Status",
+            "Total CBM",
+            "Total shipping fee ($)",
+            "Total paid ($)",
+          ];
+          body = all.map((r) => [
+            r.tk,
+            r.paid_at ? osDay(r.paid_at, true) : "",
+            osDay(r.inbound_at, true),
+            osDay(r.updated_at, true),
+            r.customer_code,
+            r.customer_name,
+            r.customer_phone,
+            r.referral_code,
+            r.shipping_method,
+            statusLabel(r.status),
+            n3(r.cbm),
+            n2(r.freight_fee),
+            n2(r.paid_amount),
+          ]);
+          body.push([
+            "TOTAL",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            `${all.length} orders`,
+            n3(totalCbm),
+            n2(totalFee),
+            n2(totalPaid),
+          ]);
+        } else {
+          sheet = "Parse-Link Order";
+          head = [
+            "Order ID",
+            "Paid at",
+            "Updated at",
+            "Customer ID",
+            "Customer",
+            "Phone",
+            "Shipping method",
+            "Referral code",
+            "Status",
+            "Product order ($)",
+            "Shipping fee ($)",
+            "Shipping fee paid ($)",
+            "Total ($)",
+          ];
+          body = all.map((r) => [
+            r.order_id,
+            osDay(r.paid_at, true),
+            osDay(r.updated_at, true),
+            r.customer_code,
+            r.customer_name,
+            r.customer_phone,
+            r.shipping_method,
+            r.referral_code,
+            statusLabel(r.status),
+            n2(r.total),
+            n2(r.ship_fee),
+            n2(r.ship_paid),
+            n2(plGrand(r)),
+          ]);
+          body.push([
+            "TOTAL",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            `${all.length} orders`,
+            n2(totalProd),
+            n2(totalShip),
+            n2(Number(sm.shipPaid) || 0),
+            n2(totalProd + totalShip),
+          ]);
+        }
+      }
+      exportTableToExcel(
+        `order-sale-${kind}-${sub}-${new Date().toISOString().slice(0, 10)}.xlsx`,
+        head,
+        body,
+        sheet,
+      );
+    } catch (e) {
+      setError(e?.message || "Download failed");
+    } finally {
+      setExporting(false);
     }
-    exportTableToExcel(
-      `order-sale-${kind}-${sub}-${new Date().toISOString().slice(0, 10)}.xlsx`,
-      head,
-      body,
-      sheet,
-    );
   };
   const Kpi = ({ icon: I, tint, label, value, hint }) => (
     <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -102292,6 +102412,15 @@ function OrderSaleReportPage({ embedded }) {
       </div>
     );
   };
+  const plShipCell = (r) => {
+    const f = shippingFeeOf({
+      freight_fee: r.ship_fee,
+      paid_amount: r.ship_paid,
+    });
+    if (f.state === "none" || !(f.total > 0))
+      return <span className="text-slate-400">—</span>;
+    return feeCell({ freight_fee: r.ship_fee, paid_amount: r.ship_paid });
+  };
   // Total CBM cell: real CBM when we have it; fixed-size boxes (S/M/L) and KG-priced goods show how they were charged instead of an empty dash.
   const cbmCell = (r) => {
     if (Number(r.cbm) > 0) return `${Number(r.cbm).toFixed(3)} m³`;
@@ -102332,7 +102461,7 @@ function OrderSaleReportPage({ embedded }) {
       className={`-mb-px flex items-center gap-2 border-b-2 px-1 pb-2.5 text-sm font-bold ${sub === k ? "border-indigo-600 text-indigo-700" : "border-transparent text-slate-500 hover:text-slate-800"}`}
     >
       {label}
-      {n != null && !loading && (
+      {n != null && !(k === "sale" ? loading : sumLoading) && (
         <span className="rounded-full bg-slate-100 px-2 text-xs text-slate-600">
           {n}
         </span>
@@ -102365,9 +102494,7 @@ function OrderSaleReportPage({ embedded }) {
           {error}
         </p>
       )}
-      <div
-        className={`mt-4 grid gap-3 ${isShip ? "sm:grid-cols-2 lg:grid-cols-3" : "sm:grid-cols-2 lg:grid-cols-4"}`}
-      >
+      <div className={`mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3`}>
         {isShip ? (
           <>
             <Kpi
@@ -102392,46 +102519,59 @@ function OrderSaleReportPage({ embedded }) {
               icon={Icons.Users}
               tint="#a855f7"
               label="Total Customers"
-              value={custSet.size}
+              value={sm.customers}
             />
             <Kpi
               icon={Icons.ClipboardList}
               tint="#ea580c"
               label="Total Order"
-              value={rows.length}
+              value={orderCount}
             />
             <Kpi
               icon={Icons.UserPlus}
               tint="#db2777"
               label="Total Referral"
-              value={refSet.size}
+              value={sm.referrals}
             />
           </>
         ) : (
           <>
             <Kpi
-              icon={Icons.DollarSign}
+              icon={Icons.ShoppingBag}
               tint="#4f46e5"
+              label="Product Order"
+              value={osMoney(totalProd)}
+            />
+            <Kpi
+              icon={Icons.Truck}
+              tint="#0891b2"
+              label="Shipping Fee"
+              value={osMoney(totalShip)}
+            />
+            <Kpi
+              icon={Icons.DollarSign}
+              tint="#059669"
               label="Total Payment"
-              value={osMoney(totalFee)}
+              value={osMoney(totalProd + totalShip)}
+              hint="Product order + shipping fee"
             />
             <Kpi
               icon={Icons.Users}
               tint="#a855f7"
               label="Total Customers"
-              value={custSet.size}
+              value={sm.customers}
             />
             <Kpi
               icon={Icons.ClipboardList}
               tint="#ea580c"
               label="Total Order"
-              value={rows.length}
+              value={orderCount}
             />
             <Kpi
               icon={Icons.UserPlus}
               tint="#db2777"
               label="Total Referral"
-              value={refSet.size}
+              value={sm.referrals}
             />
           </>
         )}
@@ -102439,17 +102579,27 @@ function OrderSaleReportPage({ embedded }) {
       <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-100">
           <div className="flex gap-6">
-            {subBtn("sale", "Order Sale", rows.length)}
+            {subBtn("sale", "Order Sale", total)}
             {subBtn("referral", "Summary By Referral", groups.length)}
           </div>
           <div className="mb-2 flex items-center gap-2">
             <button
               type="button"
               onClick={download}
-              disabled={loading || !rows.length}
+              disabled={
+                exporting ||
+                (sub === "sale"
+                  ? loading || !total
+                  : sumLoading || !groups.length)
+              }
               className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
             >
-              <Icons.Download size={16} /> Download
+              {exporting ? (
+                <Icons.Loader2 size={16} className="animate-spin" />
+              ) : (
+                <Icons.Download size={16} />
+              )}{" "}
+              {exporting ? "Preparing…" : "Download"}
             </button>
             <button
               type="button"
@@ -102465,7 +102615,7 @@ function OrderSaleReportPage({ embedded }) {
             </button>
           </div>
         </div>
-        <div className="mt-4 flex flex-wrap items-center gap-2.5">
+        <div className="relative z-40 mt-4 flex flex-wrap items-center gap-2.5">
           {isShip && (
             <DateRangeFilter
               label="Updated Between"
@@ -102523,10 +102673,15 @@ function OrderSaleReportPage({ embedded }) {
             clearLabel="All Referrals"
             value={ref}
             onChange={(v) => setRef(v || "")}
-            options={opts.referrals.map((r) => ({
-              value: r.code,
-              label: r.code,
-            }))}
+            options={(opts.referrals?.length
+              ? opts.referrals
+              : rows
+                  .map((r) => ({ code: r.referral_code }))
+                  .filter((r) => r.code)
+            )
+              .map((r) => r.code)
+              .filter((c, i, a) => a.indexOf(c) === i)
+              .map((c) => ({ value: c, label: c }))}
           />
           {hasFilter && (
             <button
@@ -102538,9 +102693,9 @@ function OrderSaleReportPage({ embedded }) {
             </button>
           )}
         </div>
-        <div className="mt-4 overflow-hidden rounded-xl border border-slate-200">
+        <div className="relative z-0 mt-4 overflow-hidden rounded-xl border border-slate-200">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1050px] text-left">
+            <table className="w-full min-w-[1180px] text-left">
               <thead className="bg-slate-50">
                 {sub === "referral" ? (
                   <tr>
@@ -102551,7 +102706,7 @@ function OrderSaleReportPage({ embedded }) {
                       "Orders",
                       ...(isShip
                         ? ["Total CBM", "Total shipping fee", "Total paid"]
-                        : ["Total"]),
+                        : ["Product order", "Shipping fee", "Total"]),
                     ].map((h, i) => (
                       <th key={h} className={i >= 4 ? thr : th}>
                         {h}
@@ -102566,7 +102721,7 @@ function OrderSaleReportPage({ embedded }) {
                       "Tracking number",
                       "Customer",
                       "Referral code",
-                      "Warehouse",
+                      "Shipping method",
                       "Status",
                       "Total CBM",
                       "Total shipping fee",
@@ -102586,9 +102741,18 @@ function OrderSaleReportPage({ embedded }) {
                       "Shipping method",
                       "Referral code",
                       "Status",
+                      "Product order",
+                      "Shipping fee",
                       "Total",
                     ].map((h) => (
-                      <th key={h} className={h === "Total" ? thr : th}>
+                      <th
+                        key={h}
+                        className={
+                          ["Product order", "Shipping fee", "Total"].includes(h)
+                            ? thr
+                            : th
+                        }
+                      >
                         {h}
                       </th>
                     ))}
@@ -102596,8 +102760,11 @@ function OrderSaleReportPage({ embedded }) {
                 )}
               </thead>
               <tbody>
-                {loading ? (
-                  <SkeletonTableRows columns={skCols} rows={8} />
+                {busy ? (
+                  <SkeletonTableRows
+                    columns={skCols}
+                    rows={Math.min(8, pageSize)}
+                  />
                 ) : sub === "referral" ? (
                   paged.map((g) => (
                     <tr
@@ -102608,7 +102775,7 @@ function OrderSaleReportPage({ embedded }) {
                         {g.code === "—" ? "No referral" : g.code}
                       </td>
                       <td className={td}>{g.team || "—"}</td>
-                      <td className={td}>{g.customers.size}</td>
+                      <td className={td}>{g.customers}</td>
                       <td className={td}>{g.orders}</td>
                       {isShip ? (
                         <>
@@ -102617,7 +102784,13 @@ function OrderSaleReportPage({ embedded }) {
                           <td className={tdr}>{osMoney(g.paid)}</td>
                         </>
                       ) : (
-                        <td className={tdr}>{osMoney(g.fee)}</td>
+                        <>
+                          <td className={tdr}>{osMoney(g.prod)}</td>
+                          <td className={tdr}>{osMoney(g.ship)}</td>
+                          <td className={`${tdr} font-bold`}>
+                            {osMoney(g.prod + g.ship)}
+                          </td>
+                        </>
                       )}
                     </tr>
                   ))
@@ -102645,7 +102818,7 @@ function OrderSaleReportPage({ embedded }) {
                       <td className={td}>{cust(r)}</td>
                       <td className={td}>{r.referral_code || "—"}</td>
                       <td className={td}>
-                        {r.warehouse_name || r.warehouse || "—"}
+                        <ShipMethodTag value={r.shipping_method} />
                       </td>
                       <td className={td}>{chip(r)}</td>
                       <td className={tdr}>{cbmCell(r)}</td>
@@ -102676,17 +102849,23 @@ function OrderSaleReportPage({ embedded }) {
                         </HoverCopy>
                       </td>
                       <td className={td}>{cust(r)}</td>
-                      <td className={td}>{r.shipping_method || "—"}</td>
+                      <td className={td}>
+                        <ShipMethodTag value={r.shipping_method} />
+                      </td>
                       <td className={td}>{r.referral_code || "—"}</td>
                       <td className={td}>{chip(r)}</td>
                       <td className={tdr}>{osMoney(r.total)}</td>
+                      <td className={tdr}>{plShipCell(r)}</td>
+                      <td className={`${tdr} font-bold`}>
+                        {osMoney(plGrand(r))}
+                      </td>
                     </tr>
                   ))
                 )}
-                {!loading && list.length === 0 && (
+                {!busy && listCount === 0 && (
                   <tr>
                     <td
-                      colSpan={9}
+                      colSpan={10}
                       className="px-4 py-12 text-center text-slate-400"
                     >
                       No data for this filter.
@@ -102696,7 +102875,7 @@ function OrderSaleReportPage({ embedded }) {
               </tbody>
             </table>
           </div>
-          {loading ? (
+          {busy ? (
             <div className="flex items-center justify-end border-t border-slate-100 px-4 py-3">
               <Skeleton className="h-3 w-40" />
             </div>
@@ -102704,7 +102883,7 @@ function OrderSaleReportPage({ embedded }) {
             <PaginationBar
               page={curPage}
               pageCount={pageCount}
-              total={list.length}
+              total={listCount}
               shown={paged.length}
               onPage={setPage}
               pageSize={pageSize}
