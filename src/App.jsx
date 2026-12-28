@@ -4645,41 +4645,70 @@ function userNumberMap(rows) {
 }
 
 // DRSB-style Users table (declared before MODULES, which reads it at load).
+const USER_AVATAR_TONES = [
+  "from-blue-500 to-indigo-600",
+  "from-emerald-500 to-teal-600",
+  "from-orange-400 to-rose-500",
+  "from-violet-500 to-fuchsia-600",
+  "from-sky-500 to-cyan-600",
+  "from-amber-400 to-orange-500",
+];
+const userRoleChipCls = (role) =>
+  role === SUPER_ADMIN
+    ? "bg-slate-900 text-white"
+    : /market/i.test(role || "")
+      ? "bg-orange-50 text-orange-700"
+      : "bg-indigo-50 text-indigo-700";
 const USERS_TABLE_COLUMNS = [
   {
     key: "name",
-    label: "Name",
-    render: (r) => (
-      <div className="flex items-center gap-3 min-w-[200px]">
-        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-mist-200 bg-white text-signal-blue">
-          <Icons.User size={18} />
-        </span>
-        <div className="leading-tight min-w-0">
-          <div className="font-medium text-ink-900 truncate">
-            {r.name || "—"}
-          </div>
-          <div
-            className="text-ink-600/55 mt-0.5 whitespace-nowrap"
-            style={{ fontSize: 12 }}
-            title={`System ID: ${r.id}`}
+    label: "User",
+    render: (r) => {
+      const nm = String(r.name || "?").trim();
+      const tone =
+        USER_AVATAR_TONES[
+          Array.from(String(r.id ?? nm)).reduce(
+            (a, c) => a + c.charCodeAt(0),
+            0,
+          ) % USER_AVATAR_TONES.length
+        ];
+      const ini = nm
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((w) => w.charAt(0))
+        .join("")
+        .toUpperCase();
+      return (
+        <div className="flex items-center gap-3 min-w-[240px]">
+          <span
+            className={`grid h-10 w-10 shrink-0 place-items-center rounded-full bg-gradient-to-br ${tone} text-[13px] font-bold text-white`}
           >
-            System ID: {r.user_no ?? r.id}
+            {ini || "?"}
+          </span>
+          <div className="leading-tight min-w-0">
+            <div className="font-semibold text-ink-900 truncate">
+              {r.name || "—"}
+            </div>
+            <div
+              className="text-ink-600/60 mt-0.5 whitespace-nowrap"
+              style={{ fontSize: 12 }}
+              title={`System ID: ${r.id}`}
+            >
+              {r.email || r.username || "—"} · ID {r.user_no ?? r.id}
+            </div>
           </div>
         </div>
-      </div>
-    ),
-  },
-  {
-    key: "username",
-    label: "Username",
-    render: (r) => r.username || r.email || "—",
+      );
+    },
   },
   {
     key: "role",
-    label: "Roles",
+    label: "Role",
     render: (r) =>
       r.role ? (
-        <span className="inline-flex items-center rounded-md border border-mist-200 bg-mist-50 px-2 py-0.5 text-[13px] text-ink-800 whitespace-nowrap">
+        <span
+          className={`inline-flex items-center rounded-lg px-2.5 py-1 text-[12.5px] font-semibold whitespace-nowrap ${userRoleChipCls(r.role)}`}
+        >
           {r.role}
         </span>
       ) : (
@@ -4708,7 +4737,6 @@ const USERS_TABLE_COLUMNS = [
     label: "Warehouses",
     render: (r) => <UserWarehouseCell code={r.warehouse_code} />,
   },
-  { key: "email", label: "Email" },
   { key: "status", label: "Status", status: true },
 ];
 
@@ -5529,6 +5557,11 @@ const visInterval = (fn, ms) =>
 //  1.49.1 (2026-12-27) Customer Shipment detail: after a Rollback the later stages show Pending again (no old date) and a re-entered stage shows its new time; customer_package_timeline view skips rollback rows
 //  1.50.0 (2026-12-27) Customer Profile: brand cover banner behind the avatar with softly moving water waves (reduced-motion safe, dark mode aware)
 //  1.51.0 (2026-12-27) Customer splash: white screen with moving water waves at the bottom and a truck driving along a route to a pin instead of the thin bar (reduced-motion safe)
+//  1.52.0 (2026-12-28) Role Management list: standard toolbar (search placeholder, ChipSelect filters, count), role tile + level chip + permission progress bar, status dot chip, sticky kebab actions, pagination
+//  1.53.0 (2026-12-28) Users list and User detail restyled (merged User column, role chips, cover header, summary card)
+//  1.53.1 (2026-12-28) Permission Matrix layout polished (rounded card, level chips, group counts, search placeholder)
+//  1.53.2 (2026-12-28) User detail now matches Customer detail layout (compact header, readable colours) and shows a skeleton while loading
+//  1.53.3 (2026-12-28) User detail Action menu no longer clipped by header
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -5600,7 +5633,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.51.0";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.53.3";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -13964,7 +13997,7 @@ function UsersFilterBar({
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder={`Search ${field === "name" ? "Name" : field === "email" ? "Email" : "System ID"}`}
+          placeholder={`Search ${field === "name" ? "name" : field === "email" ? "email" : "system ID"}…`}
           className="h-full w-52 bg-transparent px-3 text-sm outline-none placeholder:text-ink-600/40"
         />
         <Search size={15} className="mr-3 text-ink-600/40" />
@@ -33715,11 +33748,13 @@ function CustomerChatPage() {
   }, [loadCanned]);
   async function addCanned() {
     if (!cTitle.trim() || !cBody.trim()) return;
-    const { error } = await supabase.from("support_canned").insert({
-      title: cTitle.trim(),
-      body: cBody.trim(),
-      sort: canned.length + 10,
-    });
+    const { error } = await supabase
+      .from("support_canned")
+      .insert({
+        title: cTitle.trim(),
+        body: cBody.trim(),
+        sort: canned.length + 10,
+      });
     if (error) return emitCBToast("err", "Could not save", error.message);
     setCTitle("");
     setCBody("");
@@ -68346,11 +68381,13 @@ function ReferralFormModal({
       user_id: f.user_id || null,
     };
     const { error } = isNew
-      ? await supabase.from("referrals").insert({
-          ...payload,
-          code,
-          created_by: user?.name || user?.email || null,
-        })
+      ? await supabase
+          .from("referrals")
+          .insert({
+            ...payload,
+            code,
+            created_by: user?.name || user?.email || null,
+          })
       : await supabase
           .from("referrals")
           .update(row.is_company ? payload : { ...payload, code })
@@ -71407,6 +71444,8 @@ function RoleManagementRoles() {
   const [q, setQ] = useState("");
   const [dept, setDept] = useState("");
   const [status, setStatus] = useState("");
+  const [rolePage, setRolePage] = useState(0);
+  const [rolePageSize, setRolePageSize] = useState(15);
   const [roleFilter, setRoleFilter] = useState("");
   const [permQ, setPermQ] = useState("");
   const [draft, setDraft] = useState({}); // roleName -> permission keys (unsaved)
@@ -71451,6 +71490,12 @@ function RoleManagementRoles() {
     (r) =>
       (!q || r.name.toLowerCase().includes(q.toLowerCase())) &&
       (!status || r.status === status),
+  );
+  const rolePages = Math.max(1, Math.ceil(listRoles.length / rolePageSize));
+  const rolePageC = Math.min(rolePage, rolePages - 1);
+  const pagedRoles = listRoles.slice(
+    rolePageC * rolePageSize,
+    (rolePageC + 1) * rolePageSize,
   );
   const matrixRoles = staffRoles.filter(
     (r) => !roleFilter || r.name === roleFilter,
@@ -71690,255 +71735,322 @@ function RoleManagementRoles() {
         </div>
       )}
 
-      {/* ---------- Filters ---------- */}
-      <div className="bg-white border border-mist-200 rounded-md p-3 flex items-center gap-3 flex-wrap">
-        <div className="relative flex-1 min-w-[200px]">
+      {/* ---------- Toolbar ---------- */}
+      <div className="flex items-center gap-2.5 flex-wrap">
+        <div className="relative flex-1 min-w-[220px] max-w-[420px]">
           <Search
-            size={14}
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-600/40"
+            size={16}
+            className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-600/45"
           />
           <input
             value={q}
-            onChange={(e) => setQ(e.target.value)}
-            className={`${INPUT_CLS} pl-8`}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setRolePage(0);
+            }}
+            placeholder="Search role…"
+            className={`${INPUT_CLS} !h-10 !rounded-xl pl-10`}
           />
         </div>
-        <select
+        <ChipSelect
+          icon="Building2"
           value={dept}
-          onChange={(e) => setDept(e.target.value)}
-          className={`${INPUT_CLS} !w-auto`}
-          title="Count users of this department"
-        >
-          <option value="">All departments</option>
-          {DEPARTMENTS.map((d) => (
-            <option key={d.name} value={d.name}>
-              {d.name}
-            </option>
-          ))}
-        </select>
-        <select
+          onChange={(v) => {
+            setDept(v || "");
+            setRolePage(0);
+          }}
+          clearLabel="All departments"
+          label="Department"
+          options={DEPARTMENTS.map((d) => ({ value: d.name, label: d.name }))}
+        />
+        <ChipSelect
+          icon="CircleDot"
           value={status}
-          onChange={(e) => setStatus(e.target.value)}
-          className={`${INPUT_CLS} !w-auto`}
-        >
-          <option value="">All status</option>
-          <option value="Active">Active</option>
-          <option value="Inactive">Inactive</option>
-        </select>
+          onChange={(v) => {
+            setStatus(v || "");
+            setRolePage(0);
+          }}
+          clearLabel="All status"
+          label="Status"
+          width={180}
+          options={[
+            { value: "Active", label: "Active" },
+            { value: "Inactive", label: "Inactive" },
+          ]}
+        />
+        <span className="ml-auto text-sm text-ink-600/60">
+          {listRoles.length} {listRoles.length === 1 ? "role" : "roles"}
+        </span>
       </div>
 
       {/* ---------- Role list ---------- */}
-      <div className="bg-white border border-mist-200 rounded-md overflow-x-auto">
-        <table className="min-w-full text-sm">
-          <thead>
-            <tr className="bg-mist-50 text-left text-xs uppercase tracking-wide text-ink-600/55">
-              <th className="px-4 py-2.5 font-semibold">Role</th>
-              <th className="px-3 py-2.5 font-semibold">Level</th>
-              <th className="px-3 py-2.5 font-semibold">Colour</th>
-              <th className="px-3 py-2.5 font-semibold">Data Scope</th>
-              <th className="px-3 py-2.5 font-semibold">Users</th>
-              <th className="px-3 py-2.5 font-semibold">Permissions</th>
-              <th className="px-3 py-2.5 font-semibold">Status</th>
-              <th className="px-3 py-2.5" />
-            </tr>
-          </thead>
-          <tbody>
-            {listRoles.map((r) => {
-              const isSuper = r.name === SUPER_ADMIN;
-              return (
-                <tr key={r.name} className="border-t border-mist-200">
-                  <td className="px-4 py-2.5">
-                    <div className="flex items-center gap-2 font-semibold text-ink-900">
-                      {isSuper && (
-                        <Icons.Lock size={13} className="text-ink-600/50" />
-                      )}
-                      {r.name}
-                      {isSuper && (
-                        <span className="text-[10px] font-semibold uppercase bg-ink-900 text-white rounded px-1.5 py-0.5">
-                          System
+      <div className="bg-white border border-mist-200 rounded-xl overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="min-w-full text-sm">
+            <thead>
+              <tr className="bg-mist-50 text-left text-xs uppercase tracking-wide text-ink-600/55">
+                <th className="px-5 py-3 font-semibold">Role</th>
+                <th className="px-3 py-3 font-semibold">Level</th>
+                <th className="px-3 py-3 font-semibold">Colour</th>
+                <th className="px-3 py-3 font-semibold">Data Scope</th>
+                <th className="px-3 py-3 font-semibold">Users</th>
+                <th className="px-3 py-3 font-semibold">Permissions</th>
+                <th className="px-3 py-3 font-semibold">Status</th>
+                <th className="px-3 py-3 font-semibold cb-cust-act" />
+              </tr>
+            </thead>
+            <tbody>
+              {pagedRoles.map((r) => {
+                const isSuper = r.name === SUPER_ADMIN;
+                const permCount = isSuper
+                  ? ALL_PERMISSION_KEYS.length
+                  : permsOf(r.name).length;
+                const pct = Math.round(
+                  (permCount / Math.max(1, ALL_PERMISSION_KEYS.length)) * 100,
+                );
+                return (
+                  <tr
+                    key={r.name}
+                    className="border-t border-mist-200 hover:bg-mist-50/60"
+                  >
+                    <td className="px-5 py-3">
+                      <div className="flex items-center gap-3">
+                        <span
+                          className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl text-white ${
+                            isSuper
+                              ? "bg-gradient-to-br from-slate-700 to-slate-900"
+                              : "bg-gradient-to-br from-blue-500 to-indigo-600"
+                          }`}
+                        >
+                          {isSuper ? (
+                            <Icons.Lock size={17} />
+                          ) : (
+                            <Icons.ShieldCheck size={18} />
+                          )}
                         </span>
-                      )}
-                      {r.legacy && (
-                        <span className="text-[10px] font-semibold uppercase bg-mist-100 text-ink-600 rounded px-1.5 py-0.5">
-                          Legacy
-                        </span>
-                      )}
-                    </div>
-                    {r.description && (
-                      <div className="text-xs text-ink-600/50 mt-0.5">
-                        {r.description}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 font-semibold text-ink-900">
+                            {r.name}
+                            {isSuper && (
+                              <span className="text-[10px] font-semibold uppercase bg-ink-900 text-white rounded px-1.5 py-0.5">
+                                System
+                              </span>
+                            )}
+                            {r.legacy && (
+                              <span className="text-[10px] font-semibold uppercase bg-mist-100 text-ink-600 rounded px-1.5 py-0.5">
+                                Legacy
+                              </span>
+                            )}
+                          </div>
+                          {r.description && (
+                            <div
+                              className="text-xs text-ink-600/55 mt-0.5 max-w-[360px] truncate"
+                              title={r.description}
+                            >
+                              {r.description}
+                            </div>
+                          )}
+                        </div>
                       </div>
-                    )}
-                  </td>
-                  <td className="px-3 py-2.5 text-ink-800">
-                    {r.level == null ? "—" : `Level ${r.level}`}
-                  </td>
-                  <td className="px-3 py-2.5">
-                    <RoleColorPicker
-                      value={isSuper ? null : r.color}
-                      tier={isSuper ? "master" : roleTierOf({ role: r.name })}
-                      disabled={isSuper || !canManage}
-                      onChange={(c) => updateMeta(r.name, { color: c })}
-                    />
-                  </td>
-                  <td className="px-3 py-2.5">
-                    {isSuper || !canManage ? (
-                      <span title={SCOPE_HINT[r.scope]}>{r.scope}</span>
-                    ) : (
-                      <select
-                        value={r.scope}
-                        title={SCOPE_HINT[r.scope]}
-                        onChange={(e) =>
-                          updateMeta(r.name, { scope: e.target.value })
-                        }
-                        className="border border-mist-200 rounded-md px-2 py-1 text-xs bg-white"
-                      >
-                        {ROLE_SCOPES.map((s) => (
-                          <option key={s} value={s}>
-                            {s}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                  </td>
-                  <td className="px-3 py-2.5 text-ink-800">
-                    {userCount(r.name)}
-                  </td>
-                  <td className="px-3 py-2.5 text-ink-800">
-                    {isSuper ? (
-                      "Full access"
-                    ) : (
-                      <>
-                        {permsOf(r.name).length} / {ALL_PERMISSION_KEYS.length}
-                        {dirtyNames.includes(r.name) && (
-                          <span className="ml-1.5 text-[10px] font-semibold text-amber-600">
+                    </td>
+                    <td className="px-3 py-3">
+                      {r.level == null ? (
+                        "—"
+                      ) : (
+                        <span className="inline-flex items-center rounded-lg bg-mist-100 px-2.5 py-1 text-xs font-bold text-ink-800">
+                          Level {r.level}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-3 py-3">
+                      <RoleColorPicker
+                        value={isSuper ? null : r.color}
+                        tier={isSuper ? "master" : roleTierOf({ role: r.name })}
+                        disabled={isSuper || !canManage}
+                        onChange={(c) => updateMeta(r.name, { color: c })}
+                      />
+                    </td>
+                    <td className="px-3 py-3">
+                      {isSuper || !canManage ? (
+                        <span
+                          title={SCOPE_HINT[r.scope]}
+                          className="inline-flex items-center rounded-lg border border-mist-200 bg-white px-2.5 py-1 text-xs font-bold text-ink-800"
+                        >
+                          {r.scope}
+                        </span>
+                      ) : (
+                        <CbSelect
+                          compact
+                          className="w-[132px]"
+                          value={r.scope}
+                          onChange={(v) =>
+                            v && updateMeta(r.name, { scope: v })
+                          }
+                          options={ROLE_SCOPES.map((x) => ({
+                            value: x,
+                            label: x,
+                          }))}
+                        />
+                      )}
+                    </td>
+                    <td className="px-3 py-3">
+                      <span className="inline-flex items-center gap-1.5 text-ink-800">
+                        <Icons.Users size={14} className="text-ink-600/45" />
+                        {userCount(r.name)}
+                      </span>
+                    </td>
+                    <td className="px-3 py-3 min-w-[150px]">
+                      <div className="flex items-center gap-2.5">
+                        <div className="h-1.5 w-20 overflow-hidden rounded-full bg-mist-100">
+                          <div
+                            className={`h-full rounded-full ${isSuper ? "bg-slate-800" : "bg-signal-blue"}`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                        <span className="text-ink-800 font-semibold whitespace-nowrap">
+                          {isSuper
+                            ? "Full access"
+                            : `${permCount} / ${ALL_PERMISSION_KEYS.length}`}
+                        </span>
+                        {!isSuper && dirtyNames.includes(r.name) && (
+                          <span className="text-[10px] font-semibold text-amber-600">
                             UNSAVED
                           </span>
                         )}
-                      </>
-                    )}
-                  </td>
-                  <td className="px-3 py-2.5">
-                    <span
-                      className={`text-xs font-medium rounded-full px-2 py-0.5 ${
-                        r.status === "Active"
-                          ? "bg-emerald-50 text-emerald-700"
-                          : "bg-mist-100 text-ink-600"
-                      }`}
-                    >
-                      {r.status}
-                    </span>
-                  </td>
-                  <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                    <div className="flex items-center justify-end gap-1.5">
+                      </div>
+                    </td>
+                    <td className="px-3 py-3">
+                      <span
+                        className={`inline-flex items-center gap-1.5 text-xs font-semibold rounded-full px-2.5 py-1 ${
+                          r.status === "Active"
+                            ? "bg-emerald-50 text-emerald-700"
+                            : "bg-mist-100 text-ink-600"
+                        }`}
+                      >
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${r.status === "Active" ? "bg-emerald-500" : "bg-slate-400"}`}
+                        />
+                        {r.status}
+                      </span>
+                    </td>
+                    <td className="px-3 py-3 cb-cust-act">
                       {!isSuper && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setRoleFilter(r.name);
-                              document
-                                .getElementById("permission-matrix")
-                                ?.scrollIntoView({ behavior: "smooth" });
-                            }}
-                            className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg border transition ${
-                              canManage
-                                ? "border-signal-blue/25 bg-signal-blue/5 text-signal-blue hover:bg-signal-blue/10"
-                                : "border-mist-200 bg-white text-ink-700 hover:bg-mist-50"
-                            }`}
-                          >
-                            <Icons.Pencil size={13} />
-                            {canManage ? "Edit" : "View"}
-                          </button>
-                          {canManage && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => requestToggleStatus(r)}
-                                className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg border transition ${
-                                  r.status === "Active"
-                                    ? "border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100"
-                                    : "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-                                }`}
-                              >
-                                {r.status === "Active" ? (
-                                  <Icons.Ban size={13} />
-                                ) : (
-                                  <Icons.Check size={13} />
-                                )}
-                                {r.status === "Active" ? "Disable" : "Enable"}
-                              </button>
-                              {!r.system && (
-                                <button
-                                  type="button"
-                                  title="Delete role"
-                                  aria-label={`Delete ${r.name}`}
-                                  onClick={() => requestRemoveRole(r)}
-                                  className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-mist-200 bg-white text-ink-600/55 hover:text-signal-red hover:border-signal-red/25 hover:bg-signal-red/5 transition"
-                                >
-                                  <Icons.Trash2 size={14} />
-                                </button>
-                              )}
-                            </>
-                          )}
-                        </>
+                        <RowKebabMenu
+                          label={`Actions ${r.name}`}
+                          items={[
+                            {
+                              label: canManage
+                                ? "Edit permissions"
+                                : "View permissions",
+                              icon: "Pencil",
+                              onClick: () => {
+                                setRoleFilter(r.name);
+                                document
+                                  .getElementById("permission-matrix")
+                                  ?.scrollIntoView({ behavior: "smooth" });
+                              },
+                            },
+                            ...(canManage
+                              ? [
+                                  {
+                                    label:
+                                      r.status === "Active"
+                                        ? "Disable role"
+                                        : "Enable role",
+                                    icon:
+                                      r.status === "Active" ? "Ban" : "Check",
+                                    onClick: () => requestToggleStatus(r),
+                                  },
+                                  ...(!r.system
+                                    ? [
+                                        "sep",
+                                        {
+                                          label: "Delete role",
+                                          icon: "Trash2",
+                                          tone: "danger",
+                                          onClick: () => requestRemoveRole(r),
+                                        },
+                                      ]
+                                    : []),
+                                ]
+                              : []),
+                          ]}
+                        />
                       )}
-                    </div>
+                    </td>
+                  </tr>
+                );
+              })}
+              {listRoles.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={8}
+                    className="px-4 py-10 text-center text-ink-600/50"
+                  >
+                    No roles found
                   </td>
                 </tr>
-              );
-            })}
-            {listRoles.length === 0 && (
-              <tr>
-                <td
-                  colSpan={8}
-                  className="px-4 py-6 text-center text-ink-600/50"
-                >
-                  No roles found
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+              )}
+            </tbody>
+          </table>
+        </div>
+        <PaginationBar
+          page={rolePageC}
+          pageCount={rolePages}
+          total={listRoles.length}
+          shown={pagedRoles.length}
+          onPage={setRolePage}
+          pageSize={rolePageSize}
+          onPageSize={(n) => {
+            setRolePageSize(n);
+            setRolePage(0);
+          }}
+        />
       </div>
 
       {/* ---------- Permission matrix ---------- */}
       <div
         id="permission-matrix"
-        className="bg-white border border-mist-200 rounded-md"
+        className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden"
       >
-        <div className="flex items-center justify-between gap-3 flex-wrap p-3 border-b border-mist-200">
-          <div>
-            <h2 className="font-display font-bold text-base text-ink-900">
-              Permission Matrix
-              {roleFilter && (
-                <span className="font-normal text-ink-600/60">
-                  {" "}
-                  — Edit Role: {roleFilter}
-                </span>
-              )}
-            </h2>
-            <p className="text-xs text-ink-600/50 mt-0.5">
-              Super Admin always has full access and is not managed in this
-              matrix.
-            </p>
+        <div className="flex items-center justify-between gap-3 flex-wrap px-5 py-4 border-b border-slate-200">
+          <div className="flex items-center gap-3">
+            <span className="grid h-10 w-10 place-items-center rounded-xl bg-blue-50 text-blue-600">
+              <Icons.ShieldCheck size={20} />
+            </span>
+            <div>
+              <h2 className="font-display font-bold text-lg text-ink-900">
+                Permission Matrix
+                {roleFilter && (
+                  <span className="font-normal text-ink-600/60">
+                    {" "}
+                    — Edit Role: {roleFilter}
+                  </span>
+                )}
+              </h2>
+              <p className="text-xs text-ink-600/50 mt-0.5">
+                Super Admin always has full access and is not managed in this
+                matrix.
+              </p>
+            </div>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             <div className="relative">
               <Search
-                size={13}
+                size={14}
                 className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-600/40"
               />
               <input
                 value={permQ}
                 onChange={(e) => setPermQ(e.target.value)}
-                className={`${INPUT_CLS} !w-48 pl-7`}
+                placeholder="Search permission…"
+                className={`${INPUT_CLS} !w-56 pl-8 !rounded-xl`}
               />
             </div>
             <select
               value={roleFilter}
               onChange={(e) => setRoleFilter(e.target.value)}
-              className={`${INPUT_CLS} !w-auto`}
+              className={`${INPUT_CLS} !w-auto !rounded-xl`}
             >
               <option value="">All roles</option>
               {staffRoles.map((r) => (
@@ -71953,7 +72065,7 @@ function RoleManagementRoles() {
                   type="button"
                   disabled={!dirty || saving}
                   onClick={cancelChanges}
-                  className="text-sm font-medium text-ink-700 px-3.5 py-2 rounded-md border border-mist-200 hover:bg-mist-50 disabled:opacity-40"
+                  className="text-sm font-semibold text-slate-700 px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40"
                 >
                   Cancel
                 </button>
@@ -71961,7 +72073,7 @@ function RoleManagementRoles() {
                   type="button"
                   disabled={!dirty || saving}
                   onClick={saveChanges}
-                  className="flex items-center gap-1.5 bg-signal-blue text-white text-sm font-medium px-3.5 py-2 rounded-md hover:bg-signal-blue/90 disabled:opacity-40"
+                  className="flex items-center gap-1.5 bg-blue-600 text-white text-sm font-semibold px-4 py-2 rounded-xl hover:bg-blue-700 disabled:border disabled:border-slate-200 disabled:bg-white disabled:text-slate-400"
                 >
                   <Icons.Save size={14} />
                   {saving ? "Saving…" : "Save Changes"}
@@ -71980,19 +72092,22 @@ function RoleManagementRoles() {
         )}
 
         <div
-          className="overflow-auto max-h-[70vh]"
+          className="overflow-auto max-h-[70vh] bg-white"
           onClick={() => setMenuFor(null)}
         >
           <table className="min-w-full border-separate border-spacing-0 text-sm">
             <thead>
               <tr>
                 <th
-                  className={`${th} left-0 z-30 min-w-[280px] text-left !px-4 border-r border-mist-200`}
+                  className={`${th} left-0 z-30 min-w-[300px] text-left !px-5 !py-4 border-r border-slate-200 !bg-slate-50 !text-[11px] !font-semibold uppercase tracking-wider text-slate-500`}
                 >
                   Permissions
                 </th>
                 {matrixRoles.map((r) => (
-                  <th key={r.name} className={`${th} min-w-[150px]`}>
+                  <th
+                    key={r.name}
+                    className={`${th} min-w-[140px] !bg-slate-50 !py-4 border-l border-slate-100`}
+                  >
                     <div className="relative inline-block">
                       <button
                         type="button"
@@ -72008,7 +72123,7 @@ function RoleManagementRoles() {
                         {r.name}
                         {canManage && <ChevronDown size={13} />}
                       </button>
-                      <div className="text-[10px] font-normal text-ink-600/50">
+                      <div className="mt-1 inline-flex items-center rounded-full bg-slate-200/70 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
                         {r.level == null ? "Legacy" : `Level ${r.level}`}
                         {r.status !== "Active" && " · Inactive"}
                       </div>
@@ -72051,7 +72166,7 @@ function RoleManagementRoles() {
                 return (
                   <React.Fragment key={g.key}>
                     <tr>
-                      <td className="sticky left-0 z-10 bg-mist-100 border-b border-r border-mist-200 px-4 py-2 font-display font-bold text-ink-900">
+                      <td className="sticky left-0 z-10 bg-slate-100 border-b border-r border-slate-200 px-5 py-2.5 font-display font-bold text-ink-900">
                         <button
                           type="button"
                           className="flex items-center gap-1.5"
@@ -72065,6 +72180,9 @@ function RoleManagementRoles() {
                             <ChevronRight size={14} />
                           )}
                           {g.label}
+                          <span className="ml-1 rounded-full bg-white px-2 py-0.5 text-[10.5px] font-semibold text-slate-500 ring-1 ring-slate-200">
+                            {g.perms.length}
+                          </span>
                         </button>
                       </td>
                       {matrixRoles.map((r) => {
@@ -72080,7 +72198,7 @@ function RoleManagementRoles() {
                         return (
                           <td
                             key={r.name}
-                            className="bg-mist-100 border-b border-mist-200 text-center"
+                            className="bg-slate-100 border-b border-slate-200 border-l border-l-slate-200/60 text-center"
                           >
                             <GroupCheck
                               state={state}
@@ -72095,7 +72213,7 @@ function RoleManagementRoles() {
                     {open &&
                       g.perms.map(([key, label]) => (
                         <tr key={key} className="group">
-                          <td className="sticky left-0 z-10 bg-white group-hover:bg-mist-50 border-b border-r border-mist-200 pl-9 pr-4 py-2 text-ink-800">
+                          <td className="sticky left-0 z-10 bg-white group-hover:bg-slate-50 border-b border-r border-slate-100 pl-12 pr-4 py-3 text-[13.5px] text-ink-800">
                             {label}
                           </td>
                           {matrixRoles.map((r) => {
@@ -72105,7 +72223,7 @@ function RoleManagementRoles() {
                             return (
                               <td
                                 key={r.name}
-                                className={`border-b border-mist-200 text-center group-hover:bg-mist-50 ${
+                                className={`border-b border-slate-100 border-l border-l-slate-50 text-center group-hover:bg-slate-50 ${
                                   changed ? "bg-amber-50" : "bg-white"
                                 }`}
                               >
@@ -72114,7 +72232,7 @@ function RoleManagementRoles() {
                                   checked={on}
                                   disabled={!canManage}
                                   onChange={() => toggle(r.name, key)}
-                                  className="w-4 h-4 rounded accent-blue-600 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                                  className="w-[18px] h-[18px] rounded accent-blue-600 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                                 />
                               </td>
                             );
@@ -109304,8 +109422,11 @@ function StaffReferralSection({ userId, canEdit }) {
     setTick((n) => n + 1);
   }
   return (
-    <section className="pt-6 border-t border-slate-100">
-      <h2 className="text-sm font-bold text-slate-900 mb-4">
+    <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+      <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900 mb-4">
+        <span className="grid h-7 w-7 place-items-center rounded-lg bg-blue-50 text-blue-600">
+          <Icons.Users size={15} />
+        </span>
         Team &amp; Referral
       </h2>
       {!loaded ? (
@@ -109386,12 +109507,62 @@ function StaffField({ label, children }) {
 const STAFF_INPUT =
   "h-[42px] w-full rounded-xl border border-slate-200 bg-white px-3.5 text-sm text-slate-800 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-50 disabled:text-slate-500";
 
+function StaffDetailSkeleton() {
+  return (
+    <SkeletonRegion
+      className="w-full min-w-0 space-y-5 p-4 md:p-6 lg:p-8"
+      label="Loading user…"
+    >
+      <Skeleton className="h-4 w-16" />
+      <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+        <div className="flex flex-wrap items-center gap-3">
+          <Skeleton className="h-11 w-11 rounded-full" />
+          <div className="space-y-2">
+            <Skeleton className="h-4 w-44" />
+            <Skeleton className="h-4 w-72" />
+          </div>
+          <Skeleton className="ml-auto h-9 w-24 rounded-lg" />
+          <Skeleton className="h-9 w-24 rounded-lg" />
+        </div>
+      </div>
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="space-y-5">
+          {[0, 1, 2].map((i) => (
+            <div
+              key={i}
+              className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
+            >
+              <Skeleton className="mb-4 h-4 w-40" delay={i * 60} />
+              <div className="grid gap-4 md:grid-cols-2">
+                {[0, 1, 2, 3].map((j) => (
+                  <div key={j} className="space-y-2">
+                    <Skeleton className="h-3 w-20" delay={i * 60 + j * 40} />
+                    <Skeleton
+                      className="h-[42px] w-full rounded-xl"
+                      delay={i * 60 + j * 40}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <Skeleton className="mb-4 h-4 w-28" />
+          <SkeletonLines lines={6} />
+        </div>
+      </div>
+    </SkeletonRegion>
+  );
+}
+
 function StaffDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
   const { rows: whRows } = useWarehouses();
   const { updateRow, deleteRow } = useTableRows("/users", []);
+  const roleDefs = useRoles();
   const [row, setRow] = useState(null);
   const [loading, setLoading] = useState(true);
   const [missing, setMissing] = useState(false);
@@ -109448,23 +109619,18 @@ function StaffDetailPage() {
       });
   }, [row]);
 
-  if (loading)
-    return (
-      <div className="max-w-5xl mx-auto p-6">
-        <Skeleton className="h-28 w-full rounded-2xl" />
-        <Skeleton className="h-64 w-full rounded-2xl mt-4" />
-      </div>
-    );
+  if (loading) return <StaffDetailSkeleton />;
   if (missing || !row)
     return (
-      <div className="max-w-5xl mx-auto p-6">
-        <Link
-          to="/users"
-          className="inline-flex items-center gap-1.5 text-sm font-semibold text-blue-700"
+      <div className="p-7">
+        <button
+          type="button"
+          onClick={() => navigate("/users")}
+          className="mb-4 inline-flex items-center gap-1 text-xs font-bold text-blue-600 hover:underline"
         >
-          <Icons.ArrowLeft size={16} /> Back to Users
-        </Link>
-        <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-10 text-center text-slate-500">
+          <Icons.ChevronLeft size={14} /> Users
+        </button>
+        <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
           Staff not found.
         </div>
       </div>
@@ -109524,280 +109690,377 @@ function StaffDetailPage() {
   const selfNote = isSelf ? "Cannot be done on your own account" : undefined;
 
   return (
-    <div className="max-w-5xl mx-auto p-4 lg:p-6">
-      <Link
-        to="/users"
-        className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-blue-700"
-      >
-        <Icons.ArrowLeft size={16} /> Back to Users
-      </Link>
+    <div className="min-h-full bg-slate-50/70">
+      <div className="w-full space-y-5 p-4 md:p-6 lg:p-8">
+        <button
+          type="button"
+          onClick={() => navigate("/users")}
+          className="inline-flex items-center gap-1 text-xs font-bold text-blue-600 hover:underline"
+        >
+          <Icons.ChevronLeft size={14} /> Users
+        </button>
 
-      {/* Header */}
-      <div className="mt-3 rounded-2xl border border-slate-200 bg-white p-5 flex flex-wrap items-center justify-between gap-4 shadow-sm">
-        <div className="flex items-center gap-4 min-w-0">
-          <div className="w-14 h-14 shrink-0 rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 text-white grid place-items-center text-xl font-bold">
-            {String(row.name || "?")
-              .trim()
-              .charAt(0)
-              .toUpperCase()}
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-2xl font-bold text-slate-900 truncate">
-                {row.name}
-              </h1>
-              <StatusBadge label={row.status || "Active"} />
+        {/* Header */}
+        <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
+          <div className="flex flex-wrap items-center gap-3 px-4 py-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 text-base font-semibold leading-none text-white ring-2 ring-slate-50">
+                {String(row.name || "?")
+                  .trim()
+                  .charAt(0)
+                  .toUpperCase()}
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="truncate text-base font-bold text-slate-900">
+                    {row.name}
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${disabled ? "bg-slate-100 text-slate-500" : "bg-emerald-50 text-emerald-700"}`}
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${disabled ? "bg-slate-400" : "bg-emerald-500"}`}
+                    />
+                    {row.status || "Active"}
+                  </span>
+                  {row.role && (
+                    <span className="inline-flex items-center rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+                      {row.role}
+                    </span>
+                  )}
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs text-slate-600">
+                    <Icons.Hash size={12} className="text-slate-400" />
+                    {row.user_no ?? row.id}
+                  </span>
+                  {row.email && (
+                    <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs text-slate-600">
+                      <Icons.Mail size={12} className="text-slate-400" />
+                      {row.email}
+                    </span>
+                  )}
+                  {row.warehouse_code && (
+                    <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs text-slate-600">
+                      <Icons.Warehouse size={12} className="text-slate-400" />
+                      {row.warehouse_code}
+                    </span>
+                  )}
+                </div>
+              </div>
             </div>
-            <div className="mt-1 text-sm text-slate-500 flex items-center gap-x-3 gap-y-1 flex-wrap">
-              <span className="font-semibold text-slate-700">{row.role}</span>
-              <span>{row.email}</span>
-              {row.warehouse_code && <span>· {row.warehouse_code}</span>}
+
+            <div className="ml-auto flex items-center gap-2">
+              {canEdit && dirty && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setForm({
+                      name: row.name || "",
+                      department: row.department || "",
+                      warehouse_code: row.warehouse_code || "",
+                      role: row.role || "",
+                    })
+                  }
+                  className="h-9 px-3.5 rounded-lg border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+              )}
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={save}
+                  disabled={!dirty || saving}
+                  className="h-9 px-4 rounded-lg bg-blue-600 text-white text-sm font-bold hover:bg-blue-700 disabled:border disabled:border-slate-200 disabled:bg-white disabled:text-slate-400 disabled:cursor-not-allowed"
+                >
+                  {saving ? "Updating…" : "Update"}
+                </button>
+              )}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setMenuOpen((v) => !v)}
+                  className="h-9 px-3.5 rounded-lg bg-orange-500 text-white text-sm font-bold hover:bg-orange-600 inline-flex items-center gap-1.5"
+                  aria-haspopup="menu"
+                  aria-expanded={menuOpen}
+                >
+                  Action <Icons.ChevronDown size={16} />
+                </button>
+                {menuOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-30"
+                      onClick={() => setMenuOpen(false)}
+                    />
+                    <div
+                      role="menu"
+                      className="absolute right-0 top-11 z-40 w-60 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl"
+                    >
+                      {canEdit && (
+                        <button
+                          role="menuitem"
+                          className={`${menuItem} text-slate-700`}
+                          onClick={() => {
+                            setMenuOpen(false);
+                            nameRef.current?.focus();
+                            nameRef.current?.select();
+                          }}
+                        >
+                          <Icons.Pencil size={16} /> Edit
+                        </button>
+                      )}
+                      {isSuper && (
+                        <button
+                          role="menuitem"
+                          disabled={isSelf || !row.email}
+                          title={selfNote}
+                          className={`${menuItem} text-slate-700`}
+                          onClick={() => {
+                            setMenuOpen(false);
+                            setResetOpen(true);
+                          }}
+                        >
+                          <Icons.KeyRound size={16} /> Reset Password
+                        </button>
+                      )}
+                      {isSuper && (
+                        <button
+                          role="menuitem"
+                          disabled={isSelf}
+                          title={selfNote}
+                          className={`${menuItem} ${disabled ? "text-emerald-700" : "text-amber-700"}`}
+                          onClick={async () => {
+                            setMenuOpen(false);
+                            if (await setStaffDisabled(row, updateRow)) load();
+                          }}
+                        >
+                          {disabled ? (
+                            <Icons.UserCheck size={16} />
+                          ) : (
+                            <Icons.UserX size={16} />
+                          )}
+                          {disabled ? "Enable account" : "Disable account"}
+                        </button>
+                      )}
+                      {canDelete && (
+                        <>
+                          <div className="my-1 border-t border-slate-100" />
+                          <button
+                            role="menuitem"
+                            disabled={isSelf}
+                            title={selfNote}
+                            className={`${menuItem} text-red-600`}
+                            onClick={() => {
+                              setMenuOpen(false);
+                              setDeleteOpen(true);
+                            }}
+                          >
+                            <Icons.Trash2 size={16} /> Delete user
+                          </button>
+                        </>
+                      )}
+                      {isSelf && (
+                        <div className="px-3 pt-1.5 pb-1 text-[11px] text-slate-400">
+                          This is your own account — Reset / Disable / Delete
+                          are not available (use Profile → Change Password)
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          {canEdit && dirty && (
-            <button
-              type="button"
-              onClick={() =>
-                setForm({
-                  name: row.name || "",
-                  department: row.department || "",
-                  warehouse_code: row.warehouse_code || "",
-                  role: row.role || "",
-                })
-              }
-              className="h-10 px-4 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50"
-            >
-              Cancel
-            </button>
-          )}
-          {canEdit && (
-            <button
-              type="button"
-              onClick={save}
-              disabled={!dirty || saving}
-              className="h-10 px-5 rounded-xl bg-blue-600 text-white text-sm font-bold hover:bg-blue-700 disabled:bg-blue-300 disabled:cursor-not-allowed"
-            >
-              {saving ? "Updating…" : "Update"}
-            </button>
-          )}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setMenuOpen((v) => !v)}
-              className="h-10 px-4 rounded-xl bg-orange-500 text-white text-sm font-bold hover:bg-orange-600 inline-flex items-center gap-1.5"
-              aria-haspopup="menu"
-              aria-expanded={menuOpen}
-            >
-              Action <Icons.ChevronDown size={16} />
-            </button>
-            {menuOpen && (
-              <>
-                <div
-                  className="fixed inset-0 z-30"
-                  onClick={() => setMenuOpen(false)}
-                />
-                <div
-                  role="menu"
-                  className="absolute right-0 top-12 z-40 w-60 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl"
-                >
-                  {canEdit && (
-                    <button
-                      role="menuitem"
-                      className={`${menuItem} text-slate-700`}
-                      onClick={() => {
-                        setMenuOpen(false);
-                        nameRef.current?.focus();
-                        nameRef.current?.select();
-                      }}
-                    >
-                      <Icons.Pencil size={16} /> Edit
-                    </button>
-                  )}
-                  {isSuper && (
-                    <button
-                      role="menuitem"
-                      disabled={isSelf || !row.email}
-                      title={selfNote}
-                      className={`${menuItem} text-slate-700`}
-                      onClick={() => {
-                        setMenuOpen(false);
-                        setResetOpen(true);
-                      }}
-                    >
-                      <Icons.KeyRound size={16} /> Reset Password
-                    </button>
-                  )}
-                  {isSuper && (
-                    <button
-                      role="menuitem"
-                      disabled={isSelf}
-                      title={selfNote}
-                      className={`${menuItem} ${disabled ? "text-emerald-700" : "text-amber-700"}`}
-                      onClick={async () => {
-                        setMenuOpen(false);
-                        if (await setStaffDisabled(row, updateRow)) load();
-                      }}
-                    >
-                      {disabled ? (
-                        <Icons.UserCheck size={16} />
-                      ) : (
-                        <Icons.UserX size={16} />
-                      )}
-                      {disabled ? "Enable account" : "Disable account"}
-                    </button>
-                  )}
-                  {canDelete && (
-                    <>
-                      <div className="my-1 border-t border-slate-100" />
-                      <button
-                        role="menuitem"
-                        disabled={isSelf}
-                        title={selfNote}
-                        className={`${menuItem} text-red-600`}
-                        onClick={() => {
-                          setMenuOpen(false);
-                          setDeleteOpen(true);
-                        }}
-                      >
-                        <Icons.Trash2 size={16} /> Delete user
-                      </button>
-                    </>
-                  )}
-                  {isSelf && (
-                    <div className="px-3 pt-1.5 pb-1 text-[11px] text-slate-400">
-                      This is your own account — Reset / Disable / Delete are
-                      not available (use Profile → Change Password)
+        {disabled && (
+          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            This account is disabled — the Staff member cannot sign in until it
+            is re-enabled .
+          </div>
+        )}
+
+        {/* General */}
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px] items-start">
+          <div className="space-y-4 min-w-0">
+            <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+              <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900 mb-4">
+                <span className="grid h-7 w-7 place-items-center rounded-lg bg-blue-50 text-blue-600">
+                  <Icons.User size={15} />
+                </span>
+                General Information
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <label className="block">
+                  <div className="text-xs font-semibold text-slate-500 mb-1.5">
+                    Name
+                  </div>
+                  <input
+                    ref={nameRef}
+                    value={form.name}
+                    disabled={!canEdit}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                    className={STAFF_INPUT}
+                  />
+                </label>
+                <div className="block">
+                  <div className="text-xs font-semibold text-slate-500 mb-1.5">
+                    Department
+                  </div>
+                  <CbSelect
+                    compact
+                    value={form.department}
+                    disabled={!canEdit}
+                    allowClear
+                    clearLabel="— None —"
+                    placeholder="— None —"
+                    options={deptOptions.map((d) => ({ value: d, label: d }))}
+                    onChange={(v) => setForm({ ...form, department: v })}
+                  />
+                </div>
+                <div className="block">
+                  <div className="text-xs font-semibold text-slate-500 mb-1.5">
+                    Warehouse
+                  </div>
+                  <CbSelect
+                    compact
+                    value={form.warehouse_code}
+                    disabled={!canEdit}
+                    allowClear
+                    clearLabel="— None —"
+                    placeholder="— None —"
+                    options={whOptions.map((w) => ({
+                      value: w.code,
+                      label: w.label,
+                    }))}
+                    onChange={(v) => setForm({ ...form, warehouse_code: v })}
+                  />
+                </div>
+              </div>
+            </section>
+            <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+              <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900 mb-4">
+                <span className="grid h-7 w-7 place-items-center rounded-lg bg-blue-50 text-blue-600">
+                  <Icons.KeyRound size={15} />
+                </span>
+                Account &amp; Access
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <StaffField label="Login Account (Email)">
+                  {row.email}
+                </StaffField>
+                <div className="block">
+                  <div className="text-xs font-semibold text-slate-500 mb-1.5">
+                    Role
+                  </div>
+                  <CbSelect
+                    compact
+                    value={form.role}
+                    disabled={!canEdit}
+                    options={roleOptions.map((r) => ({ value: r, label: r }))}
+                    onChange={(v) => setForm({ ...form, role: v })}
+                  />
+                </div>
+                <StaffField label="Account Status">
+                  <StatusBadge label={row.status || "Active"} />
+                </StaffField>
+                {row.created_at && (
+                  <StaffField label="Created">{fmt(row.created_at)}</StaffField>
+                )}
+              </div>
+            </section>
+            <StaffReferralSection
+              userId={row.id}
+              canEdit={canEdit && hasPermission(user, "customer.edit")}
+            />
+          </div>
+          <aside className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm lg:sticky lg:top-4">
+            <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900 mb-3">
+              <span className="grid h-7 w-7 place-items-center rounded-lg bg-blue-50 text-blue-600">
+                <Icons.Info size={15} />
+              </span>
+              Summary
+            </h2>
+            {(() => {
+              const def = roleDefs.find((r) => r.name === row.role);
+              const isSA = row.role === SUPER_ADMIN;
+              const permN = isSA
+                ? ALL_PERMISSION_KEYS.length
+                : (def?.permissions || []).length;
+              const pct = Math.round(
+                (permN / Math.max(1, ALL_PERMISSION_KEYS.length)) * 100,
+              );
+              const rowCls =
+                "flex items-center justify-between gap-3 border-t border-slate-100 py-3 text-sm first:border-t-0";
+              return (
+                <div>
+                  <div className={rowCls}>
+                    <span className="text-slate-500">System ID</span>
+                    <b className="text-slate-900">{row.user_no ?? row.id}</b>
+                  </div>
+                  {row.created_at && (
+                    <div className={rowCls}>
+                      <span className="text-slate-500">Created</span>
+                      <b className="text-right text-slate-900">
+                        {fmt(row.created_at)}
+                      </b>
                     </div>
                   )}
+                  <div className={rowCls}>
+                    <span className="text-slate-500">Role level</span>
+                    <b className="text-slate-900">
+                      {def?.level == null ? "—" : `Level ${def.level}`}
+                    </b>
+                  </div>
+                  <div className={rowCls}>
+                    <span className="text-slate-500">Data scope</span>
+                    <b className="text-slate-900">
+                      {isSA ? "GLOBAL" : def?.scope || "—"}
+                    </b>
+                  </div>
+                  <div className="border-t border-slate-100 pt-3 text-sm">
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Permissions</span>
+                      <b className="text-slate-900">
+                        {isSA
+                          ? "Full access"
+                          : `${permN} / ${ALL_PERMISSION_KEYS.length}`}
+                      </b>
+                    </div>
+                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                      <div
+                        className={`h-full rounded-full ${isSA ? "bg-slate-800" : "bg-blue-600"}`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
                 </div>
-              </>
-            )}
-          </div>
+              );
+            })()}
+          </aside>
         </div>
-      </div>
 
-      {disabled && (
-        <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          This account is disabled — the Staff member cannot sign in until it is
-          re-enabled .
-        </div>
-      )}
-
-      {/* General */}
-      <div className="mt-4 rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="px-6 pt-4 border-b border-slate-200">
-          <span className="inline-block pb-3 text-sm font-bold text-blue-700 border-b-2 border-blue-600">
-            General
-          </span>
-        </div>
-        <div className="p-6 space-y-7">
-          <section>
-            <h2 className="text-sm font-bold text-slate-900 mb-4">
-              General Information
-            </h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <label className="block">
-                <div className="text-xs font-semibold text-slate-500 mb-1.5">
-                  Name
-                </div>
-                <input
-                  ref={nameRef}
-                  value={form.name}
-                  disabled={!canEdit}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  className={STAFF_INPUT}
-                />
-              </label>
-              <div className="block">
-                <div className="text-xs font-semibold text-slate-500 mb-1.5">
-                  Department
-                </div>
-                <CbSelect
-                  compact
-                  value={form.department}
-                  disabled={!canEdit}
-                  allowClear
-                  clearLabel="— None —"
-                  placeholder="— None —"
-                  options={deptOptions.map((d) => ({ value: d, label: d }))}
-                  onChange={(v) => setForm({ ...form, department: v })}
-                />
-              </div>
-              <div className="block">
-                <div className="text-xs font-semibold text-slate-500 mb-1.5">
-                  Warehouse
-                </div>
-                <CbSelect
-                  compact
-                  value={form.warehouse_code}
-                  disabled={!canEdit}
-                  allowClear
-                  clearLabel="— None —"
-                  placeholder="— None —"
-                  options={whOptions.map((w) => ({
-                    value: w.code,
-                    label: w.label,
-                  }))}
-                  onChange={(v) => setForm({ ...form, warehouse_code: v })}
-                />
-              </div>
-            </div>
-          </section>
-          <section className="pt-6 border-t border-slate-100">
-            <h2 className="text-sm font-bold text-slate-900 mb-4">
-              Account &amp; Access
-            </h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <StaffField label="Login Account (Email)">{row.email}</StaffField>
-              <div className="block">
-                <div className="text-xs font-semibold text-slate-500 mb-1.5">
-                  Role
-                </div>
-                <CbSelect
-                  compact
-                  value={form.role}
-                  disabled={!canEdit}
-                  options={roleOptions.map((r) => ({ value: r, label: r }))}
-                  onChange={(v) => setForm({ ...form, role: v })}
-                />
-              </div>
-              <StaffField label="Account Status">
-                <StatusBadge label={row.status || "Active"} />
-              </StaffField>
-              {row.created_at && (
-                <StaffField label="Created">{fmt(row.created_at)}</StaffField>
-              )}
-            </div>
-          </section>
-          <StaffReferralSection
-            userId={row.id}
-            canEdit={canEdit && hasPermission(user, "customer.edit")}
+        {resetOpen && (
+          <StaffResetPasswordModal
+            row={row}
+            onClose={() => setResetOpen(false)}
           />
-        </div>
+        )}
+        {deleteOpen && (
+          <RowDeleteModal
+            label={row.name}
+            onConfirm={async (reason) => {
+              if (!canDelete) throw new Error(NO_PERM_MSG);
+              const res = await deleteRow(row, reason);
+              emitCBToast("ok", "Deleted", `${row.name} was deleted.`);
+              navigate("/users");
+              return res;
+            }}
+            onClose={() => setDeleteOpen(false)}
+          />
+        )}
       </div>
-
-      {resetOpen && (
-        <StaffResetPasswordModal
-          row={row}
-          onClose={() => setResetOpen(false)}
-        />
-      )}
-      {deleteOpen && (
-        <RowDeleteModal
-          label={row.name}
-          onConfirm={async (reason) => {
-            if (!canDelete) throw new Error(NO_PERM_MSG);
-            const res = await deleteRow(row, reason);
-            emitCBToast("ok", "Deleted", `${row.name} was deleted.`);
-            navigate("/users");
-            return res;
-          }}
-          onClose={() => setDeleteOpen(false)}
-        />
-      )}
     </div>
   );
 }
@@ -136671,12 +136934,14 @@ function MobScanScreen() {
             `${pkg.tk} cannot be sent (current Status: ${pkg.status})`,
           );
         if (supabase) {
-          const { error } = await supabase.from("outbound_origin").insert({
-            tk: pkg.tk,
-            method: "Sea",
-            package_id: pkg.id,
-            created_by: operator,
-          });
+          const { error } = await supabase
+            .from("outbound_origin")
+            .insert({
+              tk: pkg.tk,
+              method: "Sea",
+              package_id: pkg.id,
+              created_by: operator,
+            });
           if (error) console.error("[outbound_origin] insert failed", error);
         }
         await upsertPackage({
