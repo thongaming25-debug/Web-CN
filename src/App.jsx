@@ -5562,6 +5562,7 @@ const visInterval = (fn, ms) =>
 //  1.53.1 (2026-12-28) Permission Matrix layout polished (rounded card, level chips, group counts, search placeholder)
 //  1.53.2 (2026-12-28) User detail now matches Customer detail layout (compact header, readable colours) and shows a skeleton while loading
 //  1.53.3 (2026-12-28) User detail Action menu no longer clipped by header
+//  1.53.4 (2026-12-28) Order Sale Report Download is now a real Excel file (.xlsx) with numbers as numbers and a TOTAL row
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -5633,7 +5634,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.53.3";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.53.4";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -102095,28 +102096,38 @@ function OrderSaleReportPage({ embedded }) {
       "—"
     );
   const download = () => {
-    const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    let head, body;
+    const n2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+    const n3 = (v) => Math.round((Number(v) || 0) * 1000) / 1000;
+    let head, body, sheet;
     if (sub === "referral") {
+      sheet = "Summary By Referral";
       head = [
         "Referral code",
         "Team",
         "Customers",
         "Orders",
         ...(isShip
-          ? ["Total CBM", "Total shipping fee", "Total paid"]
-          : ["Total"]),
+          ? ["Total CBM", "Total shipping fee ($)", "Total paid ($)"]
+          : ["Total ($)"]),
       ];
       body = groups.map((g) => [
         g.code,
         g.team,
         g.customers.size,
         g.orders,
+        ...(isShip ? [n3(g.cbm), n2(g.fee), n2(g.paid)] : [n2(g.fee)]),
+      ]);
+      body.push([
+        "TOTAL",
+        "",
+        new Set(rows.map((r) => r.customer_id)).size,
+        rows.length,
         ...(isShip
-          ? [g.cbm.toFixed(3), g.fee.toFixed(2), g.paid.toFixed(2)]
-          : [g.fee.toFixed(2)]),
+          ? [n3(totalCbm), n2(totalFee), n2(totalPaid)]
+          : [n2(totalFee)]),
       ]);
     } else if (isShip) {
+      sheet = "Shipment Order";
       head = [
         "Tracking number",
         "Paid at",
@@ -102129,12 +102140,12 @@ function OrderSaleReportPage({ embedded }) {
         "Warehouse",
         "Status",
         "Total CBM",
-        "Total shipping fee",
-        "Total paid",
+        "Total shipping fee ($)",
+        "Total paid ($)",
       ];
       body = rows.map((r) => [
         r.tk,
-        osDay(r.paid_at, true),
+        r.paid_at ? osDay(r.paid_at, true) : "",
         osDay(r.inbound_at, true),
         osDay(r.updated_at, true),
         r.customer_code,
@@ -102143,11 +102154,27 @@ function OrderSaleReportPage({ embedded }) {
         r.referral_code,
         r.warehouse_name || r.warehouse,
         statusLabel(r.status),
-        Number(r.cbm || 0).toFixed(3),
-        Number(r.freight_fee || 0).toFixed(2),
-        Number(r.paid_amount || 0).toFixed(2),
+        n3(r.cbm),
+        n2(r.freight_fee),
+        n2(r.paid_amount),
+      ]);
+      body.push([
+        "TOTAL",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        `${rows.length} orders`,
+        n3(totalCbm),
+        n2(totalFee),
+        n2(totalPaid),
       ]);
     } else {
+      sheet = "Parse-Link Order";
       head = [
         "Order ID",
         "Paid at",
@@ -102158,7 +102185,7 @@ function OrderSaleReportPage({ embedded }) {
         "Shipping method",
         "Referral code",
         "Status",
-        "Total",
+        "Total ($)",
       ];
       body = rows.map((r) => [
         r.order_id,
@@ -102170,18 +102197,27 @@ function OrderSaleReportPage({ embedded }) {
         r.shipping_method,
         r.referral_code,
         statusLabel(r.status),
-        Number(r.total || 0).toFixed(2),
+        n2(r.total),
+      ]);
+      body.push([
+        "TOTAL",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        `${rows.length} orders`,
+        n2(totalFee),
       ]);
     }
-    const csv =
-      "\ufeff" + [head, ...body].map((r) => r.map(q).join(",")).join("\n");
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(
-      new Blob([csv], { type: "text/csv;charset=utf-8" }),
+    exportTableToExcel(
+      `order-sale-${kind}-${sub}-${new Date().toISOString().slice(0, 10)}.xlsx`,
+      head,
+      body,
+      sheet,
     );
-    a.download = `order-sale-${kind}-${sub}-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(a.href);
   };
   const Kpi = ({ icon: I, tint, label, value, hint }) => (
     <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
