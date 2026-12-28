@@ -5583,6 +5583,10 @@ const visInterval = (fn, ms) =>
 //  1.54.1 (2026-12-28) Shipment Insurance: admin can create a request for a customer (Request for customer) - tracking lookup, value, category, receipts
 //  1.54.2 (2026-12-28) Shipment Insurance: click a row to open the request detail (Approve / Reject inside)
 //  1.54.3 (2026-12-28) Shipment order detail: Shipment Insurance card (Insured / Pending approval) under Shipping Payment
+//  1.54.4 (2026-12-28) Shipment Insurance: toasts on approve/reject/create/settings; Insurance card moved under Shipping Payment
+//  1.54.5 (2026-12-28) Shipment order detail: Insurance card moved to the right sidebar under Warehouse; Summary / Shipping Payment layout restored
+//  1.54.6 (2026-12-28) Shipment Insurance request details redesigned: customer info, pricing, order item with receipt thumbnails + link to order detail, timeline with staff / Customer Request
+//  1.54.7 (2026-12-28) Shipment Insurance: delete rejected requests (insurance.manage), Refresh button now shows spinner + toast
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -5654,7 +5658,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.54.3";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.54.7";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -41711,8 +41715,8 @@ function PackageInsuranceCard({ tk }) {
           title: `Insurance fee (${Number(r.rate_pct)}%)`,
           subtitle: `${r.ins_no} · ${r.category} · value ${money(r.declared_value)}`,
           date: ok
-            ? `Approved · ${new Date(r.resolved_at || r.created_at).toLocaleString("en-CA", { timeZone: "Asia/Phnom_Penh", hour12: false }).slice(0, 16).replace(",", "")}`
-            : `Requested · ${new Date(r.created_at).toLocaleString("en-CA", { timeZone: "Asia/Phnom_Penh", hour12: false }).slice(0, 16).replace(",", "")}`,
+            ? `Approved · ${new Date(r.resolved_at || r.created_at).toLocaleString("en-CA", { timeZone: "Asia/Phnom_Penh", hour12: false }).replace(",", "").slice(0, 16)}`
+            : `Requested · ${new Date(r.created_at).toLocaleString("en-CA", { timeZone: "Asia/Phnom_Penh", hour12: false }).replace(",", "").slice(0, 16)}`,
           amount: Number(r.fee),
           badge: (
             <span
@@ -42286,9 +42290,6 @@ function PackageDetail() {
           ]}
         />
         <PayShippingCard pkg={data} stage={currentStage} />
-        {!isCustomerRole && !data.cn_order_id && (
-          <PackageInsuranceCard tk={data.tk} />
-        )}
       </div>
     ) : null;
 
@@ -42936,6 +42937,10 @@ function PackageDetail() {
                   ]}
                 />
               </div>
+
+              {!isCustomerRole && !data.cn_order_id && (
+                <PackageInsuranceCard tk={data.tk} />
+              )}
 
               {SHOW_SHIPMENT_EXTRAS && (
                 <>
@@ -103876,12 +103881,68 @@ const INS_TONE = {
 };
 const insMoney = (v) => `$${(Number(v) || 0).toFixed(2)}`;
 
-function InsuranceModal({ req, canManage, onClose, onSaved, onImages }) {
+function InsuranceModal({
+  req,
+  canManage,
+  onClose,
+  onSaved,
+  onImages,
+  onDelete,
+}) {
   const [note, setNote] = useState(req.admin_note || "");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [confirm, setConfirm] = useState(""); // "", "approve", "reject"
   const open = req.status === "Pending";
+  const navigate = useNavigate();
+  const [thumbs, setThumbs] = useState([]);
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const out = [];
+      for (const ph of req.photos || []) {
+        const { data } = await supabase.storage
+          .from("claim-photos")
+          .createSignedUrl(ph, 3600);
+        if (data?.signedUrl) out.push(data.signedUrl);
+      }
+      if (alive) setThumbs(out);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [req.id]); // eslint-disable-line
+  const fmtAt = (iso) =>
+    new Date(iso)
+      .toLocaleString("en-US", {
+        timeZone: "Asia/Phnom_Penh",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: true,
+      })
+      .replace(/(\d+)\/(\d+)\/(\d+),/, "$3-$1-$2");
+  const events = [
+    {
+      title: "Request at",
+      who: req.created_by_name || "Customer Request",
+      at: fmtAt(req.created_at),
+      dot: "bg-slate-400",
+    },
+    ...(req.resolved_at
+      ? [
+          {
+            title: req.status === "Approved" ? "Approved at" : "Rejected at",
+            who: req.handled_by_name || "—",
+            at: fmtAt(req.resolved_at),
+            dot: req.status === "Approved" ? "bg-emerald-500" : "bg-red-500",
+            note: req.status === "Rejected" ? req.admin_note : "",
+          },
+        ]
+      : []),
+  ];
   const short = Number(req.balance) < Number(req.fee);
   const run = async (action) => {
     setBusy(true);
@@ -103892,7 +103953,21 @@ function InsuranceModal({ req, canManage, onClose, onSaved, onImages }) {
       p_note: note,
     });
     setBusy(false);
-    if (error) return setErr(error.message);
+    if (error) {
+      emitCBToast(
+        "err",
+        action === "approve" ? "Approve failed" : "Reject failed",
+        error.message,
+      );
+      return setErr(error.message);
+    }
+    emitCBToast(
+      "ok",
+      action === "approve" ? "Insurance approved" : "Insurance rejected",
+      action === "approve"
+        ? `${req.ins_no} · ${insMoney(req.fee)} charged to the customer wallet`
+        : `${req.ins_no} was rejected`,
+    );
     onSaved(action);
   };
   const row = "flex items-center justify-between gap-3 py-2 text-sm";
@@ -103905,9 +103980,20 @@ function InsuranceModal({ req, canManage, onClose, onSaved, onImages }) {
       error={err}
       footer={
         !open || !canManage ? (
-          <button type="button" onClick={onClose} className={CR_BTN_GHOST}>
-            Close
-          </button>
+          <>
+            {req.status === "Rejected" && canManage && onDelete && (
+              <button
+                type="button"
+                onClick={() => onDelete(req)}
+                className="h-11 rounded-xl border border-red-200 px-5 text-sm font-bold text-red-600 hover:bg-red-50"
+              >
+                Delete
+              </button>
+            )}
+            <button type="button" onClick={onClose} className={CR_BTN_GHOST}>
+              Close
+            </button>
+          </>
         ) : confirm === "approve" ? (
           <>
             <button
@@ -103957,70 +104043,70 @@ function InsuranceModal({ req, canManage, onClose, onSaved, onImages }) {
       }
     >
       <div className="space-y-4">
-        <div className="flex items-center gap-2">
-          <span
-            className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold ${INS_TONE[req.status]}`}
-          >
-            {req.status}
-          </span>
-          {req.handled_by_name && (
-            <span className="text-xs text-slate-400">
-              Handled by {req.handled_by_name}
+        <div className="grid gap-3 sm:grid-cols-[1.4fr_1fr]">
+          <div className="rounded-xl bg-slate-50 p-4">
+            <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+              Customer information
+            </div>
+            <div className="mt-2 flex items-center gap-3">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-blue-100 text-sm font-bold text-blue-700">
+                {String(req.customer_name || "?")
+                  .trim()
+                  .slice(0, 2)
+                  .toUpperCase()}
+              </span>
+              <div className="min-w-0">
+                <div className="truncate font-bold text-slate-900">
+                  {req.customer_name || "—"}
+                </div>
+                <div className="text-xs text-slate-500">
+                  {req.customer_code}
+                </div>
+              </div>
+            </div>
+            {req.customer_phone && (
+              <div className="mt-2 text-sm text-slate-700">
+                {req.customer_phone}
+              </div>
+            )}
+          </div>
+          <div className="rounded-xl bg-slate-50 p-4">
+            <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+              Status
+            </div>
+            <span
+              className={`mt-2 inline-block rounded-full px-3 py-1 text-sm font-extrabold ${INS_TONE[req.status]}`}
+            >
+              {req.status}
             </span>
-          )}
-        </div>
-        <div className="rounded-xl border border-slate-200 px-4 divide-y divide-slate-100">
-          <div className={row}>
-            <span className="text-slate-500">Goods category</span>
-            <b className="text-slate-900">{req.category}</b>
-          </div>
-          <div className={row}>
-            <span className="text-slate-500">Goods value</span>
-            <b className="text-slate-900">{insMoney(req.declared_value)}</b>
-          </div>
-          <div className={row}>
-            <span className="text-slate-500">Insurance rate</span>
-            <b className="text-slate-900">{Number(req.rate_pct)}%</b>
-          </div>
-          <div className={row}>
-            <span className="text-slate-500">Insurance fee</span>
-            <b className="text-lg text-red-600">{insMoney(req.fee)}</b>
-          </div>
-          <div className={row}>
-            <span className="text-slate-500">Customer wallet</span>
-            <b className={short ? "text-red-600" : "text-emerald-700"}>
-              {insMoney(req.balance)}
-            </b>
           </div>
         </div>
-        {open && short && (
-          <p className="rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">
-            The customer wallet is not enough, so this request cannot be
-            approved yet. You can reject it or wait until the customer tops up.
-          </p>
-        )}
         {req.note && (
-          <p className="whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-sm text-slate-800">
-            {req.note}
-          </p>
-        )}
-        {(req.photos || []).length > 0 && (
-          <button
-            type="button"
-            onClick={onImages}
-            className="inline-flex items-center gap-1.5 text-sm font-semibold text-blue-700 hover:underline"
-          >
-            <Icons.Image size={16} /> View purchase receipt ({req.photos.length}
-            )
-          </button>
+          <div>
+            <div className="mb-1 text-xs font-bold text-slate-600">
+              Customer note
+            </div>
+            <p className="whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-sm text-slate-800">
+              {req.note}
+            </p>
+          </div>
         )}
         {(open && canManage) || req.admin_note ? (
           <label className="block text-xs font-bold text-slate-600">
-            {open
-              ? confirm === "reject"
-                ? "Reason for the customer (required)"
-                : "Note / reason (required only when rejecting)"
-              : "Note"}
+            <span className="flex justify-between">
+              <span>
+                {open
+                  ? confirm === "reject"
+                    ? "Reason for the customer (required)"
+                    : "Note"
+                  : "Staff note"}
+              </span>
+              {open && (
+                <span className="font-medium text-slate-400">
+                  optional (required to reject)
+                </span>
+              )}
+            </span>
             <textarea
               disabled={!open || !canManage}
               value={note}
@@ -104030,6 +104116,128 @@ function InsuranceModal({ req, canManage, onClose, onSaved, onImages }) {
             />
           </label>
         ) : null}
+        <div className="overflow-hidden rounded-xl border border-slate-200">
+          <div className="bg-slate-50 px-4 py-2.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+            Pricing details
+          </div>
+          <div className="divide-y divide-slate-100 px-4">
+            <div className={row}>
+              <span className="text-slate-500">Goods value</span>
+              <span className="text-slate-900">
+                {insMoney(req.declared_value)}
+              </span>
+            </div>
+            <div className={row}>
+              <span className="text-slate-500">Insurance rate</span>
+              <span className="text-slate-900">{Number(req.rate_pct)}%</span>
+            </div>
+            <div className={row}>
+              <span className="text-slate-500">Insurance fee</span>
+              <span className="text-slate-900">{insMoney(req.fee)}</span>
+            </div>
+            <div className={row}>
+              <b className="text-slate-900">Total</b>
+              <b className="text-lg text-red-600">{insMoney(req.fee)}</b>
+            </div>
+            <div className={row}>
+              <span className="text-slate-500">Customer wallet</span>
+              <b className={short ? "text-red-600" : "text-emerald-700"}>
+                {insMoney(req.balance)}
+              </b>
+            </div>
+          </div>
+        </div>
+        {open && short && (
+          <p className="rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">
+            The customer wallet is not enough, so this request cannot be
+            approved yet. You can reject it or wait until the customer tops up.
+          </p>
+        )}
+        <div className="overflow-hidden rounded-xl border border-slate-200">
+          <div className="bg-slate-50 px-4 py-2.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+            Order items (1)
+          </div>
+          <div className="flex items-center gap-3 px-4 py-3">
+            <div className="flex shrink-0 gap-1.5">
+              {thumbs.length === 0 && (
+                <span className="grid h-14 w-14 place-items-center rounded-lg bg-slate-100 text-slate-300">
+                  <Icons.Image size={20} />
+                </span>
+              )}
+              {thumbs.map((u, i) => (
+                <button
+                  key={u}
+                  type="button"
+                  title="View receipt"
+                  onClick={() => onImages(i)}
+                  className="h-14 w-14 overflow-hidden rounded-lg border border-slate-200 hover:ring-2 hover:ring-blue-400"
+                >
+                  <img src={u} alt="" className="h-full w-full object-cover" />
+                </button>
+              ))}
+              {thumbs.length < (req.photos || []).length && (
+                <span className="h-14 w-14 animate-pulse rounded-lg bg-slate-100" />
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  navigate(`/packages/${encodeURIComponent(req.tk)}`);
+                }}
+                className="inline-flex items-center gap-1.5 font-mono text-sm font-bold text-slate-900 hover:text-blue-700 hover:underline"
+                title="Open order detail"
+              >
+                {req.tk}{" "}
+                <Icons.ExternalLink size={13} className="text-blue-500" />
+              </button>
+              <div className="truncate text-xs text-slate-500">
+                {[req.order_no, req.product_name, req.category]
+                  .filter(Boolean)
+                  .join(" · ")}
+                {req.pkg_status ? (
+                  <>
+                    {" "}
+                    ·{" "}
+                    <span className="font-semibold text-slate-700">
+                      {req.pkg_status}
+                    </span>
+                  </>
+                ) : null}
+              </div>
+            </div>
+            <b className="shrink-0 text-red-600 tabular-nums">
+              {insMoney(req.declared_value)}
+            </b>
+          </div>
+        </div>
+        <div className="overflow-hidden rounded-xl border border-slate-200">
+          <div className="bg-slate-50 px-4 py-2.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+            Timeline
+          </div>
+          <ol className="space-y-4 px-4 py-4">
+            {events.map((e, k) => (
+              <li key={k} className="flex gap-3">
+                <span
+                  className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${e.dot}`}
+                />
+                <div className="min-w-0">
+                  <div className="text-xs text-slate-500">{e.title}</div>
+                  <div className="text-sm font-bold text-slate-900">
+                    {e.who}
+                  </div>
+                  <div className="text-xs text-slate-500">{e.at}</div>
+                  {e.note && (
+                    <div className="mt-1 text-xs text-slate-600">
+                      “{e.note}”
+                    </div>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
       </div>
     </CrModalShell>
   );
@@ -104063,8 +104271,10 @@ function InsuranceSettingsModal({ canManage, onClose }) {
     setBusy(false);
     if (error) {
       setErr(error.message);
+      emitCBToast("err", "Insurance settings", error.message);
       return false;
     }
+    emitCBToast("ok", "Insurance settings", "Saved");
     await load();
     return true;
   };
@@ -104306,9 +104516,19 @@ function InsuranceCreateModal({ onClose, onSaved }) {
         p_note: note || null,
       });
       if (error) throw error;
+      emitCBToast(
+        "ok",
+        "Insurance request created",
+        `${info.tk} · waiting for approval`,
+      );
       onSaved();
     } catch (e) {
       setErr(e?.message || "Could not create the request.");
+      emitCBToast(
+        "err",
+        "Create failed",
+        e?.message || "Could not create the request.",
+      );
     }
     setBusy(false);
   };
@@ -104496,6 +104716,75 @@ function InsuranceCreateModal({ onClose, onSaved }) {
   );
 }
 
+function InsuranceDeleteModal({ req, onClose, onDone }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const run = async () => {
+    setBusy(true);
+    setErr("");
+    const { data, error } = await supabase.rpc("admin_insurance_delete", {
+      p_id: req.id,
+    });
+    if (error) {
+      setBusy(false);
+      setErr(error.message);
+      emitCBToast("err", "Delete failed", error.message);
+      return;
+    }
+    const photos = data?.photos || [];
+    if (photos.length) {
+      try {
+        await supabase.storage.from("claim-photos").remove(photos);
+      } catch {
+        /* receipts are best-effort */
+      }
+    }
+    setBusy(false);
+    emitCBToast(
+      "ok",
+      "Insurance deleted",
+      `${req.ins_no} was permanently removed`,
+    );
+    onDone();
+  };
+  return (
+    <CrModalShell
+      title="Delete insurance request?"
+      subtitle={`${req.ins_no} · ${req.tk}`}
+      danger
+      onClose={onClose}
+      busy={busy}
+      error={err}
+      footer={
+        <>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={busy}
+            className={CR_BTN_GHOST}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={run}
+            disabled={busy}
+            className="h-11 rounded-xl bg-red-600 px-5 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50"
+          >
+            {busy ? "Deleting…" : "Delete permanently"}
+          </button>
+        </>
+      }
+    >
+      <p className="text-sm text-slate-700">
+        This rejected request and its receipt photos will be permanently
+        deleted. This cannot be undone. The customer can submit a new request
+        for this parcel afterwards.
+      </p>
+    </CrModalShell>
+  );
+}
+
 function InsuranceAdminPage() {
   const { user } = useAuth();
   const canManage = hasPermission(user, "insurance.manage");
@@ -104511,6 +104800,14 @@ function InsuranceAdminPage() {
   const [viewer, setViewer] = useState(null);
   const [settings, setSettings] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [delReq, setDelReq] = useState(null);
+  const refresh = async () => {
+    setRefreshing(true);
+    await Promise.all([load(), new Promise((r) => setTimeout(r, 500))]);
+    setRefreshing(false);
+    emitCBToast("ok", "Shipment Insurance", "List refreshed");
+  };
   const load = async () => {
     if (!_insCache.rows) setLoading(true);
     const { data, error: e } = await supabase.rpc("admin_insurance_list", {
@@ -104527,7 +104824,7 @@ function InsuranceAdminPage() {
   useEffect(() => {
     if (supabase) load();
   }, []);
-  const openImages = async (r) => {
+  const openImages = async (r, start = 0) => {
     const out = [];
     for (const p of r.photos || []) {
       const { data } = await supabase.storage
@@ -104535,7 +104832,7 @@ function InsuranceAdminPage() {
         .createSignedUrl(p, 3600);
       if (data?.signedUrl) out.push(data.signedUrl);
     }
-    if (out.length) setViewer({ urls: out, start: 0 });
+    if (out.length) setViewer({ urls: out, start });
   };
   const count = (s) => rows.filter((r) => r.status === s).length;
   const sumFee = (s) =>
@@ -104608,6 +104905,15 @@ function InsuranceAdminPage() {
         icon: <Icons.Image size={16} />,
         onClick: () => openImages(r),
       });
+    if (r.status === "Rejected" && canManage) {
+      list.push("sep");
+      list.push({
+        label: "Delete",
+        icon: <Icons.Trash2 size={16} />,
+        tone: "text-red-600",
+        onClick: () => setDelReq(r),
+      });
+    }
     return list;
   };
   const kpi = (label, value, sub, tone) => (
@@ -104712,12 +105018,13 @@ function InsuranceAdminPage() {
           type="button"
           title="Refresh"
           aria-label="Refresh"
-          onClick={load}
+          onClick={refresh}
+          disabled={refreshing}
           className="grid h-11 w-11 place-items-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
         >
           <Icons.RefreshCw
             size={16}
-            className={loading ? "animate-spin" : ""}
+            className={loading || refreshing ? "animate-spin" : ""}
           />
         </button>
       </div>
@@ -104855,9 +105162,23 @@ function InsuranceAdminPage() {
           req={modal}
           canManage={canManage}
           onClose={() => setModal(null)}
-          onImages={() => openImages(modal)}
+          onDelete={(r) => {
+            setModal(null);
+            setDelReq(r);
+          }}
+          onImages={(i) => openImages(modal, typeof i === "number" ? i : 0)}
           onSaved={async () => {
             setModal(null);
+            await load();
+          }}
+        />
+      )}
+      {delReq && (
+        <InsuranceDeleteModal
+          req={delReq}
+          onClose={() => setDelReq(null)}
+          onDone={async () => {
+            setDelReq(null);
             await load();
           }}
         />
