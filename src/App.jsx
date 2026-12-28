@@ -3303,6 +3303,11 @@ const NAV_SECTIONS = [
       { label: "Customers", icon: "Users", path: "/customers" },
       { label: "My Referral", icon: "QrCode", path: "/my-referral" },
       { label: "Claims", icon: "ShieldAlert", path: "/claims" },
+      {
+        label: "Shipment Insurance",
+        icon: "ShieldCheck",
+        path: "/shipment-insurance",
+      },
       { label: "Customer Value", icon: "Crown", path: "/customer-value" },
       { label: "Customer Chat", icon: "MessageCircle", path: "/customer-chat" },
       { label: "Devices", icon: "Smartphone", path: "/devices" },
@@ -3582,6 +3587,11 @@ const PERMISSION_GROUPS = [
       [
         "claim.manage",
         "Handle Customer Claims (change status, reply, record compensation)",
+      ],
+      ["insurance.view", "View Shipment Insurance requests"],
+      [
+        "insurance.manage",
+        "Approve / Reject Shipment Insurance (charges customer wallet) and edit rate / categories",
       ],
       ...crudPerms("customer_account", "Customer Account"),
       ...crudPerms("customer_address", "Customer Address"),
@@ -3867,6 +3877,7 @@ const PATH_VIEW = {
   "/deleted-shipments": "deleted_shipment.view",
   "/aging-parcels": "shipment.view",
   "/claims": "claim.view",
+  "/shipment-insurance": "insurance.view",
   "/customer-value": "customer_value.view",
   "/payment-gateway": "payment_gateway.view",
   "/devices": "devices.view",
@@ -5568,6 +5579,8 @@ const visInterval = (fn, ms) =>
 //  1.53.7 (2026-12-28) Order Sale Report Parse-Link: Product order + Shipping fee + Total (cards, table, referral summary, Excel); RPC order_sale_parselink returns ship_fee/ship_paid
 //  1.53.8 (2026-12-28) Shipping method shows the Land/Sea/Air icon in Shipment Lookup and Order Sale Report (Parse-Link)
 //  1.53.9 (2026-12-28) Order Sale Report: server-side paging (15 rows per request, skeleton + per-page cache), totals/referral summary computed on the server, Shipping method replaces Warehouse column, Referral filter fixed
+//  1.54.0 (2026-12-28) Shipment Insurance: customers buy insurance (1.5% of goods value) for Shipment parcels held at Customs Inspection; admin Shipment Insurance page (approve/reject, wallet debit), settings, and insurance shown in admin and customer shipment detail
+//  1.54.1 (2026-12-28) Shipment Insurance: admin can create a request for a customer (Request for customer) - tracking lookup, value, category, receipts
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -5639,7 +5652,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.53.9";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.54.1";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -41670,6 +41683,50 @@ html.cb-admin-dark .shipment-detail-page .shipment-card .text-slate-400,html.cb-
 @media(max-width:639px){.shipment-detail-page .shipment-actions{flex-basis:100%;justify-content:flex-start}.shipment-detail-page .shipment-actions>a,.shipment-detail-page .shipment-actions>button{font-size:12px}.shipment-detail-page .shipment-order-number{font-size:16px}.shipment-detail-page .shipment-package-info dt{width:112px}.shipment-detail-page .shipment-tabs{gap:16px}}
 `;
 
+function PackageInsuranceCard({ tk }) {
+  const [r, setR] = useState(undefined);
+  useEffect(() => {
+    let alive = true;
+    if (!supabase || !tk) return;
+    supabase
+      .rpc("admin_insurance_for_tk", { p_tk: tk })
+      .then(({ data, error }) => {
+        if (alive) setR(error ? null : (data && data[0]) || null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [tk]);
+  if (!r) return null;
+  const ok = r.status === "Approved";
+  return (
+    <div className={`cb-surface shipment-card p-5`}>
+      <h2 className="flex items-center gap-2 font-display font-bold text-sm text-ink-900 mb-3">
+        <Icons.ShieldCheck size={16} className="text-emerald-600" />
+        Shipment Insurance
+        <span
+          className={`ml-auto rounded-full px-2.5 py-0.5 text-xs font-semibold ${ok ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}
+        >
+          {ok ? "Paid" : "Pending approval"}
+        </span>
+      </h2>
+      <InfoGrid
+        items={[
+          { label: "Request", value: r.ins_no },
+          { label: "Category", value: r.category },
+          { label: "Goods value", value: money(r.declared_value) },
+          {
+            label: `Insurance fee (${Number(r.rate_pct)}%)`,
+            value: (
+              <span className="text-signal-blue font-bold">{money(r.fee)}</span>
+            ),
+          },
+        ]}
+      />
+    </div>
+  );
+}
+
 function PackageDetail() {
   const { tk } = useParams();
   const [showShipInvoice, setShowShipInvoice] = useState(false);
@@ -42917,6 +42974,10 @@ function PackageDetail() {
                         ]}
                       />
                     </div>
+                  )}
+
+                  {!isCustomerRole && !data.cn_order_id && (
+                    <PackageInsuranceCard tk={data.tk} />
                   )}
 
                   <div className={`${CARD} p-5`}>
@@ -54877,6 +54938,7 @@ const CustomerApp = (() => {
               )}
             </div>
           </Card>
+          <ShipmentInsuranceCard tk={s.tk} />
           <Card className="p-5">
             <style>{`
               @keyframes cbStepIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
@@ -55274,6 +55336,10 @@ const CustomerApp = (() => {
     const label = {
       top_up: tr("Top up", "បញ្ចូលទឹកប្រាក់"),
       shipping_payment: tr("Shipping payment", "ការបង់ថ្លៃដឹក"),
+      insurance_payment_wallet: tr(
+        "Shipment insurance",
+        "ធានារ៉ាប់រងដឹកជញ្ជូន",
+      ),
       shipping_payment_cash: tr(
         "Shipping paid (cash)",
         "បានបង់ថ្លៃដឹក (សាច់ប្រាក់)",
@@ -61447,6 +61513,340 @@ const CustomerApp = (() => {
     );
   }
 
+  // ---- Shipment Insurance (Shipment parcels held at Customs Inspection only) ----
+  const INS_STATUS = {
+    Pending: [
+      "Waiting for approval",
+      "កំពុងរង់ចាំការយល់ព្រម",
+      "bg-amber-100 text-amber-800",
+    ],
+    Approved: ["Insured", "មានធានារ៉ាប់រង", "bg-emerald-100 text-emerald-700"],
+    Rejected: ["Rejected", "បានបដិសេធ", "bg-red-100 text-red-700"],
+  };
+  function ShipmentInsuranceCard({ tk }) {
+    const { tr, wallet } = useApp();
+    const nav = useNavigate();
+    const [st, setSt] = useState(null);
+    useEffect(() => {
+      if (!supabase || !tk) return;
+      supabase
+        .rpc("customer_insurance_state", { p_tk: tk })
+        .then(({ data }) => setSt(data || { eligible: false, request: null }));
+    }, [tk]);
+    if (!st) return null;
+    const r = st.request;
+    if (!st.eligible && !r) return null;
+    const tone = r ? INS_STATUS[r.status] : null;
+    return (
+      <Card className="p-5">
+        <div className="flex items-center gap-2">
+          <span className="grid h-9 w-9 place-items-center rounded-xl bg-emerald-50 text-emerald-600">
+            <Icons.ShieldCheck size={20} />
+          </span>
+          <h2 className="font-bold flex-1">
+            {tr("Shipment insurance", "ធានារ៉ាប់រងដឹកជញ្ជូន")}
+          </h2>
+          {tone && r.status !== "Rejected" && (
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold ${tone[2]}`}
+            >
+              {tr(tone[0], tone[1])}
+            </span>
+          )}
+        </div>
+        {r && r.status !== "Rejected" && (
+          <div className="mt-3 space-y-1.5 text-sm">
+            <div className="flex justify-between">
+              <span className="text-slate-500">
+                {tr("Goods value", "តម្លៃទំនិញ")}
+              </span>
+              <b>{money(r.declared_value)}</b>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">
+                {tr(
+                  `Insurance fee (${Number(r.rate)}%)`,
+                  `ថ្លៃធានារ៉ាប់រង (${Number(r.rate)}%)`,
+                )}
+              </span>
+              <b>{money(r.fee)}</b>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">
+                {tr("Category", "ប្រភេទទំនិញ")}
+              </span>
+              <b>{r.category}</b>
+            </div>
+            <p className="pt-1 text-xs text-slate-500">
+              {r.status === "Pending"
+                ? tr(
+                    "The fee is charged from your wallet when we approve. Please keep enough balance.",
+                    "ថ្លៃនឹងកាត់ពីកាបូបរបស់អ្នកនៅពេលយើងយល់ព្រម។ សូមរក្សាសមតុល្យឱ្យគ្រប់គ្រាន់។",
+                  )
+                : tr(
+                    "This parcel is insured. You can still pay the shipping fee as usual.",
+                    "អីវ៉ាន់នេះមានធានារ៉ាប់រងហើយ។ អ្នកនៅតែអាចបង់ថ្លៃដឹកធម្មតា។",
+                  )}
+            </p>
+          </div>
+        )}
+        {r?.status === "Rejected" && (
+          <p className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-700">
+            {tr(
+              "Your last request was rejected",
+              "សំណើមុនរបស់អ្នកត្រូវបានបដិសេធ",
+            )}
+            {r.admin_note ? `: ${r.admin_note}` : "."}
+          </p>
+        )}
+        {st.eligible && (
+          <>
+            <p className="mt-3 text-sm text-slate-600">
+              {tr(
+                "Your parcel is being inspected. Protect it with insurance — only 1.5% of the goods value.",
+                "អីវ៉ាន់របស់អ្នកកំពុងត្រូវបានត្រួតពិនិត្យ។ ទិញធានារ៉ាប់រង — ត្រឹមតែ 1.5% នៃតម្លៃទំនិញ។",
+              )}
+            </p>
+            <Btn
+              data-haptic
+              className="mt-3"
+              onClick={() => nav(P(`/insurance/new/${encodeURIComponent(tk)}`))}
+            >
+              {tr("Buy insurance", "ទិញធានារ៉ាប់រង")}
+            </Btn>
+          </>
+        )}
+      </Card>
+    );
+  }
+  function InsuranceNewPage() {
+    const { tk } = useParams();
+    const { me, tr, say, wallet } = useApp();
+    const nav = useNavigate();
+    const [opt, setOpt] = useState(null);
+    const [ok, setOk] = useState(null); // eligible?
+    const [cat, setCat] = useState("");
+    const [val, setVal] = useState("");
+    const [photos, setPhotos] = useState([]);
+    const [busy, setBusy] = useState(false);
+    const [err, setErr] = useState("");
+    const fileRef = useRef(null);
+    useEffect(
+      () => () => photos.forEach((p) => URL.revokeObjectURL(p.url)),
+      [],
+    ); // eslint-disable-line
+    useEffect(() => {
+      if (!supabase) return;
+      supabase
+        .rpc("customer_insurance_options")
+        .then(({ data }) => setOpt(data || { rate: 1.5, categories: [] }));
+      supabase
+        .rpc("customer_insurance_state", { p_tk: tk })
+        .then(({ data }) => setOk(!!data?.eligible));
+    }, [tk]);
+    const rate = Number(opt?.rate ?? 1.5);
+    const v = Number(val) || 0;
+    const fee = Math.round(v * rate) / 100;
+    const pick = async (e) => {
+      const f = e.target.files?.[0];
+      e.target.value = "";
+      if (!f || photos.length >= 3) return;
+      try {
+        const blob = await wdCompress(f);
+        setPhotos((cur) => [...cur, { blob, url: URL.createObjectURL(blob) }]);
+      } catch {
+        say(tr("Cannot read this image.", "មិនអាចអានរូបភាពនេះបានទេ។"));
+      }
+    };
+    const submit = async () => {
+      setErr("");
+      if (!(v > 0))
+        return setErr(
+          tr(
+            "Please enter the goods value in USD.",
+            "សូមបញ្ចូលតម្លៃទំនិញជាដុល្លារ។",
+          ),
+        );
+      if (!cat)
+        return setErr(
+          tr("Please choose the goods category.", "សូមជ្រើសរើសប្រភេទទំនិញ។"),
+        );
+      setBusy(true);
+      try {
+        const paths = [];
+        for (const p of photos) {
+          const path = `${me.id}/ins-${crypto.randomUUID()}.jpg`;
+          const up = await supabase.storage
+            .from("claim-photos")
+            .upload(path, p.blob, { contentType: "image/jpeg" });
+          if (up.error) throw up.error;
+          paths.push(path);
+        }
+        const { error } = await supabase.rpc("customer_insurance_create", {
+          p_tk: tk,
+          p_category: cat,
+          p_value: v,
+          p_photos: paths,
+          p_note: null,
+        });
+        if (error) throw error;
+        say(tr("Insurance request submitted", "បានដាក់ស្នើធានារ៉ាប់រងរួចរាល់"));
+        nav(P(`/shipments/${encodeURIComponent(tk)}`), { replace: true });
+      } catch (e) {
+        setErr(e?.message || tr("Could not submit.", "មិនអាចដាក់ស្នើបានទេ។"));
+      }
+      setBusy(false);
+    };
+    if (opt && ok === false)
+      return (
+        <>
+          <Top title={tr("Buy insurance", "ទិញធានារ៉ាប់រង")} back />
+          <p className="px-6 py-16 text-center text-sm text-slate-500">
+            {tr(
+              "Insurance is only available while your parcel is at Customs Inspection.",
+              "ធានារ៉ាប់រងមានតែពេលអីវ៉ាន់របស់អ្នកកំពុងត្រួតពិនិត្យគយប៉ុណ្ណោះ។",
+            )}
+          </p>
+        </>
+      );
+    const bal = Number(wallet?.balance || 0);
+    return (
+      <>
+        <Top title={tr("Buy insurance", "ទិញធានារ៉ាប់រង")} back />
+        <div className="px-4 pt-5 pb-28 space-y-4">
+          <Card className="p-4">
+            <p className="text-xs text-slate-500">{tr("Parcel", "អីវ៉ាន់")}</p>
+            <p className="font-bold font-mono text-sm break-all">{tk}</p>
+          </Card>
+          <div>
+            <p className="font-bold mb-2">
+              {tr("Goods value (USD)", "តម្លៃទំនិញ (ដុល្លារ)")}
+            </p>
+            <div className="flex items-center rounded-2xl border border-slate-200 bg-white px-4 focus-within:border-violet-500">
+              <span className="text-lg font-bold text-slate-400">$</span>
+              <input
+                value={val}
+                onChange={(e) =>
+                  setVal(e.target.value.replace(/[^0-9.]/g, "").slice(0, 10))
+                }
+                inputMode="decimal"
+                placeholder="0.00"
+                className="h-14 w-full bg-transparent pl-2 text-2xl font-extrabold outline-none"
+              />
+            </div>
+          </div>
+          <Card className="p-4">
+            <div className="flex justify-between text-sm">
+              <span className="text-slate-500">
+                {tr("Insurance rate", "អត្រាធានារ៉ាប់រង")}
+              </span>
+              <b>{rate}%</b>
+            </div>
+            <div className="mt-2 flex items-center justify-between">
+              <span className="font-bold">
+                {tr("Fee to pay", "ថ្លៃដែលត្រូវបង់")}
+              </span>
+              <span className="text-2xl font-extrabold text-orange-600">
+                {money(fee)}
+              </span>
+            </div>
+            <p className="mt-2 text-xs text-slate-500">
+              {tr(
+                `Charged from your wallet (balance ${money(bal)}) once we approve.`,
+                `កាត់ពីកាបូបរបស់អ្នក (សមតុល្យ ${money(bal)}) នៅពេលយើងយល់ព្រម។`,
+              )}
+            </p>
+            {fee > bal && v > 0 && (
+              <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-700">
+                {tr(
+                  "Your wallet is not enough yet. You can still submit, but please top up before we approve.",
+                  "កាបូបរបស់អ្នកមិនទាន់គ្រប់ទេ។ អ្នកនៅតែអាចដាក់ស្នើបាន ប៉ុន្តែសូមបញ្ចូលទឹកប្រាក់មុនយើងយល់ព្រម។",
+                )}
+              </p>
+            )}
+          </Card>
+          <div>
+            <p className="font-bold mb-2">
+              {tr("Goods category", "ប្រភេទទំនិញ")}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {(opt?.categories || []).map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  data-haptic
+                  onClick={() => setCat(c)}
+                  className={`rounded-full border-2 px-4 py-2 text-sm font-bold ${cat === c ? "border-violet-500 bg-violet-50 text-violet-700" : "border-slate-200 bg-white text-slate-700"}`}
+                >
+                  {c}
+                </button>
+              ))}
+              {!opt && <p className="text-sm text-slate-400">…</p>}
+            </div>
+          </div>
+          <div>
+            <p className="font-bold mb-2">
+              {tr(
+                "Purchase receipt (up to 3)",
+                "វិក្កយបត្រទិញទំនិញ (រហូតដល់ 3)",
+              )}
+            </p>
+            <div className="flex gap-2.5">
+              {photos.map((p, i) => (
+                <div key={p.url} className="relative w-20 h-20">
+                  <img
+                    src={p.url}
+                    alt=""
+                    className="w-20 h-20 rounded-xl object-cover"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPhotos((c) => c.filter((_, j) => j !== i))
+                    }
+                    className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-slate-900 text-white text-xs grid place-items-center"
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
+              {photos.length < 3 && (
+                <button
+                  type="button"
+                  onClick={() => fileRef.current?.click()}
+                  className="w-20 h-20 rounded-xl border-2 border-dashed border-slate-300 text-slate-400 text-2xl grid place-items-center"
+                >
+                  +
+                </button>
+              )}
+            </div>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={pick}
+            />
+          </div>
+          {err && (
+            <p className="text-sm font-semibold text-red-600 bg-red-50 rounded-xl p-3">
+              {err}
+            </p>
+          )}
+        </div>
+        <div className="jz-shop-action-bar jz-shop-action-bar--flush z-30">
+          <Btn
+            data-haptic
+            loading={busy}
+            disabled={busy || !opt || ok === null}
+            onClick={submit}
+          >
+            {tr("Submit request", "ដាក់ស្នើ")}
+          </Btn>
+        </div>
+      </>
+    );
+  }
   const CLAIM_TYPES = [
     ["Damaged", "Damaged", "ខូចខាត", "📦"],
     ["Missing item", "Missing item", "បាត់ទំនិញ", "❓"],
@@ -67261,6 +67661,7 @@ const CustomerApp = (() => {
             <Route path="profile/info" element={<UserInfoPage />} />
             <Route path="claims" element={<ClaimsPage />} />
             <Route path="claims/new/:tk" element={<ClaimNewPage />} />
+            <Route path="insurance/new/:tk" element={<InsuranceNewPage />} />
             <Route path="profile/settings" element={<CustomerSettings />} />
             <Route path="chat" element={<CustomerChat />} />
             <Route
@@ -96882,6 +97283,7 @@ const BO_TYPE_LABELS = {
   cn_order_refund: "Parse Link Refund",
   service_charge: "Service Charge",
   shipping_payment_wallet: "Shipping Fee (Wallet)",
+  insurance_payment_wallet: "Shipment Insurance (Wallet)",
   shipping_payment_cash: "Shipping Fee (Cash)",
   shop_order_payment_wallet: "Shop Order (Wallet)",
   shop_order_refund_wallet: "Shop Order Refund",
@@ -103459,6 +103861,1021 @@ function ClaimsAdminPage() {
     </div>
   );
 }
+
+const INS_TONE = {
+  Pending: "bg-amber-100 text-amber-800",
+  Approved: "bg-emerald-100 text-emerald-700",
+  Rejected: "bg-red-100 text-red-700",
+};
+const insMoney = (v) => `$${(Number(v) || 0).toFixed(2)}`;
+
+function InsuranceModal({ req, canManage, onClose, onSaved, onImages }) {
+  const [note, setNote] = useState(req.admin_note || "");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [confirm, setConfirm] = useState(""); // "", "approve", "reject"
+  const open = req.status === "Pending";
+  const short = Number(req.balance) < Number(req.fee);
+  const run = async (action) => {
+    setBusy(true);
+    setErr("");
+    const { error } = await supabase.rpc("admin_insurance_update", {
+      p_id: req.id,
+      p_action: action,
+      p_note: note,
+    });
+    setBusy(false);
+    if (error) return setErr(error.message);
+    onSaved(action);
+  };
+  const row = "flex items-center justify-between gap-3 py-2 text-sm";
+  return (
+    <CrModalShell
+      title={`Insurance ${req.ins_no}`}
+      subtitle={`${req.customer_name || ""} ${req.customer_code || ""} · ${req.tk}`}
+      onClose={onClose}
+      busy={busy}
+      error={err}
+      footer={
+        !open || !canManage ? (
+          <button type="button" onClick={onClose} className={CR_BTN_GHOST}>
+            Close
+          </button>
+        ) : confirm === "approve" ? (
+          <>
+            <button
+              type="button"
+              onClick={() => setConfirm("")}
+              disabled={busy}
+              className={CR_BTN_GHOST}
+            >
+              Back
+            </button>
+            <button
+              type="button"
+              onClick={() => run("approve")}
+              disabled={busy}
+              className={CR_BTN_PRIMARY}
+            >
+              {busy ? "Charging…" : `Approve & charge ${insMoney(req.fee)}`}
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                setConfirm("reject");
+                if (confirm === "reject") run("reject");
+              }}
+              disabled={busy}
+              className="h-11 rounded-xl bg-red-600 px-5 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50"
+            >
+              {confirm === "reject"
+                ? busy
+                  ? "Rejecting…"
+                  : "Confirm reject"
+                : "Reject"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirm("approve")}
+              disabled={busy || short}
+              className={CR_BTN_PRIMARY}
+            >
+              Approve
+            </button>
+          </>
+        )
+      }
+    >
+      <div className="space-y-4">
+        <div className="flex items-center gap-2">
+          <span
+            className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold ${INS_TONE[req.status]}`}
+          >
+            {req.status}
+          </span>
+          {req.handled_by_name && (
+            <span className="text-xs text-slate-400">
+              Handled by {req.handled_by_name}
+            </span>
+          )}
+        </div>
+        <div className="rounded-xl border border-slate-200 px-4 divide-y divide-slate-100">
+          <div className={row}>
+            <span className="text-slate-500">Goods category</span>
+            <b className="text-slate-900">{req.category}</b>
+          </div>
+          <div className={row}>
+            <span className="text-slate-500">Goods value</span>
+            <b className="text-slate-900">{insMoney(req.declared_value)}</b>
+          </div>
+          <div className={row}>
+            <span className="text-slate-500">Insurance rate</span>
+            <b className="text-slate-900">{Number(req.rate_pct)}%</b>
+          </div>
+          <div className={row}>
+            <span className="text-slate-500">Insurance fee</span>
+            <b className="text-lg text-red-600">{insMoney(req.fee)}</b>
+          </div>
+          <div className={row}>
+            <span className="text-slate-500">Customer wallet</span>
+            <b className={short ? "text-red-600" : "text-emerald-700"}>
+              {insMoney(req.balance)}
+            </b>
+          </div>
+        </div>
+        {open && short && (
+          <p className="rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">
+            The customer wallet is not enough, so this request cannot be
+            approved yet. You can reject it or wait until the customer tops up.
+          </p>
+        )}
+        {req.note && (
+          <p className="whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-sm text-slate-800">
+            {req.note}
+          </p>
+        )}
+        {(req.photos || []).length > 0 && (
+          <button
+            type="button"
+            onClick={onImages}
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-blue-700 hover:underline"
+          >
+            <Icons.Image size={16} /> View purchase receipt ({req.photos.length}
+            )
+          </button>
+        )}
+        {(open && canManage) || req.admin_note ? (
+          <label className="block text-xs font-bold text-slate-600">
+            {open
+              ? confirm === "reject"
+                ? "Reason for the customer (required)"
+                : "Note / reason (required only when rejecting)"
+              : "Note"}
+            <textarea
+              disabled={!open || !canManage}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              rows={3}
+              className="mt-1 block w-full rounded-xl border border-slate-200 p-3 text-sm font-medium"
+            />
+          </label>
+        ) : null}
+      </div>
+    </CrModalShell>
+  );
+}
+
+function InsuranceSettingsModal({ canManage, onClose }) {
+  const [rate, setRate] = useState("1.5");
+  const [enabled, setEnabled] = useState(true);
+  const [cats, setCats] = useState([]);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [loading, setLoading] = useState(true);
+  const load = async () => {
+    const { data, error } = await supabase.rpc("admin_insurance_settings_get");
+    if (error) setErr(error.message);
+    else {
+      setRate(String(data.rate));
+      setEnabled(!!data.enabled);
+      setCats(data.categories || []);
+    }
+    setLoading(false);
+  };
+  useEffect(() => {
+    load();
+  }, []);
+  const call = async (fn, args) => {
+    setBusy(true);
+    setErr("");
+    const { error } = await supabase.rpc(fn, args);
+    setBusy(false);
+    if (error) {
+      setErr(error.message);
+      return false;
+    }
+    await load();
+    return true;
+  };
+  return (
+    <CrModalShell
+      title="Insurance settings"
+      subtitle="Rate and goods categories shown in the customer app"
+      onClose={onClose}
+      busy={busy}
+      error={err}
+      footer={
+        <button type="button" onClick={onClose} className={CR_BTN_GHOST}>
+          Close
+        </button>
+      }
+    >
+      {loading ? (
+        <Skeleton className="h-40 w-full rounded-xl" />
+      ) : (
+        <div className="space-y-5">
+          <div className="rounded-xl border border-slate-200 p-4">
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="block text-xs font-bold text-slate-600">
+                Insurance rate (% of goods value)
+                <input
+                  disabled={!canManage}
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.01"
+                  value={rate}
+                  onChange={(e) => setRate(e.target.value)}
+                  className="mt-1 block h-11 w-40 rounded-xl border border-slate-200 px-3 text-sm font-medium"
+                />
+              </label>
+              <label className="mb-3 inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
+                <input
+                  disabled={!canManage}
+                  type="checkbox"
+                  checked={enabled}
+                  onChange={(e) => setEnabled(e.target.checked)}
+                />{" "}
+                Available to customers
+              </label>
+              {canManage && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    call("admin_insurance_settings_save", {
+                      p_rate: Number(rate) || 0,
+                      p_enabled: enabled,
+                    })
+                  }
+                  className={CR_BTN_PRIMARY}
+                >
+                  Save
+                </button>
+              )}
+            </div>
+          </div>
+          <div>
+            <div className="mb-2 text-xs font-extrabold uppercase tracking-wider text-slate-400">
+              Goods categories
+            </div>
+            <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+              {cats.map((c) => (
+                <div key={c.id} className="flex items-center gap-3 px-3 py-2">
+                  <span
+                    className={`flex-1 text-sm font-semibold ${c.active ? "text-slate-900" : "text-slate-400 line-through"}`}
+                  >
+                    {c.name}
+                  </span>
+                  {canManage && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          call("admin_insurance_category_save", {
+                            p_id: c.id,
+                            p_name: c.name,
+                            p_active: !c.active,
+                            p_sort: c.sort,
+                          })
+                        }
+                        className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                      >
+                        {c.active ? "Hide" : "Show"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          call("admin_insurance_category_delete", {
+                            p_id: c.id,
+                          })
+                        }
+                        className="rounded-lg border border-red-200 px-2.5 py-1 text-xs font-bold text-red-600 hover:bg-red-50"
+                      >
+                        Delete
+                      </button>
+                    </>
+                  )}
+                </div>
+              ))}
+              {cats.length === 0 && (
+                <div className="px-3 py-4 text-sm text-slate-400">
+                  No categories yet.
+                </div>
+              )}
+            </div>
+            {canManage && (
+              <form
+                className="mt-3 flex gap-2"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (
+                    await call("admin_insurance_category_save", {
+                      p_id: null,
+                      p_name: name,
+                      p_active: true,
+                      p_sort: cats.length + 1,
+                    })
+                  )
+                    setName("");
+                }}
+              >
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="New category name"
+                  className="h-11 flex-1 rounded-xl border border-slate-200 px-3 text-sm font-medium"
+                />
+                <button
+                  type="submit"
+                  disabled={busy || name.trim().length < 2}
+                  className={CR_BTN_PRIMARY}
+                >
+                  Add
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+    </CrModalShell>
+  );
+}
+
+function InsuranceCreateModal({ onClose, onSaved }) {
+  const [tk, setTk] = useState("");
+  const [info, setInfo] = useState(null);
+  const [cats, setCats] = useState([]);
+  const [cat, setCat] = useState("");
+  const [val, setVal] = useState("");
+  const [note, setNote] = useState("");
+  const [photos, setPhotos] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const fileRef = useRef(null);
+  useEffect(() => {
+    supabase
+      .rpc("admin_insurance_settings_get")
+      .then(({ data }) =>
+        setCats(
+          (data?.categories || [])
+            .filter((c) => c.active !== false)
+            .map((c) => c.name),
+        ),
+      );
+  }, []);
+  useEffect(() => () => photos.forEach((p) => URL.revokeObjectURL(p.url)), []); // eslint-disable-line
+  const lookup = async () => {
+    setErr("");
+    setInfo(null);
+    if (!tk.trim()) return;
+    setBusy(true);
+    const { data, error } = await supabase.rpc("admin_insurance_tk_lookup", {
+      p_tk: tk.trim(),
+    });
+    setBusy(false);
+    if (error) return setErr(error.message);
+    setInfo(data);
+  };
+  const compress = (f) =>
+    new Promise((resolve, reject) => {
+      const img = new Image();
+      const u = URL.createObjectURL(f);
+      img.onload = () => {
+        const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+        const c = document.createElement("canvas");
+        c.width = Math.round(img.width * k);
+        c.height = Math.round(img.height * k);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(u);
+        c.toBlob(
+          (b) => (b ? resolve(b) : reject(new Error("image"))),
+          "image/jpeg",
+          0.82,
+        );
+      };
+      img.onerror = () => reject(new Error("image"));
+      img.src = u;
+    });
+  const pick = async (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (!f || photos.length >= 3) return;
+    try {
+      const blob = await compress(f);
+      setPhotos((c) => [...c, { blob, url: URL.createObjectURL(blob) }]);
+    } catch {
+      setErr("Cannot read this image.");
+    }
+  };
+  const v = Number(val) || 0;
+  const rate = Number(info?.rate ?? 1.5);
+  const fee = Math.round(v * rate) / 100;
+  const ready = info?.found && info.eligible && v > 0 && cat;
+  const submit = async () => {
+    setBusy(true);
+    setErr("");
+    try {
+      const paths = [];
+      for (const p of photos) {
+        const path = `${info.customer_id}/ins-${crypto.randomUUID()}.jpg`;
+        const up = await supabase.storage
+          .from("claim-photos")
+          .upload(path, p.blob, { contentType: "image/jpeg" });
+        if (up.error) throw up.error;
+        paths.push(path);
+      }
+      const { error } = await supabase.rpc("admin_insurance_create", {
+        p_tk: info.tk,
+        p_category: cat,
+        p_value: v,
+        p_photos: paths,
+        p_note: note || null,
+      });
+      if (error) throw error;
+      onSaved();
+    } catch (e) {
+      setErr(e?.message || "Could not create the request.");
+    }
+    setBusy(false);
+  };
+  const inp =
+    "h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-blue-500";
+  return (
+    <CrModalShell
+      title="Request insurance for customer"
+      subtitle="Creates a Pending request. Approve it afterwards to charge the customer's wallet."
+      onClose={onClose}
+      busy={busy}
+      error={err}
+      footer={
+        <>
+          <button
+            type="button"
+            onClick={onClose}
+            className={CR_BTN_GHOST}
+            disabled={busy}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={submit}
+            disabled={busy || !ready}
+            className={`${CR_BTN_PRIMARY} disabled:opacity-50`}
+          >
+            Create request
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <div>
+          <div className="mb-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-400">
+            Tracking number
+          </div>
+          <div className="flex gap-2">
+            <input
+              value={tk}
+              onChange={(e) => {
+                setTk(e.target.value);
+                setInfo(null);
+              }}
+              onKeyDown={(e) => e.key === "Enter" && lookup()}
+              placeholder="Enter tracking number"
+              className={inp}
+            />
+            <button
+              type="button"
+              onClick={lookup}
+              disabled={busy || !tk.trim()}
+              className={`${CR_BTN_GHOST} shrink-0`}
+            >
+              Find
+            </button>
+          </div>
+        </div>
+        {info && !info.found && (
+          <p className="rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">
+            {info.reason}
+          </p>
+        )}
+        {info?.found && (
+          <>
+            <div className="rounded-xl border border-slate-200 p-3 text-sm">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Customer</span>
+                <b>{info.customer_name}</b>
+              </div>
+              <div className="mt-1 flex justify-between">
+                <span className="text-slate-500">Wallet balance</span>
+                <b>{insMoney(info.balance)}</b>
+              </div>
+            </div>
+            {!info.eligible ? (
+              <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-700">
+                {info.reason}
+              </p>
+            ) : (
+              <>
+                <div>
+                  <div className="mb-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-400">
+                    Goods value (USD)
+                  </div>
+                  <input
+                    value={val}
+                    onChange={(e) =>
+                      setVal(
+                        e.target.value.replace(/[^0-9.]/g, "").slice(0, 10),
+                      )
+                    }
+                    inputMode="decimal"
+                    placeholder="0.00"
+                    className={inp}
+                  />
+                  <div className="mt-2 flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-sm">
+                    <span className="text-slate-500">Fee ({rate}%)</span>
+                    <b className="text-base">{insMoney(fee)}</b>
+                  </div>
+                  {v > 0 && fee > Number(info.balance) && (
+                    <p className="mt-2 text-xs font-semibold text-amber-700">
+                      Wallet is lower than the fee — it cannot be approved until
+                      the customer tops up.
+                    </p>
+                  )}
+                </div>
+                <div>
+                  <div className="mb-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-400">
+                    Goods category
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {cats.map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => setCat(c)}
+                        className={`rounded-full border px-3.5 py-1.5 text-sm font-semibold ${cat === c ? "border-blue-600 bg-blue-50 text-blue-700" : "border-slate-200 text-slate-700 hover:bg-slate-50"}`}
+                      >
+                        {c}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <div className="mb-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-400">
+                    Purchase receipt (up to 3)
+                  </div>
+                  <div className="flex gap-2.5">
+                    {photos.map((p, i) => (
+                      <div key={p.url} className="relative h-20 w-20">
+                        <img
+                          src={p.url}
+                          alt=""
+                          className="h-20 w-20 rounded-xl object-cover"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPhotos((c) => c.filter((_, j) => j !== i))
+                          }
+                          className="absolute -right-1.5 -top-1.5 grid h-6 w-6 place-items-center rounded-full bg-slate-900 text-xs text-white"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    ))}
+                    {photos.length < 3 && (
+                      <button
+                        type="button"
+                        onClick={() => fileRef.current?.click()}
+                        className="grid h-20 w-20 place-items-center rounded-xl border-2 border-dashed border-slate-300 text-2xl text-slate-400"
+                      >
+                        +
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={pick}
+                  />
+                </div>
+                <div>
+                  <div className="mb-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-400">
+                    Note (optional)
+                  </div>
+                  <input
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    maxLength={500}
+                    placeholder="e.g. Requested by phone"
+                    className={inp}
+                  />
+                </div>
+              </>
+            )}
+          </>
+        )}
+      </div>
+    </CrModalShell>
+  );
+}
+
+function InsuranceAdminPage() {
+  const { user } = useAuth();
+  const canManage = hasPermission(user, "insurance.manage");
+  const [rows, setRows] = useState(() => _insCache.rows || []);
+  const [loading, setLoading] = useState(() => !_insCache.rows);
+  const [error, setError] = useState("");
+  const [filter, setFilter] = useState("Pending");
+  const [q, setQ] = useState("");
+  const [range, setRange] = useState(EMPTY_DATE_RANGE);
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(15);
+  const [modal, setModal] = useState(null);
+  const [viewer, setViewer] = useState(null);
+  const [settings, setSettings] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const load = async () => {
+    if (!_insCache.rows) setLoading(true);
+    const { data, error: e } = await supabase.rpc("admin_insurance_list", {
+      p_status: null,
+    });
+    if (e) setError(e.message);
+    else {
+      _insCache.rows = data || [];
+      setRows(data || []);
+      setError("");
+    }
+    setLoading(false);
+  };
+  useEffect(() => {
+    if (supabase) load();
+  }, []);
+  const openImages = async (r) => {
+    const out = [];
+    for (const p of r.photos || []) {
+      const { data } = await supabase.storage
+        .from("claim-photos")
+        .createSignedUrl(p, 3600);
+      if (data?.signedUrl) out.push(data.signedUrl);
+    }
+    if (out.length) setViewer({ urls: out, start: 0 });
+  };
+  const count = (s) => rows.filter((r) => r.status === s).length;
+  const sumFee = (s) =>
+    rows
+      .filter((r) => r.status === s)
+      .reduce((a, r) => a + (Number(r.fee) || 0), 0);
+  const sumVal = (s) =>
+    rows
+      .filter((r) => r.status === s)
+      .reduce((a, r) => a + (Number(r.declared_value) || 0), 0);
+  const resolved = resolveDateRange(range);
+  const dayOf = (iso) =>
+    new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Phnom_Penh" });
+  const shown = rows.filter((r) => {
+    if (filter !== "All" && r.status !== filter) return false;
+    if (resolved.from && dayOf(r.created_at) < resolved.from) return false;
+    if (resolved.to && dayOf(r.created_at) > resolved.to) return false;
+    const s = q.trim().toLowerCase();
+    return (
+      !s ||
+      `${r.ins_no} ${r.tk} ${r.customer_name || ""} ${r.customer_code || ""} ${r.customer_phone || ""}`
+        .toLowerCase()
+        .includes(s)
+    );
+  });
+  useEffect(() => setPage(0), [filter, q, range, pageSize]);
+  const pageCount = Math.max(1, Math.ceil(shown.length / pageSize));
+  const curPage = Math.min(page, pageCount - 1);
+  const paged = shown.slice(curPage * pageSize, curPage * pageSize + pageSize);
+  const skCols = ["a", "b", "c", "d", "e", "f", "g", "h", "i"].map((key) => ({
+    key,
+  }));
+  const chip = (s) => {
+    const active = filter === s;
+    const n = s === "All" ? rows.length : count(s);
+    return (
+      <button
+        key={s}
+        type="button"
+        onClick={() => setFilter(s)}
+        className={`inline-flex h-10 items-center gap-2 rounded-full border px-4 text-sm font-semibold transition ${active ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}
+      >
+        {s !== "All" && (
+          <span
+            className={`h-2 w-2 rounded-full ${active ? "bg-white" : "bg-slate-400"}`}
+          />
+        )}
+        {s}
+        {!loading && n > 0 && (
+          <span
+            className={`rounded-full px-2 text-xs font-extrabold ${active ? "bg-white/25 text-white" : "bg-slate-100 text-slate-600"}`}
+          >
+            {n}
+          </span>
+        )}
+      </button>
+    );
+  };
+  const actionsFor = (r) => {
+    const list = [
+      {
+        label: "View details",
+        icon: <Icons.Eye size={16} />,
+        onClick: () => setModal(r),
+      },
+    ];
+    if ((r.photos || []).length)
+      list.push({
+        label: "View receipt",
+        icon: <Icons.Image size={16} />,
+        onClick: () => openImages(r),
+      });
+    return list;
+  };
+  const kpi = (label, value, sub, tone) => (
+    <div className="flex-1 min-w-[200px] px-5 py-4">
+      <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+        {label}
+      </div>
+      <div className={`mt-1 text-2xl font-extrabold ${tone}`}>
+        {loading ? <Skeleton className="h-7 w-20" /> : value}
+      </div>
+      <div className="text-xs text-slate-500">{sub}</div>
+    </div>
+  );
+  return (
+    <div className="w-full min-w-0">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="cb-page-title text-3xl font-extrabold tracking-tight text-slate-900">
+            Shipment Insurance
+          </h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Customers buy insurance for Shipment parcels held at Customs
+            Inspection. Approving charges the fee to their wallet.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {canManage && (
+            <button
+              type="button"
+              onClick={() => setCreating(true)}
+              className="inline-flex h-10 items-center gap-2 rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700"
+            >
+              <Icons.Plus size={16} /> Request for customer
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setSettings(true)}
+            className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <Icons.Settings size={16} /> Settings
+          </button>
+        </div>
+      </div>
+      <div className="mt-5 flex flex-wrap divide-x divide-slate-100 rounded-2xl border border-slate-200 bg-white shadow-sm">
+        {kpi(
+          "Pending",
+          count("Pending"),
+          `Goods value ${insMoney(sumVal("Pending"))}`,
+          "text-amber-600",
+        )}
+        {kpi(
+          "Pending fee",
+          insMoney(sumFee("Pending")),
+          "to be charged on approval",
+          "text-slate-900",
+        )}
+        {kpi(
+          "Approved",
+          count("Approved"),
+          `Goods insured ${insMoney(sumVal("Approved"))}`,
+          "text-emerald-600",
+        )}
+        {kpi(
+          "Insurance income",
+          insMoney(sumFee("Approved")),
+          "charged to wallets",
+          "text-emerald-700",
+        )}
+      </div>
+      <div className="mt-5 flex flex-wrap items-center gap-2.5">
+        {chip("All")}
+        <span className="ml-2 text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+          Open
+        </span>
+        {chip("Pending")}
+        <span className="mx-1 h-6 border-l border-slate-200" />
+        <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+          Finished
+        </span>
+        {["Approved", "Rejected"].map(chip)}
+      </div>
+      <div className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="relative min-w-[240px] flex-1">
+          <Icons.Search
+            size={16}
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+          />
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search request no, tracking, customer or phone"
+            className="h-11 w-full rounded-xl border border-slate-200 pl-9 pr-3 text-sm outline-none focus:border-blue-500"
+          />
+        </div>
+        <DateRangeFilter
+          label="Requested At"
+          value={range}
+          onChange={setRange}
+        />
+        <button
+          type="button"
+          title="Refresh"
+          aria-label="Refresh"
+          onClick={load}
+          className="grid h-11 w-11 place-items-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+        >
+          <Icons.RefreshCw
+            size={16}
+            className={loading ? "animate-spin" : ""}
+          />
+        </button>
+      </div>
+      {error && (
+        <p className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">
+          {error}
+        </p>
+      )}
+      <div className="mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[1000px] text-left text-sm">
+            <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-4 py-3">Requested at</th>
+                <th className="px-4 py-3">Request no.</th>
+                <th className="px-4 py-3">Tracking number</th>
+                <th className="px-4 py-3">Customer</th>
+                <th className="px-4 py-3">Category</th>
+                <th className="px-4 py-3 text-right">Goods value</th>
+                <th className="px-4 py-3 text-right">Fee</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3 text-right"> </th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <SkeletonTableRows columns={skCols} rows={8} />
+              ) : (
+                paged.map((r) => (
+                  <tr
+                    key={r.id}
+                    className="border-t border-slate-100 align-middle hover:bg-slate-50/60"
+                  >
+                    <td className="px-4 py-3">
+                      <div className="font-bold text-slate-900">
+                        {new Date(r.created_at).toLocaleDateString("en-US", {
+                          timeZone: "Asia/Phnom_Penh",
+                          month: "short",
+                          day: "2-digit",
+                          year: "numeric",
+                        })}
+                      </div>
+                      <div className="text-xs text-slate-500">
+                        {new Date(r.created_at).toLocaleTimeString("en-US", {
+                          timeZone: "Asia/Phnom_Penh",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}{" "}
+                        · {timeAgoLabel(r.created_at)}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 font-bold text-slate-900">
+                      {r.ins_no}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-[13px] font-semibold text-slate-900">
+                      <HoverCopy value={r.tk} label="Copy tracking number">
+                        {r.tk}
+                      </HoverCopy>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="font-bold text-slate-900">
+                        {r.customer_name || "—"}{" "}
+                        <span className="text-xs font-medium text-slate-400">
+                          {r.customer_code}
+                        </span>
+                      </div>
+                      {r.customer_phone && (
+                        <div className="text-xs text-slate-500">
+                          {r.customer_phone}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-slate-700">{r.category}</td>
+                    <td className="px-4 py-3 text-right font-semibold tabular-nums text-slate-900">
+                      {insMoney(r.declared_value)}
+                    </td>
+                    <td className="px-4 py-3 text-right tabular-nums">
+                      <div className="font-bold text-slate-900">
+                        {insMoney(r.fee)}
+                      </div>
+                      <div className="text-xs text-slate-400">
+                        {Number(r.rate_pct)}%
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold ${INS_TONE[r.status]}`}
+                      >
+                        {r.status}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <ClaimActionMenu items={actionsFor(r)} />
+                    </td>
+                  </tr>
+                ))
+              )}
+              {!loading && shown.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={9}
+                    className="px-4 py-12 text-center text-slate-400"
+                  >
+                    No insurance requests.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        {loading ? (
+          <div className="flex items-center justify-end border-t border-slate-100 px-4 py-3">
+            <Skeleton className="h-3 w-40" />
+          </div>
+        ) : (
+          <PaginationBar
+            page={curPage}
+            pageCount={pageCount}
+            total={shown.length}
+            shown={paged.length}
+            onPage={setPage}
+            pageSize={pageSize}
+            onPageSize={(n) => setPageSize(n)}
+          />
+        )}
+      </div>
+      {modal && (
+        <InsuranceModal
+          req={modal}
+          canManage={canManage}
+          onClose={() => setModal(null)}
+          onImages={() => openImages(modal)}
+          onSaved={async () => {
+            setModal(null);
+            await load();
+          }}
+        />
+      )}
+      {creating && (
+        <InsuranceCreateModal
+          onClose={() => setCreating(false)}
+          onSaved={async () => {
+            setCreating(false);
+            setFilter("Pending");
+            await load();
+          }}
+        />
+      )}
+      {settings && (
+        <InsuranceSettingsModal
+          canManage={canManage}
+          onClose={() => setSettings(false)}
+        />
+      )}
+      {viewer && (
+        <AirImageViewerFull
+          images={viewer.urls.map((url) => ({ url }))}
+          start={viewer.start}
+          onClose={() => setViewer(null)}
+        />
+      )}
+    </div>
+  );
+}
+const _insCache = {};
 
 function DeletedShipmentsPage() {
   const [q, setQ] = useState("");
@@ -111203,6 +112620,7 @@ function CustomerDetailPage() {
             shipping_payment: "Shipping payment",
             shipping_payment_cash: "Paid by admin",
             shipping_payment_wallet: "Shipping payment (wallet)",
+            insurance_payment_wallet: "Shipment insurance (wallet)",
             shipping_payment_refund: "Shipping fee refunded (rollback)",
             cn_order_payment_cash: "Parse Link order paid by admin",
             cn_order_payment_wallet: "Parse Link order payment (wallet)",
@@ -114172,6 +115590,7 @@ function LoyaltyPage() {
 const PAY_KIND = {
   shipping_payment: ["Shipping Fee", "Wallet", "pay"],
   shipping_payment_wallet: ["Shipping Fee", "Wallet", "pay"],
+  insurance_payment_wallet: ["Insurance", "Wallet", "pay"],
   shipping_payment_cash: ["Shipping Fee", "Cash", "pay"],
   shipping_payment_refund: ["Shipping Fee", "Wallet", "refund"],
   cn_order_payment: ["Parse Link Order", "Wallet", "pay"],
@@ -138804,6 +140223,10 @@ function AdminApp() {
                 element={<Navigate to="/overview?report=aging" replace />}
               />
               <Route path="/claims" element={<ClaimsAdminPage />} />
+              <Route
+                path="/shipment-insurance"
+                element={<InsuranceAdminPage />}
+              />
               <Route path="/customer-value" element={<CustomerValuePage />} />
               <Route path="/payment-gateway" element={<PaymentGatewayPage />} />
               <Route path="/devices" element={<DevicesPage />} />
@@ -138876,6 +140299,7 @@ function AdminApp() {
                     "/deleted-shipments", // custom page above
                     "/aging-parcels", // custom page above
                     "/claims", // custom page above
+                    "/shipment-insurance", // custom page above
                     "/customer-value", // custom page above
                     "/customer-chat", // custom page above
                     "/loyalty", // custom page above
