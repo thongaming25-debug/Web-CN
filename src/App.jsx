@@ -5591,6 +5591,8 @@ const visInterval = (fn, ms) =>
 //  1.55.0 (2026-12-29) Order detail: Shipment and Parse Link share one layout (same rows and order, Insurance row, Payment and Order info cards); insurance fee is included in the Shipment Summary and Payment
 //  1.55.1 (2026-12-29) Parse Link Tracking Numbers always open their order page; Move to Outbound, Process to next status, Shipping Invoice and Delete Package added to the order Actions menu
 //  1.55.2 (2026-12-29) Parse Link order menu: clearer names (Delete Tracking Number only / Delete entire order); a paid order cannot be deleted until it is refunded
+//  1.55.3 (2026-12-29) Parse Link order detail: removed the duplicate Shipping Fee (Cambodia) card (the Payment card already shows it)
+//  1.55.4 (2026-12-29) Order detail: Summary and Payment cards share one design on Shipment and Parse Link; insurance and services are in Summary, Payment keeps Shipping Fee and Product Order only
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -5662,7 +5664,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.55.2";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.55.4";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -33856,11 +33858,13 @@ function CustomerChatPage() {
   }, [loadCanned]);
   async function addCanned() {
     if (!cTitle.trim() || !cBody.trim()) return;
-    const { error } = await supabase.from("support_canned").insert({
-      title: cTitle.trim(),
-      body: cBody.trim(),
-      sort: canned.length + 10,
-    });
+    const { error } = await supabase
+      .from("support_canned")
+      .insert({
+        title: cTitle.trim(),
+        body: cBody.trim(),
+        sort: canned.length + 10,
+      });
     if (error) return emitCBToast("err", "Could not save", error.message);
     setCTitle("");
     setCBody("");
@@ -40176,30 +40180,80 @@ function PayNowModal({
 // lines: [{ key?, title, subtitle?, amount, badge }]
 // info:  [{ label, value }]   paid / outstanding: numbers (USD)
 // children: page-specific actions rendered under the Paid / Outstanding strip.
+const DETAIL_PAY_TONE = {
+  Paid: "border-emerald-200 bg-emerald-50 text-emerald-700",
+  Requested: "border-amber-300 bg-amber-50 text-amber-700",
+  "Pending approval": "border-amber-300 bg-amber-50 text-amber-700",
+  Refunded: "border-red-200 bg-red-50 text-red-700",
+};
+function DetailPayPill({ status }) {
+  return (
+    <span
+      className={`inline-block whitespace-nowrap rounded-lg border px-2 py-0.5 text-[11px] font-bold ${DETAIL_PAY_TONE[status] || "border-slate-200 bg-slate-50 text-slate-600"}`}
+    >
+      {status}
+    </span>
+  );
+}
+function DetailFinHead({ icon: Ic, title, children }) {
+  return (
+    <div className="cn-fin-head flex min-h-[58px] items-center gap-2.5 border-b border-slate-200 bg-slate-50 px-4 py-2.5">
+      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-blue-50 text-blue-600">
+        <Ic size={17} aria-hidden="true" />
+      </span>
+      <h2 className="text-[15px] font-bold text-slate-900">{title}</h2>
+      <div className="ml-auto flex items-center gap-1.5">{children}</div>
+    </div>
+  );
+}
+// "Payment" card, same on the Shipment and Parse Link pages.
+// lines: [{ key, icon, title, subtitle, date, amount, status }]
 function DetailPaymentCard({
-  title = "Payment",
-  badge,
   lines = [],
-  info = [],
   paid = 0,
   outstanding = 0,
+  refunded = false,
   children,
 }) {
   const owing = Number(outstanding) > 0.005;
   return (
     <section className="cb-surface overflow-hidden">
-      <CnCardHead icon={Icons.CreditCard} title={title} right={badge} />
-      {lines.length > 0 && (
-        <div className="divide-y divide-slate-100 border-t border-slate-100 px-5 text-sm">
-          {lines.map((l) => (
+      <DetailFinHead icon={Icons.CreditCard} title="Payment">
+        {owing ? (
+          <span className="whitespace-nowrap rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-700">
+            Outstanding {money(outstanding)}
+          </span>
+        ) : refunded ? (
+          <DetailPayPill status="Refunded" />
+        ) : Number(paid) > 0.005 ? (
+          <DetailPayPill status="Paid" />
+        ) : null}
+        {lines.length > 0 && (
+          <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs font-bold text-slate-600">
+            {lines.length}
+          </span>
+        )}
+      </DetailFinHead>
+      <div className="flex-1 divide-y divide-slate-100 text-sm">
+        {lines.length === 0 && (
+          <p className="px-4 py-6 text-center text-slate-400">
+            No shipping fee yet
+          </p>
+        )}
+        {lines.map((l) => {
+          const Ic = l.icon || Icons.Truck;
+          return (
             <div
-              key={l.key ?? l.title}
-              className="flex flex-wrap items-center justify-between gap-3 py-3"
+              key={l.key}
+              className="cn-fin-line flex items-start gap-3 px-4 py-3"
             >
-              <div className="min-w-0">
-                <div className="font-semibold text-blue-700">{l.title}</div>
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-blue-50 text-blue-600">
+                <Ic size={17} aria-hidden="true" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="font-bold text-blue-700">{l.title}</div>
                 {l.subtitle && (
-                  <div className="font-mono text-xs text-slate-500 break-all">
+                  <div className="break-all text-xs text-slate-500">
                     {l.subtitle}
                   </div>
                 )}
@@ -40207,36 +40261,37 @@ function DetailPaymentCard({
                   <div className="mt-0.5 text-xs text-slate-500">{l.date}</div>
                 )}
               </div>
-              <div className="flex items-center gap-2">
-                <b className="tabular-nums">{money(l.amount)}</b>
-                {l.badge}
+              <div className="shrink-0 text-right">
+                <div className="font-bold tabular-nums text-slate-900">
+                  {money(l.amount)}
+                </div>
+                <div className="mt-1">
+                  <DetailPayPill status={l.status} />
+                </div>
               </div>
             </div>
-          ))}
-        </div>
-      )}
-      {info.length > 0 && (
-        <div className="px-5 pb-3">
-          <CnInfoRows items={info} />
-        </div>
-      )}
-      <div className="mx-3 mb-2 grid grid-cols-2 rounded-lg bg-slate-50">
-        <div className="px-4 py-3">
+          );
+        })}
+      </div>
+      <div className="mt-auto grid min-h-[66px] grid-cols-2 border-t border-slate-200">
+        <div className="px-4 py-2.5">
           <div className="text-xs text-slate-500">Paid</div>
-          <div className="mt-0.5 text-xl font-bold tabular-nums text-slate-900">
+          <div className="mt-0.5 text-lg font-bold tabular-nums text-slate-900">
             {money(paid)}
           </div>
         </div>
-        <div className="border-l border-slate-200 px-4 py-3">
-          <div className="text-xs text-slate-500">Outstanding</div>
-          <div
-            className={`mt-0.5 text-xl font-bold tabular-nums ${owing ? "text-red-600" : "text-slate-900"}`}
-          >
+        <div
+          className={`border-l px-4 py-2.5 ${owing ? "border-amber-200 bg-amber-50 text-amber-700" : "border-slate-200 text-slate-900"}`}
+        >
+          <div className={`text-xs ${owing ? "" : "text-slate-500"}`}>
+            Outstanding
+          </div>
+          <div className="mt-0.5 text-lg font-bold tabular-nums">
             {money(outstanding)}
           </div>
         </div>
       </div>
-      {children && <div className="px-5 pb-5 pt-2">{children}</div>}
+      {children}
     </section>
   );
 }
@@ -40265,36 +40320,88 @@ function DetailIdChip({ label, value, onCopy }) {
   );
 }
 
-// Financial "Summary" card (rows + highlighted totals).
-// rows: [{ label, value }]   totals: [{ label, value, tone: "blue" | "slate" }]
-function DetailFinanceSummaryCard({ title = "Summary", rows, totals = [] }) {
+// "Summary" card. Both order types list the same rows in the same order; rows
+// without a value are folded behind "Show more".
+// insurance: null or the request row from useTkInsurance.
+function DetailFinanceSummaryCard({
+  quantity,
+  goods = 0,
+  goodsNote = "",
+  chinaShipping = 0,
+  serviceFee = 0,
+  servicePct = null,
+  additional = 0,
+  insurance = null,
+  shippingFee = 0,
+}) {
+  const [open, setOpen] = useState(false);
+  const n = (v) => Number(v) || 0;
+  const insured = insurance?.status === "Approved";
+  const rows = [
+    { label: "Total Quantity", value: quantity ?? "—", keep: true },
+    { label: `Goods${goodsNote ? ` (${goodsNote})` : ""}`, amount: n(goods) },
+    { label: "China Shipping", amount: n(chinaShipping) },
+    {
+      label: `Service Fee${servicePct != null ? ` (${n(servicePct)}%)` : ""}`,
+      amount: n(serviceFee),
+    },
+    { label: "Additional Services", amount: n(additional) },
+    {
+      label: `Insurance Fee${insurance ? ` (${n(insurance.rate_pct)}%)` : ""}`,
+      amount: n(insurance?.fee),
+      keep: !!insurance,
+      pill: insurance ? (insured ? "Paid" : "Pending approval") : null,
+    },
+    { label: "Total Shipping Fee", amount: n(shippingFee), keep: true },
+  ];
+  const empty = (r) => !r.keep && Math.abs(r.amount) < 0.005;
+  const hidden = rows.filter(empty).length;
+  // A Pending insurance request is not charged yet, so it is not in the total.
+  const total =
+    n(goods) +
+    n(chinaShipping) +
+    n(serviceFee) +
+    n(additional) +
+    n(shippingFee) +
+    (insured ? n(insurance.fee) : 0);
   return (
     <section className="cb-surface overflow-hidden">
-      <CnCardHead icon={Icons.Layers} title={title} />
-      <dl className="divide-y divide-slate-100 border-t border-slate-100 px-5 text-sm">
-        {rows.map((r) => (
-          <div
-            key={r.label}
-            className="flex items-center justify-between gap-4 py-2"
+      <DetailFinHead icon={Icons.Layers} title="Summary">
+        {hidden > 0 && (
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpen((v) => !v)}
+            className="whitespace-nowrap text-xs font-semibold text-blue-600 hover:underline"
           >
-            <dt className="text-slate-500">{r.label}</dt>
-            <dd className="font-semibold tabular-nums text-slate-900">
-              {r.value}
-            </dd>
-          </div>
-        ))}
+            {open ? "Show less" : `Show more (${hidden})`}
+          </button>
+        )}
+      </DetailFinHead>
+      <dl className="flex-1 divide-y divide-slate-100 text-sm">
+        {rows
+          .filter((r) => open || !empty(r))
+          .map((r) => (
+            <div
+              key={r.label}
+              className={`flex items-center justify-between gap-4 px-4 py-2.5 ${empty(r) ? "text-slate-400" : ""}`}
+            >
+              <dt className={empty(r) ? "" : "text-slate-600"}>{r.label}</dt>
+              <dd
+                className={`flex items-center gap-2 font-semibold tabular-nums ${empty(r) ? "" : "text-slate-900"}`}
+              >
+                {r.pill && <DetailPayPill status={r.pill} />}
+                {"value" in r ? r.value : empty(r) ? "—" : money(r.amount)}
+              </dd>
+            </div>
+          ))}
       </dl>
-      {totals.map((t, i) => (
-        <div
-          key={t.label}
-          className={`${i === 0 ? "m-3" : "mx-3 mb-3"} flex items-center justify-between rounded-lg px-4 py-3 ${t.tone === "blue" ? "bg-blue-50" : "border border-slate-200 bg-slate-50"}`}
-        >
-          <span className="font-bold text-slate-900">{t.label}</span>
-          <span className="text-xl font-bold tabular-nums text-slate-900">
-            {t.value}
-          </span>
-        </div>
-      ))}
+      <div className="mt-auto flex min-h-[66px] items-center justify-between border-t border-slate-200 bg-slate-50 px-4 py-2.5">
+        <span className="font-bold text-slate-900">Grand Total</span>
+        <span className="text-lg font-bold tabular-nums text-slate-900">
+          {money(total)}
+        </span>
+      </div>
     </section>
   );
 }
@@ -41782,27 +41889,35 @@ function useTkInsurance(tk, enabled) {
   }, [tk, enabled]);
   return r;
 }
-// Payment line for the insurance fee. Only an Approved request is money paid;
-// a Pending one is not charged yet, so it never counts as outstanding.
-function insurancePayLine(r) {
-  const ok = r.status === "Approved";
+// Shipping fee line of the Payment card (one per Tracking Number).
+function shipPayLine({ tk, fee, paidAt, method, by, requestedAt, atArrival }) {
+  const isPaid = fee.state === "paid";
   return {
-    key: `ins-${r.id}`,
-    title: `Insurance Fee (${Number(r.rate_pct)}%)`,
-    subtitle: `${r.ins_no} · ${r.category} · value ${money(r.declared_value)}`,
-    date: `${ok ? "Paid" : "Requested"} · ${formatDbTimestamp((ok && r.resolved_at) || r.created_at)}`,
-    amount: Number(r.fee) || 0,
-    badge: ok ? (
-      <DetailFeeBadge state="paid" />
-    ) : (
-      <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-700">
-        Pending approval
-      </span>
-    ),
+    key: tk,
+    icon: Icons.Truck,
+    title: "Shipping Fee",
+    subtitle: tk,
+    date: isPaid
+      ? [
+          paidAt ? `Paid ${formatDbTimestamp(paidAt)}` : "Paid",
+          method ? (method === "wallet" ? "Wallet" : "Cash / Admin") : "",
+          by ? `by ${by}` : "",
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : requestedAt
+        ? `Requested ${formatDbTimestamp(requestedAt)} · ${timeAgoLabel(requestedAt)}`
+        : atArrival
+          ? "Arrived — the customer can pay now"
+          : "Not requested yet — the customer cannot pay",
+    amount: fee.total,
+    status: isPaid
+      ? "Paid"
+      : requestedAt || atArrival
+        ? "Requested"
+        : "Pending",
   };
 }
-const detailPayStatus = (paid, due) =>
-  Number(due) <= 0.005 ? "Paid" : Number(paid) > 0.005 ? "Partial" : "Unpaid";
 
 // First rows of "Order details", shared by the Shipment and Parse Link pages so
 // both always show the same fields in the same order ("—" when empty).
@@ -42486,43 +42601,11 @@ function PackageDetail() {
     insurance ? (
       <div className={`cn-detail-finance ${cls}`.trim()}>
         <DetailFinanceSummaryCard
-          rows={[
-            { label: "Total Quantity", value: packageCountValue },
-            {
-              label: "Total Shipping Fee",
-              value: money(completeShipFee.total || 0),
-            },
-            ...(insurance
-              ? [
-                  {
-                    label:
-                      insurance.status === "Approved"
-                        ? "Insurance Fee (paid)"
-                        : "Insurance Fee (pending approval)",
-                    value: money(insurance.fee),
-                  },
-                ]
-              : []),
-          ]}
-          totals={[
-            {
-              label: "Grand Total",
-              // a Pending request is not charged yet, so it is not in the total
-              value: money(
-                (completeShipFee.total || 0) +
-                  (insurance?.status === "Approved"
-                    ? Number(insurance.fee) || 0
-                    : 0),
-              ),
-              tone: "blue",
-            },
-          ]}
-        />
-        <PayShippingCard
-          pkg={data}
-          stage={currentStage}
+          quantity={packageCountValue}
           insurance={insurance || null}
+          shippingFee={completeShipFee.total || 0}
         />
+        <PayShippingCard pkg={data} stage={currentStage} />
       </div>
     ) : null;
 
@@ -69008,11 +69091,13 @@ function ReferralFormModal({
       user_id: f.user_id || null,
     };
     const { error } = isNew
-      ? await supabase.from("referrals").insert({
-          ...payload,
-          code,
-          created_by: user?.name || user?.email || null,
-        })
+      ? await supabase
+          .from("referrals")
+          .insert({
+            ...payload,
+            code,
+            created_by: user?.name || user?.email || null,
+          })
       : await supabase
           .from("referrals")
           .update(row.is_company ? payload : { ...payload, code })
@@ -86519,170 +86604,69 @@ function CnOrderDetailPage() {
       </div>
     </section>
   );
-  const financePanel = (
-    <>
-      {row.order_type !== "direct" && (
-        <div className="cn-detail-finance">
-          {row.order_type !== "direct" && (
-            <DetailFinanceSummaryCard
-              rows={[
-                ...(hasItems
-                  ? [
-                      {
-                        label: "Total Quantity",
-                        value: row.cn_order_items.reduce(
-                          (sum, item) => sum + (Number(item.quantity) || 0),
-                          0,
-                        ),
-                      },
-                    ]
-                  : []),
-                {
-                  label:
-                    row.pricing_mode === "usd" ? "Goods (USD)" : "Goods (CNY)",
-                  value:
-                    row.pricing_mode === "usd"
-                      ? money(
-                          (Number(row.total_due_usd) || 0) -
-                            (Number(row.domestic_shipping_usd) || 0) -
-                            (Number(row.service_fee_usd) || 0) -
-                            (Number(row.additional_services_total_usd) || 0),
-                        )
-                      : cnCny(row.product_total_cny),
-                },
-                {
-                  label: "China shipping",
-                  value:
-                    row.pricing_mode === "usd"
-                      ? money(row.domestic_shipping_usd || 0)
-                      : cnCny(row.domestic_shipping_cny),
-                },
-                ...(Number(row.cny_per_usd) > 0
-                  ? [{ label: "Rate (CNY/USD)", value: row.cny_per_usd }]
-                  : []),
-                {
-                  label: `Service fee ${row.service_fee_pct ?? 0}%`,
-                  value: money(row.service_fee_usd),
-                },
-                ...(Number(row.additional_services_total_usd) > 0
-                  ? [
-                      {
-                        label: "Additional services",
-                        value: money(row.additional_services_total_usd),
-                      },
-                    ]
-                  : []),
-                // Cambodia shipping fee set on the TK(s) at Inbound / Arrive.
-                ...(() => {
-                  const sf = cnShipFeeSummary(parcels);
-                  if (!sf.rows.length) return [];
-                  return [
-                    ...(sf.rows.length > 1
-                      ? sf.rows.map((x) => ({
-                          label: `Shipping fee · ${x.tk}`,
-                          value: money(x.fee.total),
-                        }))
-                      : []),
-                    {
-                      label: "Total Shipping Fee",
-                      value: money(sf.total),
-                    },
-                  ];
-                })(),
-              ]}
-              totals={[
-                { label: "Total due", value: money(due), tone: "blue" },
-                ...(cnShipFeeSummary(parcels).rows.length > 0
-                  ? [
-                      {
-                        label: "Grand Total",
-                        value: money(due + cnShipFeeSummary(parcels).total),
-                        tone: "slate",
-                      },
-                    ]
-                  : []),
-              ]}
-            />
-          )}
-
-          {row.order_type !== "direct" && (
-            <DetailPaymentCard
-              badge={
-                <CnPaymentBadge
-                  status={
-                    row.payment_status === "Refunded" || !(due > 0)
-                      ? row.payment_status
-                      : detailPayStatus(
-                          paid + cnShipFeeSummary(parcels).paid,
-                          Math.max(0, due - paid) +
-                            cnShipFeeSummary(parcels).due,
-                        )
-                  }
-                />
-              }
-              lines={
-                cnShipFeeSummary(parcels).rows.length > 0
-                  ? [
-                      ...cnShipFeeSummary(parcels).rows.map((r) => ({
-                        key: r.tk,
-                        title: "Shipping Fee",
-                        subtitle: r.tk,
-                        date: shipFeeDateLine({
-                          paid: r.fee.state === "paid",
-                          paidAt: r.paidAt,
-                          requestedAt: r.requested,
-                          updatedAt: r.updatedAt,
-                        }),
-                        amount: r.fee.total,
-                        badge: (
-                          <DetailFeeBadge
-                            state={
-                              r.fee.state === "paid"
-                                ? "paid"
-                                : r.requested || r.atArrival
-                                  ? "requested"
-                                  : "pending"
-                            }
-                          />
-                        ),
-                      })),
-                      {
-                        key: "product-order",
-                        title: "Product Order",
-                        date:
-                          row.paid_at && paid > 0.005
-                            ? `Paid · ${formatDbTimestamp(row.paid_at)}`
-                            : null,
-                        amount: due,
-                        badge: <CnPaymentBadge status={row.payment_status} />,
-                      },
-                    ]
-                  : []
-              }
-              info={[
-                { label: "Method", value: row.payment_method || "—" },
-                ...(row.paid_at
-                  ? [
-                      {
-                        label: "Paid at",
-                        value: formatDbTimestamp(row.paid_at),
-                      },
-                    ]
-                  : []),
-                ...(row.refunded_usd > 0
-                  ? [{ label: "Refunded", value: money(row.refunded_usd) }]
-                  : []),
-              ]}
-              paid={paid + cnShipFeeSummary(parcels).paid}
-              outstanding={
-                Math.max(0, due - paid) + cnShipFeeSummary(parcels).due
-              }
-            />
-          )}
-        </div>
-      )}
-    </>
-  );
+  const shipSum = cnShipFeeSummary(parcels);
+  const usdMode = row.pricing_mode === "usd";
+  const chinaShipUsd = usdMode
+    ? Number(row.domestic_shipping_usd) || 0
+    : Number(row.cny_per_usd) > 0
+      ? Math.round(
+          ((Number(row.domestic_shipping_cny) || 0) / Number(row.cny_per_usd)) *
+            100,
+        ) / 100
+      : 0;
+  const serviceUsd = Number(row.service_fee_usd) || 0;
+  const additionalUsd = Number(row.additional_services_total_usd) || 0;
+  const orderRefunded = row.payment_status === "Refunded";
+  const financePanel =
+    row.order_type === "direct" ? null : (
+      <div className="cn-detail-finance">
+        <DetailFinanceSummaryCard
+          quantity={totalUnits || "—"}
+          goods={due - chinaShipUsd - serviceUsd - additionalUsd}
+          goodsNote={usdMode ? "" : cnCny(row.product_total_cny)}
+          chinaShipping={chinaShipUsd}
+          serviceFee={serviceUsd}
+          servicePct={row.service_fee_pct ?? 0}
+          additional={additionalUsd}
+          shippingFee={shipSum.total}
+        />
+        <DetailPaymentCard
+          refunded={orderRefunded}
+          lines={[
+            ...shipSum.rows.map((r) =>
+              shipPayLine({
+                tk: r.tk,
+                fee: r.fee,
+                paidAt: r.paidAt,
+                requestedAt: r.requested,
+                atArrival: r.atArrival,
+              }),
+            ),
+            {
+              key: "product-order",
+              icon: Icons.ShoppingCart,
+              title: "Product Order",
+              subtitle: row.order_id,
+              date: [
+                row.paid_at && paid > 0.005
+                  ? `Paid ${formatDbTimestamp(row.paid_at)}`
+                  : "Waiting for payment",
+                paid > 0.005 ? row.payment_method : "",
+                Number(row.refunded_usd) > 0
+                  ? `Refunded ${money(row.refunded_usd)}`
+                  : "",
+              ]
+                .filter(Boolean)
+                .join(" · "),
+              amount: due,
+              status: row.payment_status || "Unpaid",
+            },
+          ]}
+          paid={paid + shipSum.paid}
+          outstanding={Math.max(0, due - paid) + shipSum.due}
+        />
+      </div>
+    );
   return (
     <div
       className={`cn-detail-page space-y-4${loading ? " is-busy" : ""}`}
@@ -87499,6 +87483,9 @@ function CnOrderDetailPage() {
                         ? `Parse Link · ${cnOrderTypeLabel(row.order_type)}`
                         : PKG_TYPE.PARSE_LINK,
                   },
+                  ...(Number(row.cny_per_usd) > 0
+                    ? [{ label: "Rate (CNY/USD)", value: row.cny_per_usd }]
+                    : []),
                   { label: "Total quantity", value: `${totalUnits} units` },
                   {
                     label: "Created",
@@ -87618,35 +87605,38 @@ function CnOrderDetailPage() {
                 throw new Error(reqErrRef.current || "Request failed");
             }}
           />
-          {cnShippingFeeRows(parcels).length > 0 && (
-            <div className="cb-surface p-5">
-              <h2 className="font-bold text-sm mb-3">
-                Shipping Fee (Cambodia)
-              </h2>
-              <div className="divide-y divide-slate-100 text-sm">
-                {cnShippingFeeRows(parcels).map((r) => (
-                  <div
-                    key={r.tk}
-                    className="py-2.5 flex flex-wrap items-center justify-between gap-3"
-                  >
-                    <span className="font-mono font-semibold text-ink-900">
-                      {r.tk}
-                    </span>
-                    <span className="flex items-center gap-2">
-                      <b>{money(r.fee.total)}</b>
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${r.fee.state === "paid" ? "bg-emerald-100 text-emerald-700" : "bg-red-50 text-red-600"}`}
-                      >
-                        {r.fee.state === "paid"
-                          ? "Paid"
-                          : `Due ${money(r.fee.due)}`}
+          {/* The Payment card already lists every shipping fee; "direct" orders
+              have no Payment card, so only they keep this list. */}
+          {row.order_type === "direct" &&
+            cnShippingFeeRows(parcels).length > 0 && (
+              <div className="cb-surface p-5">
+                <h2 className="font-bold text-sm mb-3">
+                  Shipping Fee (Cambodia)
+                </h2>
+                <div className="divide-y divide-slate-100 text-sm">
+                  {cnShippingFeeRows(parcels).map((r) => (
+                    <div
+                      key={r.tk}
+                      className="py-2.5 flex flex-wrap items-center justify-between gap-3"
+                    >
+                      <span className="font-mono font-semibold text-ink-900">
+                        {r.tk}
                       </span>
-                    </span>
-                  </div>
-                ))}
+                      <span className="flex items-center gap-2">
+                        <b>{money(r.fee.total)}</b>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${r.fee.state === "paid" ? "bg-emerald-100 text-emerald-700" : "bg-red-50 text-red-600"}`}
+                        >
+                          {r.fee.state === "paid"
+                            ? "Paid"
+                            : `Due ${money(r.fee.due)}`}
+                        </span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
               </div>
-            </div>
-          )}
+            )}
         </div>
         <div
           id="cn-panel-package"
@@ -110428,7 +110418,7 @@ function ShipmentInvoiceModal({ pkg, onClose }) {
   );
 }
 
-function PayShippingCard({ pkg, stage, insurance = null }) {
+function PayShippingCard({ pkg, stage }) {
   const { user } = useAuth();
   const canPay = hasPermission(user, "payment.manage");
   const fee = shippingFeeOf(pkg);
@@ -110438,7 +110428,6 @@ function PayShippingCard({ pkg, stage, insurance = null }) {
   const [payOpen, setPayOpen] = useState(false);
   const [tick, setTick] = useState(0);
   const [reqAt, setReqAt] = useState(null); // "Request Shipping Payment" time
-  const company = useSystemSettings()?.company;
   // "Pay Now" button in the page header opens the same sheet.
   useEffect(() => {
     const h = (e) => {
@@ -110447,25 +110436,6 @@ function PayShippingCard({ pkg, stage, insurance = null }) {
     window.addEventListener(SHIP_PAY_NOW_EVENT, h);
     return () => window.removeEventListener(SHIP_PAY_NOW_EVENT, h);
   }, [pkg?.tk]);
-  const [printing, setPrinting] = useState(false);
-  const [invoicePreview, setInvoicePreview] = useState(null);
-  async function printInvoice() {
-    setPrinting(true);
-    try {
-      setInvoicePreview(
-        await buildShipmentInvoiceHtml({ pkg, fee, user, company }),
-      );
-    } catch (err) {
-      emitCBToast(
-        "err",
-        "Preview failed",
-        err.message || "Unable to prepare invoice.",
-      );
-    } finally {
-      setPrinting(false);
-    }
-  }
-
   useEffect(() => {
     if (!supabase || !pkg?.customer_id) return;
     let alive = true;
@@ -110510,22 +110480,7 @@ function PayShippingCard({ pkg, stage, insurance = null }) {
     PACKAGE_STAGES.indexOf("Arrived Destination");
   // The fee is visible from Inbound on; it is payable (by the customer and by
   // staff here) from Arrived Destination on OR once payment was requested.
-  const insLine = insurance ? [insurancePayLine(insurance)] : [];
-  const insPaid =
-    insurance?.status === "Approved" ? Number(insurance.fee) || 0 : 0;
-  if (fee.state === "none" || !(fee.total > 0))
-    return insurance ? (
-      <DetailPaymentCard
-        title="Payment"
-        badge={<CnPaymentBadge status={insPaid > 0 ? "Paid" : "Unpaid"} />}
-        lines={insLine}
-        info={
-          bal !== null ? [{ label: "Customer wallet", value: money(bal) }] : []
-        }
-        paid={insPaid}
-        outstanding={0}
-      />
-    ) : null;
+  if (fee.state === "none" || !(fee.total > 0)) return <DetailPaymentCard />;
   const payable = reached || !!reqAt;
 
   const pending = fee.state === "due";
@@ -110544,71 +110499,22 @@ function PayShippingCard({ pkg, stage, insurance = null }) {
     window.dispatchEvent(new Event("focus")); // makes the detail page re-read the Tracking Number
   }
 
-  const feeState = !pending
-    ? "paid"
-    : reqAt || reached
-      ? "requested"
-      : "pending";
-  const payInfo = [
-    ...(!pending && pkg.paid_at
-      ? [
-          { label: "Paid on", value: cdDate(pkg.paid_at) },
-          { label: "By", value: pkg.paid_by || "—" },
-          {
-            label: "Method",
-            value: pkg.paid_method === "wallet" ? "Wallet" : "Cash / Admin",
-          },
-        ]
-      : []),
-    ...(bal !== null ? [{ label: "Customer wallet", value: money(bal) }] : []),
-  ];
-
   return (
     <DetailPaymentCard
-      title="Payment"
-      badge={
-        <CnPaymentBadge
-          status={detailPayStatus(fee.paid + insPaid, pending ? fee.due : 0)}
-        />
-      }
       lines={[
-        {
-          key: pkg.tk,
-          title: "Shipping Fee",
-          subtitle: pkg.tk,
-          date: shipFeeDateLine({
-            paid: fee.state === "paid",
-            paidAt: pkg.paid_at,
-            requestedAt: reqAt,
-            updatedAt: pkg.updated_at,
-          }),
-          amount: fee.total,
-          badge: <DetailFeeBadge state={feeState} />,
-        },
-        ...insLine,
+        shipPayLine({
+          tk: pkg.tk,
+          fee,
+          paidAt: pkg.paid_at,
+          method: pkg.paid_method,
+          by: pkg.paid_by,
+          requestedAt: reqAt,
+          atArrival: reached,
+        }),
       ]}
-      info={payInfo}
-      paid={fee.paid + insPaid}
+      paid={fee.paid}
       outstanding={pending ? fee.due : 0}
     >
-      <button
-        type="button"
-        disabled={printing}
-        onClick={printInvoice}
-        className="h-10 w-full rounded-xl border border-slate-200 text-sm font-bold text-slate-700 hover:bg-slate-50 inline-flex items-center justify-center gap-2 disabled:opacity-50"
-      >
-        <Icons.Printer size={15} />
-        {printing ? "Preparing…" : "Print Invoice"}
-      </button>
-      {pending && !reached && (
-        <p
-          className={`mt-3 rounded-md px-3 py-2 text-xs ${reqAt ? "bg-amber-50 text-amber-700" : "bg-slate-50 text-slate-500"}`}
-        >
-          {reqAt
-            ? `Payment requested · ${cdDate(reqAt)} — the customer can pay now.`
-            : "Customer can see this fee but cannot pay yet. Use “Request Shipping Fee Payment” at the top of the page."}
-        </p>
-      )}
       {payOpen && pending && (canPayWallet || canPayCash) && payable && (
         <PayNowModal
           items={[
@@ -110625,13 +110531,6 @@ function PayShippingCard({ pkg, stage, insurance = null }) {
           onPay={(_, method) => pay(method)}
           allowWallet={canPayWallet}
           allowCash={canPayCash}
-        />
-      )}
-      {invoicePreview && (
-        <InvoicePreviewModal
-          title="Shipment Invoice Preview"
-          html={invoicePreview}
-          onClose={() => setInvoicePreview(null)}
         />
       )}
     </DetailPaymentCard>
@@ -139301,12 +139200,14 @@ function MobScanScreen() {
             `${pkg.tk} cannot be sent (current Status: ${pkg.status})`,
           );
         if (supabase) {
-          const { error } = await supabase.from("outbound_origin").insert({
-            tk: pkg.tk,
-            method: "Sea",
-            package_id: pkg.id,
-            created_by: operator,
-          });
+          const { error } = await supabase
+            .from("outbound_origin")
+            .insert({
+              tk: pkg.tk,
+              method: "Sea",
+              package_id: pkg.id,
+              created_by: operator,
+            });
           if (error) console.error("[outbound_origin] insert failed", error);
         }
         await upsertPackage({
