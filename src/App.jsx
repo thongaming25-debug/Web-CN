@@ -2246,6 +2246,9 @@ html.cb-admin-dark .cbx-act.is-on{ background:rgba(74,222,128,.14); border-color
 /* A closed dialog is kept on screen for ~0.18s as a "ghost" so it fades out instead of vanishing. */
 .cb-ghost-out{ animation:cbx-backdrop-out .18s ease-in forwards !important; pointer-events:none !important; }
 .cb-ghost-out > *{ animation:cbx-modal-out .18s ease-in forwards !important; }
+/* The closed dialog is put back in the page to fade out, which would replay every
+   opening animation inside it (a sheet sliding up again looks like a reload). */
+.cb-ghost-out > * *{ animation:none !important; }
 @keyframes cbx-side-out{ from{ opacity:1; transform:none; } to{ opacity:0; transform:translate3d(28px,0,0); } }
 .cb-ghost-out > aside, .cb-ghost-out > .cb-drawer-panel, .cb-ghost-out > .cb-th-panel{ animation:cbx-side-out .2s ease-in forwards !important; }
 @media (prefers-reduced-motion: reduce){
@@ -2863,6 +2866,7 @@ function mergeSystemSettings(saved) {
           ? value.company.support.socials
           : [],
       },
+      policy: mergeCustomerPolicy(value.company?.policy),
     },
     shipping: {
       ...DEFAULT_SYSTEM_SETTINGS.shipping,
@@ -2904,6 +2908,392 @@ function supportSocialUrl(type, raw) {
   return `https://${v}`;
 }
 const supportTelUrl = (n) => `tel:${String(n || "").replace(/[^\d+]/g, "")}`;
+
+// ------------------------------------------------------------
+// Customer Policy (Admin → System Settings → Customer Policy)
+// Stored inside system_settings.company.policy (no extra SQL needed). The
+// customer opens it with the "?" button on Shipment Detail once published.
+// Text format: "# heading", "- bullet", **bold**, blank line = new paragraph.
+// ------------------------------------------------------------
+const POLICY_LANGS = [
+  ["en", "English"],
+  ["km", "ខ្មែរ"],
+  ["zh", "中文"],
+];
+const POLICY_BLANK = "[__]"; // a figure the admin still has to fill in
+function mergeCustomerPolicy(p) {
+  const one = (k) => ({
+    company: String(p?.[k]?.company || ""),
+    title: String(p?.[k]?.title || ""),
+    body: String(p?.[k]?.body || ""),
+  });
+  return {
+    published: p?.published === true,
+    updatedAt: p?.updatedAt || null,
+    en: one("en"),
+    km: one("km"),
+    zh: one("zh"),
+  };
+}
+// The text for the customer's language, else the first language written.
+function policyForLang(policy, lang) {
+  if (!policy) return null;
+  const order = [lang, "en", "km", "zh"];
+  const key = order.find((k) => policy[k]?.body?.trim());
+  return key ? { lang: key, ...policy[key] } : null;
+}
+const POLICY_SAMPLE = {
+  en: {
+    title: "Terms and Conditions of Service",
+    body: `Please read these terms before you ship with us. By using our service you agree to the points below.
+
+# 1. Shipping from China to Cambodia
+
+If a parcel is damaged or lost while in our care and it has no insurance, we pay back up to **[__]%** of the shipping fee of that parcel. The value of the goods is not covered.
+
+# 2. Shipment insurance
+
+You can buy insurance while your parcel is at Customs Inspection. The fee is **[__]%** of the goods value.
+
+If an insured parcel is damaged or lost, we pay back up to **[__]%** of the declared goods value.
+
+# 3. Purchase service (Parse Link)
+
+When we buy goods for you, the service fee is **[__]%** of the goods value.
+
+# How to make a claim
+
+- Report the problem within **[__] days** after you receive the parcel
+- Send clear photos of the parcel and the goods
+- Keep the packaging until we finish checking`,
+  },
+  km: {
+    title: "លក្ខខណ្ឌនៃការប្រើប្រាស់សេវាកម្ម",
+    body: `សូមអានលក្ខខណ្ឌនេះមុនពេលផ្ញើទំនិញជាមួយយើង។ ការប្រើប្រាស់សេវាកម្មមានន័យថាអ្នកយល់ព្រមតាមចំណុចខាងក្រោម។
+
+# ១. ការដឹកជញ្ជូនពីចិនមកកម្ពុជា
+
+បើអីវ៉ាន់ខូច ឬបាត់ក្នុងពេលដែលយើងទទួលខុសត្រូវ ហើយមិនមានធានារ៉ាប់រង យើងសងរហូតដល់ **[__]%** នៃថ្លៃដឹករបស់អីវ៉ាន់នោះ។ តម្លៃទំនិញមិនរាប់បញ្ចូលទេ។
+
+# ២. ធានារ៉ាប់រងដឹកជញ្ជូន
+
+អ្នកអាចទិញធានារ៉ាប់រងនៅពេលអីវ៉ាន់កំពុងត្រួតពិនិត្យគយ។ ថ្លៃធានារ៉ាប់រងគឺ **[__]%** នៃតម្លៃទំនិញ។
+
+បើអីវ៉ាន់ដែលមានធានារ៉ាប់រងខូច ឬបាត់ យើងសងរហូតដល់ **[__]%** នៃតម្លៃទំនិញដែលបានប្រកាស។
+
+# ៣. សេវាកម្មទិញទំនិញជំនួស (Parse Link)
+
+ពេលយើងទិញទំនិញជំនួសអ្នក ថ្លៃសេវាគឺ **[__]%** នៃតម្លៃទំនិញ។
+
+# របៀបទាមទារសំណង
+
+- រាយការណ៍បញ្ហាក្នុងរយៈពេល **[__] ថ្ងៃ** បន្ទាប់ពីទទួលអីវ៉ាន់
+- ផ្ញើរូបថតអីវ៉ាន់ និងទំនិញឱ្យបានច្បាស់
+- រក្សាទុកសំបកវេចខ្ចប់រហូតដល់យើងពិនិត្យចប់`,
+  },
+};
+const policyInline = (t) =>
+  t
+    .split(/(\*\*[^*]+\*\*)/g)
+    .map((x, i) =>
+      /^\*\*[^*]+\*\*$/.test(x) ? <strong key={i}>{x.slice(2, -2)}</strong> : x,
+    );
+// Used by both the customer sheet and the admin preview, so they always match.
+function PolicyDocument({ doc, company }) {
+  const logo = company?.logoUrl || company?.logoDataUrl;
+  const name = doc.company?.trim() || company?.name || "";
+  const blocks = [];
+  let para = null;
+  String(doc.body || "")
+    .split(/\r?\n/)
+    .forEach((raw) => {
+      const line = raw.trim();
+      if (!line) {
+        para = null;
+      } else if (/^#+\s+/.test(line)) {
+        para = null;
+        blocks.push({ k: "h", t: line.replace(/^#+\s+/, "") });
+      } else if (/^[-•]\s+/.test(line)) {
+        para = null;
+        const last = blocks[blocks.length - 1];
+        const item = line.replace(/^[-•]\s+/, "");
+        if (last?.k === "ul") last.items.push(item);
+        else blocks.push({ k: "ul", items: [item] });
+      } else if (para) para.lines.push(line);
+      else {
+        para = { k: "p", lines: [line] };
+        blocks.push(para);
+      }
+    });
+  return (
+    <div className="jz-policy text-slate-800" lang={doc.lang}>
+      <style>{`.jz-policy{overflow-wrap:anywhere}.jz-policy .pl-co{font-size:14px!important;line-height:1.7!important}.jz-policy .pl-title{margin-top:6px;font-size:18px!important;font-weight:700!important;line-height:1.5!important}.jz-policy .pl-h{margin-top:20px;font-size:15.5px!important;font-weight:700!important;line-height:1.6!important}.jz-policy .pl-p{margin-top:10px;font-size:15px!important;line-height:1.75!important}.jz-policy ul{margin-top:10px;padding-left:20px;list-style:disc}.jz-policy li{margin-top:6px;font-size:15px!important;line-height:1.7!important}.jz-policy strong{font-weight:700}`}</style>
+      <div className="border-b border-slate-200 px-5 pb-5 text-center">
+        {logo && (
+          <img
+            src={logo}
+            alt=""
+            className="mx-auto mb-3 h-20 w-20 rounded-2xl object-contain"
+          />
+        )}
+        {name && <div className="pl-co text-slate-500">{name}</div>}
+        {doc.title && (
+          <div className="pl-title text-slate-900">{doc.title}</div>
+        )}
+      </div>
+      <div className="px-5 pb-6">
+        {blocks.map((b, i) =>
+          b.k === "h" ? (
+            <h3 key={i} className="pl-h text-slate-900">
+              {policyInline(b.t)}
+            </h3>
+          ) : b.k === "ul" ? (
+            <ul key={i}>
+              {b.items.map((x, j) => (
+                <li key={j}>{policyInline(x)}</li>
+              ))}
+            </ul>
+          ) : (
+            <p key={i} className="pl-p">
+              {b.lines.map((x, j) => (
+                <React.Fragment key={j}>
+                  {j > 0 && <br />}
+                  {policyInline(x)}
+                </React.Fragment>
+              ))}
+            </p>
+          ),
+        )}
+      </div>
+      {name && (
+        <div className="border-t border-slate-200 px-5 py-4 text-center text-xs font-semibold text-slate-500">
+          {name}
+        </div>
+      )}
+    </div>
+  );
+}
+// Why the policy cannot be shown to customers yet ("" = fine).
+function policyProblem(policy) {
+  const langs = POLICY_LANGS.filter(([k]) => policy[k].body.trim());
+  if (!langs.length) return "Write the policy in at least one language first.";
+  const open = langs.filter(([k]) =>
+    `${policy[k].company}${policy[k].title}${policy[k].body}`.includes(
+      POLICY_BLANK,
+    ),
+  );
+  if (open.length)
+    return `Fill in every ${POLICY_BLANK} first (${open.map(([, l]) => l).join(", ")}).`;
+  return "";
+}
+
+function PolicySettingsPanel({ settings, update }) {
+  const policy = settings.company.policy;
+  const [lang, setLang] = useState("en");
+  const ref = useRef(null);
+  const cur = policy[lang];
+  const set = (p) =>
+    update("company", "policy", { ...policy, [lang]: { ...cur, ...p } });
+  const problem = policyProblem(policy);
+  const input =
+    "mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-sm text-slate-800 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10";
+  // Apply a format to the selected text / lines, then select it again.
+  const format = (kind) => {
+    const el = ref.current;
+    if (!el) return;
+    const v = cur.body;
+    let a = el.selectionStart;
+    let b = el.selectionEnd;
+    let mid;
+    if (kind === "bold") {
+      mid = `**${v.slice(a, b).trim() || "text"}**`;
+    } else {
+      a = v.lastIndexOf("\n", a - 1) + 1;
+      const e = v.indexOf("\n", b);
+      b = e < 0 ? v.length : e;
+      const mark = kind === "h" ? "# " : "- ";
+      mid = v
+        .slice(a, b)
+        .split("\n")
+        .map((l) =>
+          l.startsWith(mark)
+            ? l.slice(2)
+            : mark + l.replace(/^(#+|[-•])\s+/, ""),
+        )
+        .join("\n");
+    }
+    set({ body: v.slice(0, a) + mid + v.slice(b) });
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(a, a + mid.length);
+    });
+  };
+  const sample = async () => {
+    if (
+      cur.body.trim() &&
+      !(await confirmDialog({
+        title: "Replace this text?",
+        message:
+          "The current text in this language will be replaced by the sample.",
+        confirmText: "Replace",
+        tone: "primary",
+      }))
+    )
+      return;
+    set(POLICY_SAMPLE[lang]);
+  };
+  const tool =
+    "inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50";
+  const shown = { lang, ...cur };
+  return (
+    <>
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 p-6">
+        <div className="min-w-0 max-w-xl">
+          <h2 className="text-lg font-bold text-slate-900">Customer Policy</h2>
+          <p className="mt-1 text-sm text-slate-500">
+            Customers read this by tapping the “?” button on Shipment Detail.
+            They see their own language, or another one you wrote if it is
+            empty.
+          </p>
+        </div>
+        <label className="flex items-center gap-3">
+          <span className="text-sm font-semibold text-slate-700">
+            Show to customers
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={policy.published}
+            aria-label="Show to customers"
+            disabled={!policy.published && !!problem}
+            onClick={() =>
+              update("company", "policy", {
+                ...policy,
+                published: !policy.published,
+              })
+            }
+            className={`relative h-6 w-11 shrink-0 rounded-full transition disabled:opacity-40 ${policy.published ? "bg-blue-600" : "bg-slate-300"}`}
+          >
+            <span
+              className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${policy.published ? "translate-x-5" : ""}`}
+            />
+          </button>
+        </label>
+      </div>
+      <div className="grid gap-8 p-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="min-w-0 space-y-5">
+          {problem && (
+            <p
+              className={`rounded-xl px-3.5 py-2.5 text-sm ${policy.published ? "bg-red-50 text-red-700" : "bg-amber-50 text-amber-800"}`}
+            >
+              {problem}
+            </p>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex rounded-xl bg-slate-100 p-1">
+              {POLICY_LANGS.map(([k, l]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setLang(k)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-semibold ${lang === k ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"}`}
+                >
+                  {l}
+                  {policy[k].body.trim() && (
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                  )}
+                </button>
+              ))}
+            </div>
+            {POLICY_SAMPLE[lang] && (
+              <button type="button" onClick={sample} className={tool}>
+                <Icons.FileText size={15} /> Insert sample
+              </button>
+            )}
+          </div>
+          <label className="block text-sm font-semibold text-slate-700">
+            Company name
+            <input
+              className={`${input} h-11`}
+              value={cur.company}
+              maxLength={120}
+              placeholder={settings.company.name}
+              onChange={(e) => set({ company: e.target.value })}
+            />
+          </label>
+          <label className="block text-sm font-semibold text-slate-700">
+            Title
+            <input
+              className={`${input} h-11`}
+              value={cur.title}
+              maxLength={160}
+              placeholder="Terms and Conditions of Service"
+              onChange={(e) => set({ title: e.target.value })}
+            />
+          </label>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="mr-auto text-sm font-semibold text-slate-700">
+                Policy text
+              </span>
+              <button
+                type="button"
+                className={tool}
+                onClick={() => format("h")}
+              >
+                <Icons.Heading size={15} /> Heading
+              </button>
+              <button
+                type="button"
+                className={tool}
+                onClick={() => format("bold")}
+              >
+                <Icons.Bold size={15} /> Bold
+              </button>
+              <button
+                type="button"
+                className={tool}
+                onClick={() => format("ul")}
+              >
+                <Icons.List size={15} /> List
+              </button>
+            </div>
+            <textarea
+              ref={ref}
+              aria-label="Policy text"
+              className={`${input} resize-y py-3`}
+              rows={18}
+              style={{ height: 460, minHeight: 240, lineHeight: "26px" }}
+              value={cur.body}
+              maxLength={20000}
+              placeholder="Write your policy here. Leave an empty line between paragraphs."
+              onChange={(e) => set({ body: e.target.value })}
+            />
+          </div>
+        </div>
+        <div className="min-w-0">
+          <p className="mb-2 text-sm font-semibold text-slate-700">
+            Customer preview
+          </p>
+          <div className="h-[640px] overflow-y-auto rounded-[28px] border border-slate-200 bg-white pt-6 shadow-sm">
+            {cur.body.trim() ? (
+              <PolicyDocument doc={shown} company={settings.company} />
+            ) : (
+              <p className="px-6 py-24 text-center text-sm text-slate-400">
+                Nothing written in this language yet.
+              </p>
+            )}
+          </div>
+          {policy.updatedAt && (
+            <p className="mt-2 text-xs text-slate-400">
+              Last saved {new Date(policy.updatedAt).toLocaleString("en-GB")}
+            </p>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
 
 function SupportSettingsPanel({ settings, update }) {
   const sup = settings.company.support;
@@ -4741,7 +5131,7 @@ const USERS_TABLE_COLUMNS = [
   {
     key: "phone",
     label: "Phone Number",
-    render: (r) => r.phone || r.phone_number || "—",
+    render: (r) => fmtPhone(r.phone) || fmtPhone(r.phone_number) || "—",
   },
   {
     key: "warehouse_code",
@@ -4751,6 +5141,16 @@ const USERS_TABLE_COLUMNS = [
   { key: "status", label: "Status", status: true },
 ];
 
+// Detail pages open in their own browser tab, so the list behind keeps its
+// filters, page and scroll position. Links / buttons inside a row act by
+// themselves, and selecting text in a row does not open anything.
+const openInTab = (path) => window.open(path, "_blank", "noopener,noreferrer");
+const openRowInTab = (path, e) => {
+  if (!path || e?.target?.closest?.("a,button,input,select,textarea,label"))
+    return;
+  if (window.getSelection && String(window.getSelection())) return;
+  openInTab(path);
+};
 const openPkgRow = (navigate) => (row, e) => {
   const href = pkgRowHref(row);
   if (e && (e.metaKey || e.ctrlKey)) window.open(href, "_blank");
@@ -4867,6 +5267,8 @@ const MODULES = {
             <HoverCopy value={row.tk} label="Copy tracking number">
               <Link
                 to={pkgRowHref(row)}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="font-semibold text-ink-900 hover:underline"
               >
                 {row.tk}
@@ -5267,8 +5669,11 @@ const MODULES = {
         render: (row) => (
           <div className="leading-tight">
             <div className="font-medium text-ink-900">
-              <HoverCopy value={row.phone || ""} label="Copy phone number">
-                <span>{row.phone || "—"}</span>
+              <HoverCopy
+                value={fmtPhone(row.phone) || ""}
+                label="Copy phone number"
+              >
+                <span>{fmtPhone(row.phone) || "—"}</span>
               </HoverCopy>
             </div>
             <div className="text-xs text-ink-600/60 mt-1">
@@ -5342,7 +5747,7 @@ const MODULES = {
               {row.recipient_name || "—"}
             </div>
             <div className="text-xs text-slate-500 mt-1">
-              {row.phone || "—"}
+              {fmtPhone(row.phone) || "—"}
             </div>
           </div>
         ),
@@ -5595,6 +6000,16 @@ const visInterval = (fn, ms) =>
 //  1.55.4 (2026-12-29) Order detail: Summary and Payment cards share one design on Shipment and Parse Link; insurance and services are in Summary, Payment keeps Shipping Fee and Product Order only
 //  1.55.5 (2026-12-29) Shipment Insurance and Order detail (Shipment / Parse Link) use the full screen width instead of a centred column; empty lists show 0 to 0 of 0 results
 //  1.55.6 (2026-12-29) Customers, Customer detail and Claims use the full screen width
+//  1.56.0 (2026-12-29) New Dashboard: Overview / Finance / Operations / Customers tabs, quick periods + custom range, server summary; collected money counts on the payment day and Parse Link shipping fees are included
+//  1.56.1 (2026-12-29) Dashboard: one date range picker, animated bars, hover details on the chart and on shipping methods, no flash when the period changes
+//  1.56.2 (2026-12-29) Orders open in a new browser tab from Packages, Shipment Insurance, Customer detail and the customer quick view (like Inbound / Outbound)
+//  1.56.3 (2026-12-29) Shipment Insurance: Refresh no longer shows a toast, the icon just spins like on the other pages
+//  1.57.0 (2026-12-29) Toast card redesign: compact 8px card, centred icon, darker text; close button shows on hover (tap to close on phones); hovering pauses the countdown
+//  1.58.0 (2026-12-29) Customer Policy: write it in System Settings (English / Khmer / Chinese, live preview, show or hide); customers read it from the "?" button on Shipment Detail
+//  1.59.0 (2026-12-29) Customer app: cleaner look (Hanken Grotesk, neutral page, flat cards, two text weights); Shipment, Parse Link and Shop order details share one card layout; receiving branch no longer reloads on every visit; snow on Home only
+//  1.59.1 (2026-12-29) Customer app: status pills use the same stage colour and shape in lists and details (Shipment, Parse Link, Shop); Shop tracking timeline uses the brand orange like the others
+//  1.60.0 (2026-12-29) Phone numbers: customer login and sign up show the Cambodian flag with +855 and accept the number with or without the leading 0; every screen shows +855XXXXXXXX; phone search finds 069…, 69… and +855 69…
+//  1.60.1 (2026-12-29) Closing a sheet or dialog no longer replays its opening animation (Policy looked like it reloaded); Policy slides down when closed
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -5666,7 +6081,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.55.6";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.60.1";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -7630,7 +8045,7 @@ function CnCustomerCell({ value, phone: phoneProp }) {
   const code = m ? m[1] : "";
   const name = m ? m[2].trim() : "";
   const looked = useCustomerPhone(phoneProp ? "" : code);
-  const phone = phoneProp || looked;
+  const phone = fmtPhone(phoneProp || looked);
   if (!raw) return <span className="text-ink-600/40">—</span>;
   if (!m) return <span className="text-ink-800">{raw}</span>;
   return (
@@ -10004,7 +10419,7 @@ function useCustomerLookup(transferType, query) {
         if (transferType === "phone") {
           const digits = q.replace(/[^\d]/g, "");
           req = digits
-            ? req.ilike("phone", `%${digits}%`)
+            ? req.or(phoneSearch(digits))
             : req.eq("customer_code", "");
         } else if (transferType === "uid") {
           if (/^\d+$/.test(q)) {
@@ -10079,7 +10494,7 @@ function useCustomerSearch(query) {
         const { data, error } = await supabase
           .from("customers")
           .select("id, customer_code, name, phone")
-          .or(`name.ilike.%${q}%,customer_code.ilike.%${q}%,phone.ilike.%${q}%`)
+          .or(`name.ilike.%${q}%,customer_code.ilike.%${q}%,${phoneSearch(q)}`)
           .limit(8);
         if (myRequestId !== requestId.current) return;
         setResults(error || !data ? [] : data);
@@ -10138,7 +10553,10 @@ function CustomerPicker({
                 <Check size={12} strokeWidth={3} />
                 {tr("Customer verified", "បានផ្ទៀងផ្ទាត់អតិថិជន")}
                 {value.phone ? (
-                  <span className="text-ink-600/50"> · {value.phone}</span>
+                  <span className="text-ink-600/50">
+                    {" "}
+                    · {fmtPhone(value.phone)}
+                  </span>
                 ) : null}
               </span>
             )}
@@ -12328,7 +12746,7 @@ function TransferAccountLookup({
           <>
             {row("Customer ID", matched.id)}
             {row("Name", matched.name)}
-            {row("Phone Number", matched.phone)}
+            {row("Phone Number", fmtPhone(matched.phone))}
           </>
         ) : (
           <p className="text-sm text-slate-500">
@@ -14718,7 +15136,7 @@ function WHArrivedListing({
       field === "order"
         ? r.order_no
         : field === "customer"
-          ? `${r.customer || ""} ${r.customer_phone || r.phone || ""}`
+          ? `${r.customer || ""} ${r.customer_phone || r.phone || ""} ${fmtPhone(r.customer_phone || r.phone)}`
           : r.tk;
     return String(hay || "")
       .toLowerCase()
@@ -14761,7 +15179,7 @@ function WHArrivedListing({
       label: "Customer",
       render: (r) => {
         const c = tkCustomerParts(r);
-        const phone = r.customer_phone || r.phone;
+        const phone = fmtPhone(r.customer_phone) || fmtPhone(r.phone);
         return (
           <div className="leading-tight">
             <div className="font-medium text-ink-900">
@@ -17050,7 +17468,7 @@ function WarehouseManagementPage() {
       label: "Contact",
       render: (r) => r.contact_person || "—",
     },
-    { key: "phone", label: "Phone", render: (r) => r.phone || "—" },
+    { key: "phone", label: "Phone", render: (r) => fmtPhone(r.phone) || "—" },
     { key: "status", label: "Status", status: true },
     {
       key: "updated_at",
@@ -17571,7 +17989,7 @@ function WHReceivedPage() {
             ? `${r.order_no || ""} ${r.order_id || ""}`
             : field === "shelf"
               ? r.shelf_number
-              : `${c.name} ${r.customer_phone || r.phone || ""}`;
+              : `${c.name} ${r.customer_phone || r.phone || ""} ${fmtPhone(r.customer_phone || r.phone)}`;
     return String(hay || "")
       .toLowerCase()
       .includes(q);
@@ -17873,7 +18291,7 @@ function WHReceivedPage() {
       label: "Customer",
       render: (r) => {
         const c = tkCustomerParts(r);
-        const phone = r.customer_phone || r.phone;
+        const phone = fmtPhone(r.customer_phone) || fmtPhone(r.phone);
         return (
           <div className="leading-tight">
             <div className="font-medium text-ink-900">
@@ -23439,7 +23857,7 @@ function Topbar({ title, onMenuClick }) {
           key: `c-${c.code}`,
           icon: "Users",
           title: c.name || `Customer ${c.code}`,
-          sub: `ID ${fmtCustomerId(c.code)}${c.phone ? ` · ${c.phone}` : ""}`,
+          sub: `ID ${fmtCustomerId(c.code)}${fmtPhone(c.phone) ? ` · ${fmtPhone(c.phone)}` : ""}`,
           tag: c.archived ? "Archived" : "",
           path: `/customers/${encodeURIComponent(c.code)}`,
         })),
@@ -24196,7 +24614,7 @@ function Layout() {
         <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden overscroll-x-none p-4 lg:p-6 xl:p-7">
           <div
             key={pathname}
-            className={`cb-page-enter${pathname === "/settings" || pathname === "/shop/settings" ? " is-settings" : ""}${pathname === "/cn-orders" || pathname === "/order-auditing" || pathname === "/packages" || pathname === "/wh-arrived" || pathname === "/shipping-to-branch" || pathname === "/wh-received" || pathname === "/inbound-origin" || pathname === "/outbound-origin" || pathname === "/shipment-insurance" || pathname === "/customers" || pathname === "/claims" || /^\/(packages|cn-orders|customers)\/(?!new$)[^/]+$/.test(pathname) ? " is-wide" : ""}`}
+            className={`cb-page-enter${pathname === "/settings" || pathname === "/shop/settings" ? " is-settings" : ""}${pathname === "/cn-orders" || pathname === "/order-auditing" || pathname === "/packages" || pathname === "/wh-arrived" || pathname === "/shipping-to-branch" || pathname === "/wh-received" || pathname === "/inbound-origin" || pathname === "/outbound-origin" || pathname === "/" || pathname === "/shipment-insurance" || pathname === "/customers" || pathname === "/claims" || /^\/(packages|cn-orders|customers)\/(?!new$)[^/]+$/.test(pathname) ? " is-wide" : ""}`}
           >
             <Outlet />
           </div>
@@ -26690,7 +27108,7 @@ function CustomerResetPasswordModal({ row, onClose }) {
   return (
     <CrModalShell
       title="Reset Password"
-      subtitle={`${row.id} · ${row.name}${row.phone ? ` · ${row.phone}` : ""}`}
+      subtitle={`${row.id} · ${row.name}${fmtPhone(row.phone) ? ` · ${fmtPhone(row.phone)}` : ""}`}
       onClose={onClose}
       busy={busy}
       error={error}
@@ -27540,7 +27958,7 @@ async function fetchPackagesSearch({ status, field, term }) {
   } else {
     if (!safe) return [];
     const conds = [`name.ilike.%${safe}%`];
-    if (digits.length >= 3) conds.push(`phone.ilike.%${digits}%`);
+    if (digits.length >= 3) conds.push(phoneSearch(digits));
     const cu = await supabase
       .from("customers")
       .select("id")
@@ -28564,7 +28982,7 @@ function ListPage({
       } else if (custField === "name") {
         if (safe) conds.push(`name.ilike.%${safe}%`);
       } else if (digits) {
-        conds.push(`phone.ilike.%${digits}%`);
+        conds.push(phoneSearch(digits));
         // Phone saved as 0xxxxxxxx or +855xxxxxxxx — match both forms.
         const noZero = digits.replace(/^0+/, "");
         if (noZero && noZero !== digits) conds.push(`phone.ilike.%${noZero}%`);
@@ -28689,13 +29107,15 @@ function ListPage({
               ? [row.user_no, row.id]
               : [row.name]
           : path === "/customers"
-            ? [
-                custField === "id"
-                  ? row.id
-                  : custField === "name"
-                    ? row.name
-                    : row.phone,
-              ]
+            ? custField === "id"
+              ? [row.id]
+              : custField === "name"
+                ? [row.name]
+                : [
+                    row.phone,
+                    fmtPhone(row.phone),
+                    row.phone && `0${phoneCore(row.phone)}`,
+                  ]
             : columns.map((c) => row[c.key])
       ).some((v) =>
         String(v ?? "")
@@ -29415,7 +29835,7 @@ function ListPage({
             isUsersModule
               ? (row) => navigateTo(`/users/${encodeURIComponent(row.id)}`)
               : path === "/packages"
-                ? (row) => navigateTo(pkgRowHref(row))
+                ? (row, e) => openRowInTab(pkgRowHref(row), e)
                 : path === "/inbound-origin" || path === "/outbound-origin"
                   ? (row, e) => {
                       // Same as Parse Link Orders: the detail opens in its
@@ -29473,9 +29893,7 @@ function ListPage({
                         label: "Open full details",
                         icon: "ExternalLink",
                         onClick: () =>
-                          navigateTo(
-                            `/customers/${encodeURIComponent(row.id)}`,
-                          ),
+                          openInTab(`/customers/${encodeURIComponent(row.id)}`),
                       },
                       {
                         label: "Update Referral",
@@ -31472,448 +31890,6 @@ function finNiceStep(v) {
   return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * pow;
 }
 
-function FinancialMonthlyChart({
-  cn,
-  wallet,
-  refundDates,
-  loading,
-  period,
-  onPeriod,
-}) {
-  const [mode, setMode] = useState("amount"); // "amount" | "count"
-  // Same date picker as every list page (presets + two-month calendar), with
-  // 6 months / 12 months / This year added. Opens on Today; clearing the
-  // filter falls back to the last 6 calendar months.
-  const [localRange, setLocalRange] = useState({
-    preset: "today",
-    from: "",
-    to: "",
-  });
-  // When the dashboard passes `period`, this picker drives the whole page.
-  const range = period ?? localRange;
-  const setRange = onPeriod ?? setLocalRange;
-  const [hidden, setHidden] = useState([]);
-  const [hovered, setHovered] = useState(null);
-  // Real plot width, so the value labels can adapt to the room each bar has.
-  const plotRef = React.useRef(null);
-  const [plotW, setPlotW] = useState(0);
-  // Show the skeleton only for the very first load (the dashboard reloads
-  // every minute; the chart must not flash), then grow the bars in smoothly.
-  const [ready, setReady] = useState(false);
-  const [grown, setGrown] = useState(false);
-  useEffect(() => {
-    if (!loading) setReady(true);
-  }, [loading]);
-  useEffect(() => {
-    if (!ready) return undefined;
-    let id2;
-    const id1 = requestAnimationFrame(() => {
-      id2 = requestAnimationFrame(() => setGrown(true));
-    });
-    return () => {
-      cancelAnimationFrame(id1);
-      if (id2) cancelAnimationFrame(id2);
-    };
-  }, [ready]);
-  useEffect(() => {
-    const el = plotRef.current;
-    if (!ready || !el) return undefined;
-    setPlotW(el.getBoundingClientRect().width);
-    if (typeof ResizeObserver === "undefined") return undefined;
-    const ro = new ResizeObserver(() =>
-      setPlotW(el.getBoundingClientRect().width),
-    );
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [ready]);
-
-  const { from: rangeFrom, to: rangeTo } = resolveDateRange(range);
-  const months = useMemo(() => {
-    const now = new Date();
-    const parse = (k) => new Date(`${k}T12:00:00`);
-    const endD = rangeTo ? parse(rangeTo) : now;
-    const startD = rangeFrom
-      ? parse(rangeFrom)
-      : new Date(endD.getFullYear(), endD.getMonth() - (rangeTo ? 11 : 5), 1);
-    const n = Math.min(
-      36,
-      Math.max(
-        1,
-        (endD.getFullYear() - startD.getFullYear()) * 12 +
-          (endD.getMonth() - startD.getMonth()) +
-          1,
-      ),
-    );
-    // With a picked range only rows inside those days are counted; with no
-    // range the last 6 months are shown whole.
-    const inDays = (raw) => {
-      if (!rangeFrom && !rangeTo) return true;
-      const k = localDayKey(raw);
-      return (
-        !!k && (!rangeFrom || k >= rangeFrom) && (!rangeTo || k <= rangeTo)
-      );
-    };
-    const list = [];
-    for (let i = n - 1; i >= 0; i--) {
-      const d = new Date(endD.getFullYear(), endD.getMonth() - i, 1);
-      const item = {
-        key: finMonthKey(d),
-        label: d.toLocaleString("en-US", { month: "short" }),
-        year: d.getFullYear(),
-        full: d.toLocaleString("en-US", { month: "long", year: "numeric" }),
-      };
-      FIN_MONTHLY_SERIES.forEach(
-        (s) => (item[s.key] = { amount: 0, count: 0 }),
-      );
-      list.push(item);
-    }
-    const byKey = new Map(list.map((m) => [m.key, m]));
-    const add = (m, k, amount) => {
-      m[k].amount += amount;
-      m[k].count += 1;
-    };
-    (cn || []).forEach((r) => {
-      const refunded = finIsRefunded(r);
-      // Order Refund is counted on the day the refund was made.
-      if (refunded) {
-        const rd = finRefundDate(r, refundDates);
-        const rm = byKey.get(finMonthKey(rd));
-        if (rm && inDays(rd))
-          add(
-            rm,
-            "refund",
-            finNum(
-              r.refund_amount_usd,
-              r.refunded_amount_usd,
-              r.amount_refunded_usd,
-              r.amount_paid_usd,
-            ) ?? 0,
-          );
-      }
-      // Orders / Sales / Complete stay on the day the order was created.
-      const m = byKey.get(finMonthKey(r.created_at));
-      if (!m || !inDays(r.created_at)) return;
-      add(m, "orders", finCharge(r));
-      if (!refunded) {
-        // Order Sales = the customer has paid: every stage from Approve
-        // Purchase onward (anything except Waiting Order Payment).
-        if (cnOrderTableStatus(r) !== "Waiting Order Payment") {
-          const paid = finPaid(r);
-          add(
-            m,
-            "sales",
-            paid > 0 || r.order_type !== "direct" ? paid : finCharge(r),
-          );
-        }
-        if (
-          cnNormalizeStatus(String(r.status || "").trim()) === "Complete Order"
-        )
-          add(m, "complete", finPaid(r));
-      }
-    });
-    (wallet || []).forEach((r) => {
-      const m = byKey.get(finMonthKey(r.created_at));
-      if (!m || !inDays(r.created_at)) return;
-      const type = String(r.type || "").toLowerCase();
-      const amt = Math.abs(finNum(r.amount, r.amount_usd, r.value) ?? 0);
-      if (type === "top_up") add(m, "topup", amt);
-      else if (type === "top_up_reversal") {
-        m.topup.amount -= amt; // net of reversals; count stays top-ups made
-      }
-    });
-    return list;
-  }, [cn, wallet, refundDates, rangeFrom, rangeTo]);
-
-  const visible = FIN_MONTHLY_SERIES.filter((s) => !hidden.includes(s.key));
-  const maxVal = Math.max(
-    0,
-    ...months.flatMap((m) => visible.map((s) => m[s.key][mode])),
-  );
-  const step = Math.max(mode === "count" ? 1 : 0.01, finNiceStep(maxVal / 4));
-  const top = step * 4;
-  const fmt = (v) =>
-    mode === "amount" ? finMoney(v) : Math.round(v).toLocaleString("en-US");
-  const fmtBar = (v) =>
-    mode === "amount"
-      ? v >= 1000
-        ? `$${+(v / 1000).toFixed(1)}k`
-        : `$${Math.round(v)}`
-      : Math.round(v).toLocaleString("en-US");
-  // Value labels adapt to the room each bar really has (measured, so it also
-  // holds on narrow screens): shown flat above the bars when there is room,
-  // hidden when crowded (12 months / a year) rather than overlapping or
-  // turned sideways. The hover tooltip always carries every number.
-  const slotW =
-    plotW > 0 && visible.length > 0
-      ? (plotW / months.length - 16 - (visible.length - 1) * 4) / visible.length
-      : 0;
-  const labelMode = slotW >= 42 ? "h" : "none";
-  const fmtTick = (v) =>
-    mode === "amount"
-      ? v >= 1000
-        ? `$${+(v / 1000).toFixed(1)}k`
-        : `$${+v.toFixed(2)}`
-      : String(Math.round(v));
-  const empty = months.every((m) =>
-    FIN_MONTHLY_SERIES.every((s) => m[s.key].count === 0),
-  );
-  // The tooltip stays mounted and glides between months (no pop in/out), so it
-  // remembers the last hovered month while it fades away.
-  const lastIdx = React.useRef(0);
-  if (hovered !== null) lastIdx.current = hovered;
-  const tipIdx = Math.min(lastIdx.current, months.length - 1);
-  const hm = months[tipIdx];
-  const tipRef = React.useRef(null);
-  const [tipLeft, setTipLeft] = useState(0);
-
-  return (
-    <section className="cb-surface rounded-2xl border border-mist-100">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-mist-100 px-4 py-4 sm:px-5">
-        <div>
-          <h2 className="font-semibold text-ink-900">Monthly Overview</h2>
-          <p className="mt-0.5 text-xs text-ink-600/55">
-            Order sales, orders, top-ups, completed and refunded orders by month
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <DateRangeFilter
-            label="Date"
-            value={range}
-            onChange={setRange}
-            presets={FIN_MONTHLY_PRESETS}
-          />
-          <div className="inline-flex rounded-lg border border-mist-200 p-1">
-            {[
-              ["amount", "Amount (USD)"],
-              ["count", "Count"],
-            ].map(([k, label]) => (
-              <button
-                key={k}
-                type="button"
-                onClick={() => setMode(k)}
-                className={`rounded-md px-3 py-1.5 text-xs font-semibold ${mode === k ? "bg-blue-600 text-white" : "text-ink-600"}`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Always the full layout, even before the first load: the empty chart
-          already has its final height, so nothing below it jumps down when
-          the data arrives. */}
-      {
-        <div
-          className={`px-4 pb-5 pt-4 sm:px-6 ${ready ? "" : "pointer-events-none animate-pulse"}`}
-        >
-          <div className="mb-3 flex flex-wrap gap-2">
-            {FIN_MONTHLY_SERIES.map((s) => {
-              const off = hidden.includes(s.key);
-              return (
-                <button
-                  key={s.key}
-                  type="button"
-                  aria-pressed={!off}
-                  onClick={() =>
-                    setHidden((h) =>
-                      off ? h.filter((k) => k !== s.key) : [...h, s.key],
-                    )
-                  }
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${off ? "border-mist-200 text-ink-600/40" : "border-mist-200 text-ink-800"}`}
-                >
-                  <span
-                    className="h-2.5 w-2.5 rounded-sm"
-                    style={{ background: off ? "#cbd5e1" : s.color }}
-                  />
-                  {s.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="overflow-x-auto pt-6">
-            <div
-              className="relative flex"
-              style={{ minWidth: Math.max(600, months.length * 96) }}
-            >
-              <div
-                className={`relative mr-2 h-80 w-14 shrink-0 text-right text-[11px] text-ink-600/60 transition-opacity duration-500 sm:h-[26rem] ${ready ? "opacity-100" : "opacity-0"}`}
-              >
-                {[4, 3, 2, 1, 0].map((i) => (
-                  <span
-                    key={i}
-                    className="absolute right-0 -translate-y-1/2 tabular-nums"
-                    style={{ top: `${((4 - i) / 4) * 100}%` }}
-                  >
-                    {fmtTick(step * i)}
-                  </span>
-                ))}
-              </div>
-              <div className="relative flex-1">
-                <div
-                  ref={plotRef}
-                  className="relative flex h-80 items-end border-b border-l border-mist-200 sm:h-[26rem]"
-                  onMouseMove={(e) => {
-                    // One tracker for the whole plot: moving between months
-                    // never passes through a "nothing hovered" state.
-                    const r = e.currentTarget.getBoundingClientRect();
-                    const n = months.length;
-                    const i = Math.min(
-                      n - 1,
-                      Math.max(
-                        0,
-                        Math.floor(((e.clientX - r.left) / r.width) * n),
-                      ),
-                    );
-                    // Put the tooltip beside the month, on whichever side it
-                    // fits INSIDE the plot. With one or two months (a short
-                    // date range) neither side fits, so it is centred over
-                    // the month instead of being pushed off-screen.
-                    const colL = (i / n) * r.width;
-                    const colR = ((i + 1) / n) * r.width;
-                    const w = tipRef.current?.offsetWidth || 240;
-                    let left;
-                    if (colR + 8 + w <= r.width) left = colR + 8;
-                    else if (colL - 8 - w >= 0) left = colL - 8 - w;
-                    else
-                      left = Math.max(
-                        0,
-                        Math.min(r.width - w, (colL + colR) / 2 - w / 2),
-                      );
-                    setHovered(i);
-                    setTipLeft(left);
-                  }}
-                  onMouseLeave={() => setHovered(null)}
-                >
-                  {[1, 2, 3, 4].map((i) => (
-                    <div
-                      key={i}
-                      className="pointer-events-none absolute inset-x-0 border-t border-mist-100"
-                      style={{ top: `${(i / 4) * 100}%`, bottom: "auto" }}
-                    />
-                  ))}
-                  {months.map((m, idx) => (
-                    <div
-                      key={m.key}
-                      className={`relative flex h-full min-w-0 flex-1 items-end justify-center gap-1 px-2 transition-[background-color,opacity] duration-200 ease-out ${hovered === idx ? "bg-blue-500/5" : ""}`}
-                      style={{
-                        opacity: hovered === null || hovered === idx ? 1 : 0.55,
-                      }}
-                      onFocus={() => setHovered(idx)}
-                      onBlur={() => setHovered(null)}
-                      tabIndex={0}
-                      aria-label={`${m.full}: ${FIN_MONTHLY_SERIES.map((s) => `${s.label} ${fmt(m[s.key][mode])}`).join(", ")}`}
-                    >
-                      {visible.map((s, si) => {
-                        const v = Math.max(0, m[s.key][mode]);
-                        const pct = grown ? (v / top) * 100 : 0;
-                        const delay = `${Math.min(idx * 70 + si * 35, 900)}ms`;
-                        return (
-                          <div
-                            key={s.key}
-                            className="relative h-full w-full max-w-10"
-                          >
-                            <div
-                              className="absolute bottom-0 w-full rounded-t-md transition-[height] duration-[900ms] motion-reduce:transition-none"
-                              style={{
-                                background: s.color,
-                                height: `${pct}%`,
-                                minHeight: grown && v > 0 ? 4 : 0,
-                                transitionDelay: delay,
-                                transitionTimingFunction:
-                                  "cubic-bezier(0.22, 1, 0.36, 1)",
-                              }}
-                            />
-                            {labelMode !== "none" && v > 0 && (
-                              <span
-                                className="pointer-events-none absolute left-1/2 whitespace-nowrap text-[11px] font-semibold tabular-nums text-ink-700 transition-[bottom,opacity] duration-[900ms] motion-reduce:transition-none"
-                                style={{
-                                  transform: "translateX(-50%)",
-                                  bottom: `calc(${pct}% + 6px)`,
-                                  opacity: grown ? 1 : 0,
-                                  transitionDelay: delay,
-                                  transitionTimingFunction:
-                                    "cubic-bezier(0.22, 1, 0.36, 1)",
-                                }}
-                              >
-                                {fmtBar(v)}
-                              </span>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ))}
-                  {hm && (
-                    <div
-                      ref={tipRef}
-                      className="pointer-events-none absolute top-2 z-20 w-60 rounded-xl border border-mist-200 bg-white px-3 py-2.5 text-xs shadow-xl transition-[left,opacity] duration-200 ease-out motion-reduce:transition-none"
-                      style={{
-                        left: tipLeft,
-                        opacity: hovered === null ? 0 : 1,
-                      }}
-                      aria-hidden="true"
-                    >
-                      <p className="font-semibold text-ink-900">{hm.full}</p>
-                      {FIN_MONTHLY_SERIES.map((s) => (
-                        <div
-                          key={s.key}
-                          className="mt-1.5 flex items-center justify-between gap-5"
-                        >
-                          <span className="flex items-center gap-1.5 text-ink-600">
-                            <span
-                              className="h-2 w-2 rounded-sm"
-                              style={{ background: s.color }}
-                            />
-                            {s.label}
-                          </span>
-                          <span className="text-right tabular-nums text-ink-900">
-                            <strong>{finMoney(hm[s.key].amount)}</strong>
-                            <span className="ml-1.5 text-[10px] text-ink-600/55">
-                              ({hm[s.key].count.toLocaleString("en-US")})
-                            </span>
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                <div className="mt-2 flex text-[10px] text-ink-600/60">
-                  {months.map((m, idx) => (
-                    <span
-                      key={m.key}
-                      className="min-w-0 flex-1 text-center leading-tight"
-                    >
-                      {m.label}
-                      {m.label === "Jan" || idx === 0 ? (
-                        <span className="block text-ink-600/40">{m.year}</span>
-                      ) : null}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {ready && empty && (
-            <p className="mt-3 text-center text-sm text-ink-600/55">
-              No orders or top-ups recorded in this range.
-            </p>
-          )}
-          <p className="mt-3 text-[11px] leading-4 text-ink-600/50">
-            Order Sales counts orders the customer has paid, from Approve
-            Purchase onward (amount = paid; unpaid and refunded orders are
-            excluded). Order Complete counts orders with status Complete Order
-            (amount = paid). Top Up is net of reversals. Hover a month for all
-            figures; the number in brackets is the count.
-          </p>
-        </div>
-      }
-    </section>
-  );
-}
-
 // Dashboard reporting period: the same picker as every list page, mapped onto
 // the dashboard's own (range, from, to) state.
 // Shared by the Monthly Overview picker: the dashboard keeps one period
@@ -31955,735 +31931,442 @@ function finApplyPeriod(v, setRange, setFrom, setTo) {
   }
 }
 
-function FinancialDashboard({ showChina, onRefresh, refreshing }) {
-  const localToday = () => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  };
-  const [range, setRange] = useState("date");
-  const [from, setFrom] = useState(localToday());
-  const [to, setTo] = useState("");
-  const [view, setView] = useState("chart");
-  const [rows, setRows] = useState({
-    cn: [],
-    packages: [],
-    wallet: [],
-    costs: [],
-    refundHist: [],
+// ------------------------------------------------------------
+// Dashboard: four tabs over one server summary (RPC dashboard_overview).
+// Money is counted on the day it was PAID; "Outstanding" is a standing balance
+// over all dates and covers Shipment AND Parse Link shipping fees.
+// ------------------------------------------------------------
+const DASH_CSS = `.dash{--ds1:#2563eb;--ds2:#eb6834;--ds3:#1baf7a}html.cb-admin-dark .dash{--ds1:#3987e5;--ds2:#d95926;--ds3:#199e70}
+.dash-tabs{display:flex;gap:26px;overflow-x:auto;border-bottom:1px solid #e2e8f0;scrollbar-width:none}.dash-tabs button{padding:0 2px 11px;font-size:14px;font-weight:600;color:#64748b;border-bottom:3px solid transparent;white-space:nowrap}.dash-tabs button.on{color:#2563eb;border-color:#2563eb}
+@keyframes dashUp{from{transform:scaleY(0)}to{transform:scaleY(1)}}@keyframes dashRight{from{transform:scaleX(0)}to{transform:scaleX(1)}}@keyframes dashIn{from{opacity:0}to{opacity:1}}
+.dash-body{animation:dashIn .28s ease backwards;transition:opacity .2s ease}
+.dash-stack{transform-origin:bottom;animation:dashUp .65s cubic-bezier(.22,1,.36,1) both;transition:height .55s cubic-bezier(.22,1,.36,1),opacity .18s ease}
+.dash-stack>span{transition:height .55s cubic-bezier(.22,1,.36,1)}
+.dash-val{animation:dashIn .3s ease .45s both}
+.dash-hbar{transform-origin:left;animation:dashRight .7s cubic-bezier(.22,1,.36,1) both;transition:width .55s cubic-bezier(.22,1,.36,1)}
+.dash-tip{transition:left .2s ease,transform .2s ease,opacity .16s ease}
+@media(prefers-reduced-motion:reduce){.dash-body,.dash-stack,.dash-val,.dash-hbar{animation:none}.dash-stack,.dash-stack>span,.dash-hbar,.dash-tip{transition:none}}
+html.cb-admin-dark .dash-tabs{border-color:#2c2c2c}html.cb-admin-dark .dash-tabs button.on{color:#93c5fd;border-color:#93c5fd}`;
+const DASH_TABS = ["Overview", "Finance", "Operations", "Customers"];
+const DASH_PRESETS = [
+  { key: "today", label: "Today" },
+  { key: "yesterday", label: "Yesterday" },
+  { key: "last7", label: "Last 7 days" },
+  { key: "last30", label: "Last 30 days" },
+  { key: "thisMonth", label: "This month" },
+  { key: "lastMonth", label: "Last month" },
+  { key: "m12", label: "12 months" },
+];
+const DASH_KIND = {
+  product: "Product",
+  shipping: "Shipping",
+  insurance: "Insurance",
+  shop: "Shop",
+  topup: "Top up",
+};
+const dashMoney = (v) =>
+  Number(v || 0).toLocaleString("en-US", {
+    style: "currency",
+    currency: "USD",
   });
-  const [loading, setLoading] = useState(true);
-  const [errors, setErrors] = useState([]);
-  const [lastUpdated, setLastUpdated] = useState(null);
+const _dash = { range: { preset: "today", from: "", to: "" }, data: {} };
 
-  const load = React.useCallback(async () => {
-    if (!supabase) {
-      setErrors([
-        "Supabase is not configured. Financial figures cannot be loaded.",
-      ]);
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    const tasks = await Promise.all([
-      showChina
-        ? supabase
-            .from("cn_orders")
-            .select("*")
-            .order("created_at", { ascending: false })
-            .limit(10000)
-        : Promise.resolve({ data: [], error: null }),
-      showChina
-        ? supabase
-            .from("packages")
-            .select(
-              "id,tk,status,freight_fee,paid_amount,created_at,updated_at,customer_id,cn_order_id",
-            )
-            .order("created_at", { ascending: false })
-            .limit(20000)
-        : Promise.resolve({ data: [], error: null }),
-      supabase
-        .from("wallet_transactions")
-        .select("*")
-        .order("created_at", { ascending: false })
-        .limit(10000),
-      // Internal actual cost (USD) per Parse Link order. Staff-only table; a missing
-      // table / no permission just means "no costs recorded yet".
-      showChina
-        ? supabase
-            .from("cn_order_costs")
-            .select("cn_order_id,actual_cost_usd")
-            .limit(20000)
-        : Promise.resolve({ data: [], error: null }),
-      // When each Parse Link order was refunded (history rows that record the refund).
-      showChina
-        ? supabase
-            .from("cn_order_history")
-            .select("cn_order_id,event,status,created_at")
-            .or("status.ilike.%refund%,event.ilike.%refund%")
-            .order("created_at", { ascending: true })
-            .limit(20000)
-        : Promise.resolve({ data: [], error: null }),
-    ]);
-    const labels = [
-      "Parse Link Orders",
-      "Shipping fees",
-      "Wallet activity",
-      "Parse Link order costs",
-    ];
-    const nextErrors = tasks
-      .map((r, i) =>
-        r?.error && i < 3
-          ? `${labels[i]}: ${r.error.message || "Unable to load data"}`
-          : null,
-      )
-      .filter(Boolean);
-    setRows({
-      cn: tasks[0]?.data || [],
-      packages: tasks[1]?.data || [],
-      wallet: tasks[2]?.data || [],
-      costs: tasks[3]?.error ? [] : tasks[3]?.data || [],
-      refundHist: tasks[4]?.error ? [] : tasks[4]?.data || [],
-    });
-    setErrors(nextErrors);
-    setLastUpdated(new Date());
-    setLoading(false);
-  }, [showChina]);
-
-  useEffect(() => {
-    load();
-    const timer = setInterval(load, 60000);
-    return () => clearInterval(timer);
-  }, [load]);
-
-  const [start, end] = financialRangeBounds(range, from, to);
-  const scoped = (list) => list.filter((r) => finDateInRange(r, start, end));
-  const cn = scoped(rows.cn);
-  const packages = scoped(rows.packages);
-  const wallet = scoped(rows.wallet);
-  const activeCn = cn.filter((r) => !finIsRefunded(r));
-  const cnRevenue = activeCn.reduce((s, r) => s + finCharge(r), 0);
-  // Shipping fee revenue = Shipment packages only. A TK linked to a Parse Link order
-  // (Parse Link) is already inside that order's total, so it is skipped.
-  const shippingRows = packages.filter(
-    (r) =>
-      !r.cn_order_id &&
-      r.freight_fee !== null &&
-      r.freight_fee !== undefined &&
-      String(r.freight_fee).trim() !== "" &&
-      Number.isFinite(Number(r.freight_fee)),
-  );
-  const shippingRevenue = shippingRows.reduce(
-    (s, r) => s + Math.max(0, Number(r.freight_fee) || 0),
-    0,
-  );
-  const totalRevenue = cnRevenue + shippingRevenue;
-  const totalCollected =
-    activeCn.reduce((s, r) => s + finPaid(r), 0) +
-    shippingRows.reduce(
-      (s, r) => s + Math.max(0, finNum(r.paid_amount) ?? 0),
-      0,
-    );
-  const outstanding = Math.max(
-    0,
-    activeCn.reduce((s, r) => s + Math.max(0, finCharge(r) - finPaid(r)), 0) +
-      shippingRows.reduce(
-        (s, r) =>
-          s +
-          Math.max(
-            0,
-            (Number(r.freight_fee) || 0) - (Number(r.paid_amount) || 0),
-          ),
-        0,
-      ),
-  );
-  // Latest refund day per Parse Link order (history is loaded oldest → newest).
-  const refundDates = useMemo(() => {
-    const m = new Map();
-    (rows.refundHist || []).forEach((h) => {
-      if (h?.cn_order_id != null && h.created_at)
-        m.set(String(h.cn_order_id), h.created_at);
-    });
-    return m;
-  }, [rows.refundHist]);
-  const refundedCn = (rows.cn || [])
-    .filter(
-      (r) =>
-        finIsRefunded(r) &&
-        finDateInRange(
-          { created_at: finRefundDate(r, refundDates) },
-          start,
-          end,
-        ),
-    )
-    .reduce(
-      (s, r) =>
-        s +
-        (finNum(
-          r.refund_amount_usd,
-          r.refunded_amount_usd,
-          r.amount_refunded_usd,
-          r.amount_paid_usd,
-        ) ?? 0),
-      0,
-    );
-  const refunds = refundedCn;
-  // Actual cost per Parse Link order: the staff-only USD cost first, then the older
-  // CNY/rate fields. A missing cost is never treated as zero.
-  const costByOrder = new Map(
-    (rows.costs || []).map((c) => [
-      String(c.cn_order_id),
-      finNum(c.actual_cost_usd),
-    ]),
-  );
-  const purchaseCosts = activeCn.map(
-    (r) => costByOrder.get(String(r.id)) ?? finPurchaseCost(r),
-  );
-  const costComplete =
-    purchaseCosts.length > 0 && purchaseCosts.every((v) => v !== null);
-  const costCount = purchaseCosts.filter((v) => v !== null).length;
-  const purchaseAmount = purchaseCosts.reduce((s, v) => s + (v ?? 0), 0);
-  // Purchase Profit = billed charge - actual cost, only for orders whose
-  // cost is known. Shipment shipping fees have no cost field yet, so they
-  // are not part of this profit figure.
-  const purchaseProfit =
-    costCount > 0
-      ? activeCn.reduce((sum, r, i) => {
-          const cost = purchaseCosts[i];
-          return cost === null ? sum : sum + (finCharge(r) - cost);
-        }, 0)
-      : null;
-  const walletTopups = wallet
-    .filter((r) =>
-      ["top_up", "deposit", "credit", "topup"].includes(
-        String(r.type || "").toLowerCase(),
-      ),
-    )
-    .reduce(
-      (s, r) => s + Math.abs(finNum(r.amount, r.amount_usd, r.value) ?? 0),
-      0,
-    );
-  const walletWithdrawals = wallet
-    .filter((r) =>
-      ["withdraw", "withdrawal", "debit", "top_up_reversal"].includes(
-        String(r.type || "").toLowerCase(),
-      ),
-    )
-    .reduce(
-      (s, r) => s + Math.abs(finNum(r.amount, r.amount_usd, r.value) ?? 0),
-      0,
-    );
-
-  // ---- Grouped figures (Top Up / Payment By Wallet / Purchase / Order) ----
-  // Wallet figures come from wallet_transactions.type for the selected period.
-  // Debits are stored as negative amounts, so every sum uses the absolute value.
-  const walletSum = (types) =>
-    wallet
-      .filter((r) => types.includes(String(r.type || "").toLowerCase()))
-      .reduce(
-        (s, r) => s + Math.abs(finNum(r.amount, r.amount_usd, r.value) ?? 0),
-        0,
-      );
-  // Online (ABA PayWay) top ups are written by the payment gateway with
-  // created_by = "ABA PayWay"; they are not cash collected by staff.
-  const isOnlineTopUp = (r) => String(r.created_by || "") === "ABA PayWay";
-  const onlineTopUp = wallet
-    .filter(
-      (r) =>
-        String(r.type || "").toLowerCase() === "top_up" && isOnlineTopUp(r),
-    )
-    .reduce(
-      (s, r) => s + Math.abs(finNum(r.amount, r.amount_usd, r.value) ?? 0),
-      0,
-    );
-  const adminTopUp = walletSum(["top_up"]) - onlineTopUp;
-  const topUpReversed = walletSum(["top_up_reversal"]);
-  const topUpGrand = adminTopUp + onlineTopUp - topUpReversed;
-  const productOrderWallet =
-    walletSum(["shop_order_payment_wallet"]) -
-    walletSum(["shop_order_refund_wallet"]);
-  // "cn_order_payment" is the older name of the same wallet payment.
-  const cnOrderWallet =
-    walletSum(["cn_order_payment_wallet", "cn_order_payment"]) -
-    walletSum(["cn_order_refund"]) +
-    walletSum(["cn_order_refund_reversal"]);
-  const shippingFeeWallet =
-    walletSum(["shipping_payment_wallet", "shipping_payment"]) -
-    walletSum(["shipping_payment_refund"]);
-  const walletPayGrand = productOrderWallet + cnOrderWallet + shippingFeeWallet;
-  // Purchase: money actually paid on Parse Link orders. Orders that reached
-  // "Complete Order" are completed; every other paid order is in progress.
-  const cnDone = (r) =>
-    cnNormalizeStatus(String(r.status || "").trim()) === "Complete Order";
-  const inProgressPurchase = activeCn
-    .filter((r) => !cnDone(r))
-    .reduce((s, r) => s + finPaid(r), 0);
-  const completedPurchase = activeCn
-    .filter(cnDone)
-    .reduce((s, r) => s + finPaid(r), 0);
-
-  // Not Yet Paid = customers who placed a Parse Link order but have not paid
-  // it (status "Waiting Order Payment", same rule as the Parse Link Orders table) and
-  // customers who have not paid a Shipment shipping fee. It is a standing
-  // balance over ALL dates, not limited by the reporting period: an order
-  // from last week that is still unpaid must show up. Once paid it leaves
-  // here and is counted under Customer Paid.
-  const unpaidCnRows = rows.cn.filter(
-    (r) =>
-      !finIsRefunded(r) && cnOrderTableStatus(r) === "Waiting Order Payment",
-  );
-  const unpaidCnCount = unpaidCnRows.length;
-  const unpaidCnAmount = unpaidCnRows.reduce(
-    (s, r) => s + Math.max(0, finCharge(r) - finPaid(r)),
-    0,
-  );
-  // Shipping fee on a package that is not already part of a Parse Link order total.
-  const unpaidShipRows = rows.packages.filter(
-    (r) =>
-      !r.cn_order_id &&
-      (Number(r.freight_fee) || 0) > 0 &&
-      (Number(r.freight_fee) || 0) - (Number(r.paid_amount) || 0) > 0.005,
-  );
-  const unpaidShipAmount = unpaidShipRows.reduce(
-    (s, r) =>
-      s +
-      Math.max(0, (Number(r.freight_fee) || 0) - (Number(r.paid_amount) || 0)),
-    0,
-  );
-  const shippingPaidAmount = shippingRows.reduce(
-    (s, r) => s + Math.max(0, finNum(r.paid_amount) ?? 0),
-    0,
-  );
-  const paidShippingRowsN = shippingRows.filter(
-    (r) =>
-      (Number(r.freight_fee) || 0) > 0 &&
-      (Number(r.paid_amount) || 0) + 0.005 >= Number(r.freight_fee),
-  ).length;
-
-  const chartPoints = useMemo(() => {
-    const all = [
-      ...cn
-        .filter((r) => !finIsRefunded(r))
-        .map((r) => ({
-          date: r.created_at,
-          amount: finCharge(r),
-          source: "cn",
-        })),
-      ...shippingRows.map((r) => ({
-        date: r.created_at,
-        amount: Math.max(0, Number(r.freight_fee) || 0),
-        source: "shipping",
-      })),
-    ];
-    const map = new Map();
-    all.forEach((r) => {
-      if (!r.date) return;
-      const d = new Date(r.date);
-      if (Number.isNaN(d.getTime())) return;
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-      const item = map.get(key) || { value: 0, cn: 0, shipping: 0 };
-      item.value += r.amount;
-      item[r.source] += r.amount;
-      map.set(key, item);
-    });
-    const days = [];
-    if (start && end) {
-      for (
-        let d = new Date(start);
-        d < end && days.length < 370;
-        d.setDate(d.getDate() + 1)
-      ) {
-        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-        const amounts = map.get(key) || {
-          value: 0,
-          cn: 0,
-          shipping: 0,
-        };
-        days.push({
-          key,
-          label: `${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}`,
-          ...amounts,
-        });
-      }
-    } else {
-      [...map.keys()].sort().forEach((key) =>
-        days.push({
-          key,
-          label: key.slice(5).replace("-", "/"),
-          ...map.get(key),
-        }),
-      );
-    }
-    return days;
-  }, [rows, range, from, to, showChina]);
-
-  const dateText =
-    start && end
-      ? `${start.toLocaleDateString("en-GB")} – ${new Date(end.getTime() - 86400000).toLocaleDateString("en-GB")}`
-      : "All dates";
-  // Cards are grouped so money the customer HAS paid and money they still
-  // OWE never share a row: Customer Paid / Not Yet Paid / Billing, Cost & Refunds.
-  const paidCards = [
-    {
-      label: "Total Collected",
-      value: finMoney(totalCollected),
-      detail: "Recorded customer payments",
-      tone: "green",
-      icon: "Wallet",
-    },
-    {
-      label: "Paid Parse Link Orders",
-      value: finMoney(inProgressPurchase + completedPurchase),
-      detail: "Amount paid on Parse Link orders",
-      tone: "green",
-      icon: "ShoppingCart",
-    },
-    {
-      label: "Shipping Fees Paid",
-      value: finMoney(shippingPaidAmount),
-      detail: `${paidShippingRowsN.toLocaleString("en-US")} packages with the fee paid`,
-      tone: "green",
-      icon: "Package",
-    },
-  ];
-  const unpaidCards = [
-    {
-      label: "Outstanding Balance",
-      value: finMoney(unpaidCnAmount + unpaidShipAmount),
-      detail: "Unpaid orders + unpaid shipping fees",
-      tone: "amber",
-      icon: "Clock3",
-    },
-    {
-      label: "Unpaid Parse Link Orders",
-      value: finMoney(unpaidCnAmount),
-      detail: `${unpaidCnCount.toLocaleString("en-US")} orders placed, not paid yet`,
-      tone: "amber",
-      icon: "ShoppingCart",
-    },
-    {
-      label: "Unpaid Shipping Fees",
-      value: finMoney(unpaidShipAmount),
-      detail: `${unpaidShipRows.length.toLocaleString("en-US")} packages with an unpaid shipping fee`,
-      tone: "amber",
-      icon: "Package",
-    },
-  ];
-  const billingCards = [
-    {
-      label: "Total Billed",
-      value: finMoney(totalRevenue),
-      detail: "Parse Link orders + shipping fees, incl. unpaid",
-      tone: "blue",
-      icon: "TrendingUp",
-    },
-    {
-      label: "Purchase Amount",
-      value: finMoney(purchaseAmount),
-      detail: costComplete
-        ? "Actual costs available"
-        : `${costCount} of ${purchaseCosts.length} Parse Link orders have cost`,
-      tone: "violet",
-      icon: "ShoppingCart",
-    },
-    {
-      label: "Purchase Profit (Parse Link Orders)",
-      value:
-        purchaseProfit === null ? "Cost pending" : finMoney(purchaseProfit),
-      detail:
-        purchaseProfit === null
-          ? "Record cost in Parse Link Orders → Actual Cost"
-          : costComplete
-            ? purchaseProfit >= 0
-              ? "Billed amount less actual cost"
-              : "Actual cost exceeds billed amount"
-            : `Only the ${costCount} orders that have cost`,
-      tone:
-        purchaseProfit === null
-          ? "slate"
-          : purchaseProfit >= 0
-            ? "green"
-            : "red",
-      icon: "Scale",
-    },
-    {
-      label: "Refunds",
-      value: finMoney(refunds),
-      detail: "Refunded Parse Link orders",
-      tone: "red",
-      icon: "RotateCcw",
-    },
-  ];
-
+function DashCard({ title, note, children, className = "" }) {
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="cbx-h1 cb-page-title text-2xl font-bold tracking-tight">
-            Financial &amp; Business Overview
-          </h1>
-          <p className="cbx-sub mt-1 text-sm">
-            Revenue, collections, balances and purchase performance from
-            recorded system data.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="cbx-pill">
-            {new Date().toLocaleDateString("en-GB", {
-              weekday: "short",
-              day: "2-digit",
-              month: "short",
-              year: "numeric",
-            })}
-          </span>
-          <button
-            type="button"
-            className="cbx-btn"
-            onClick={async () => {
-              await load();
-              await Promise.all([
-                onRefresh?.(),
-                new Promise((r) => setTimeout(r, 700)),
-              ]);
-            }}
-            disabled={loading || refreshing}
-          >
-            <Icon
-              name="RefreshCw"
-              size={15}
-              className={loading || refreshing ? "animate-spin" : ""}
-            />{" "}
-            Refresh
-          </button>
-        </div>
+    <section
+      className={`cb-surface min-w-0 rounded-2xl p-4 sm:p-5 ${className}`}
+    >
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <h2 className="text-[15px] font-bold text-slate-900">{title}</h2>
+        {note && (
+          <span className="shrink-0 text-xs text-slate-500">{note}</span>
+        )}
       </div>
-
-      <FinancialMonthlyChart
-        cn={rows.cn}
-        wallet={rows.wallet}
-        refundDates={refundDates}
-        loading={loading}
-        period={finPeriodValue(range, from, to)}
-        onPeriod={(v) => finApplyPeriod(v, setRange, setFrom, setTo)}
-      />
-
-      <p className="px-1 text-xs text-ink-600/55">
-        Showing {dateText}
-        {lastUpdated
-          ? ` · Updated ${lastUpdated.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`
-          : ""}{" "}
-        · change the date in Monthly Overview above
-      </p>
-
-      {errors.length > 0 && (
+      {children}
+    </section>
+  );
+}
+// rows: [label, value, { total, hint }]
+function DashList({ rows }) {
+  return (
+    <dl className="divide-y divide-slate-100 text-sm">
+      {rows.map(([label, value, o]) => (
         <div
-          role="alert"
-          className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+          key={label}
+          className="flex items-center justify-between gap-3 py-2.5"
+          title={o?.hint}
         >
-          <p className="font-semibold">
-            Some financial sources could not be loaded.
-          </p>
-          <ul className="mt-1 list-disc pl-5">
-            {errors.map((e) => (
-              <li key={e}>{e}</li>
-            ))}
-          </ul>
-          <p className="mt-1 text-xs">
-            Displayed totals may be incomplete. Check Supabase table access and
-            Row Level Security policies.
-          </p>
+          <dt
+            className={o?.total ? "font-bold text-slate-900" : "text-slate-600"}
+          >
+            {label}
+          </dt>
+          <dd
+            className={`shrink-0 tabular-nums text-slate-900 ${o?.total ? "font-bold" : "font-semibold"}`}
+          >
+            {value}
+          </dd>
         </div>
-      )}
-
-      {loading ? (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {Array.from({ length: 6 }, (_, i) => (
-            <div
-              key={i}
-              className="cb-surface h-32 animate-pulse rounded-2xl border border-mist-100 bg-mist-50"
+      ))}
+    </dl>
+  );
+}
+function DashTable({ head, rows, total }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b border-slate-200 text-xs text-slate-500">
+            {head.map((h, i) => (
+              <th
+                key={h}
+                className={`py-2 font-semibold ${i ? "pl-3 text-right" : "text-left"}`}
+              >
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {rows.length === 0 && (
+            <tr>
+              <td
+                colSpan={head.length}
+                className="py-6 text-center text-slate-500"
+              >
+                No data in this period.
+              </td>
+            </tr>
+          )}
+          {[...rows, ...(total && rows.length ? [total] : [])].map((r, k) => {
+            const isTotal = k === rows.length;
+            return (
+              <tr key={k} className={isTotal ? "font-bold text-slate-900" : ""}>
+                {r.map((c, i) => (
+                  <td
+                    key={i}
+                    className={`py-2.5 ${i ? "pl-3 text-right font-semibold tabular-nums text-slate-900" : isTotal ? "" : "text-slate-600"}`}
+                  >
+                    {c}
+                  </td>
+                ))}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+function DashKpi({ color, label, value, detail }) {
+  return (
+    <div className="cb-surface min-w-0 rounded-2xl px-4 py-3.5">
+      <div className="flex items-center gap-2 text-[13px] font-semibold text-slate-600">
+        <span
+          className="h-2.5 w-2.5 shrink-0 rounded-[3px]"
+          style={{ background: color }}
+        />
+        <span className="truncate">{label}</span>
+      </div>
+      <div className="mt-1.5 text-2xl font-bold tabular-nums text-slate-900">
+        {value}
+      </div>
+      <div className="mt-0.5 text-xs text-slate-500">{detail}</div>
+    </div>
+  );
+}
+function DashChart({ series, unit, singleDay }) {
+  const [hover, setHover] = useState(null);
+  const last = useRef(0);
+  if (hover != null) last.current = hover;
+  const keys = [
+    ["product", "Product orders", "var(--ds1)"],
+    ["shipping", "Shipping fees", "var(--ds2)"],
+    ["other", "Insurance & shop", "var(--ds3)"],
+  ].filter(([k]) => k !== "other" || series.some((s) => s.other > 0));
+  const pts = series.map((s) => ({
+    ...s,
+    total: keys.reduce((n, [k]) => n + Math.max(0, Number(s[k]) || 0), 0),
+  }));
+  const step = finNiceStep(Math.max(...pts.map((p) => p.total), 0) / 4);
+  const top = Math.max(step * 4, 0.04);
+  const today = localDayKey(new Date());
+  const lab = (d) => {
+    const x = new Date(`${d}T12:00:00`);
+    if (unit === "month")
+      return x.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
+    if (d === today) return "Today";
+    return x.toLocaleDateString(
+      "en-US",
+      pts.length <= 10
+        ? { weekday: "short", day: "numeric" }
+        : { day: "numeric", month: "short" },
+    );
+  };
+  const every = Math.ceil(pts.length / 12);
+  const tipI = Math.min(last.current, pts.length - 1);
+  const tip = pts[tipI];
+  const short = (v) =>
+    v >= 1000
+      ? `$${+(v / 1000).toFixed(1)}k`
+      : `$${+v.toFixed(v < 10 ? 1 : 0)}`;
+  return (
+    <DashCard
+      title={`Collected per ${unit}`}
+      note={singleDay ? "last 7 days" : null}
+      className="flex flex-col"
+    >
+      <div className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs font-medium text-slate-600">
+        {keys.map(([k, l, c]) => (
+          <span key={k} className="inline-flex items-center gap-1.5">
+            <i
+              className="h-2.5 w-2.5 rounded-[3px]"
+              style={{ background: c }}
             />
+            {l}
+          </span>
+        ))}
+      </div>
+      <div
+        className="relative ml-11 h-[230px]"
+        onMouseLeave={() => setHover(null)}
+      >
+        {[0, 1, 2, 3, 4].map((i) => (
+          <div
+            key={i}
+            className="absolute inset-x-0 border-t border-slate-100"
+            style={{ bottom: `${i * 25}%` }}
+          >
+            <span className="absolute -left-11 -top-2 w-9 text-right text-[11px] tabular-nums text-slate-500">
+              {short((top / 4) * i)}
+            </span>
+          </div>
+        ))}
+        <div className="absolute inset-0 flex">
+          {pts.map((p, i) => (
+            // index keys: bars glide to their new height when the period changes
+            <button
+              key={i}
+              type="button"
+              aria-label={`${lab(p.d)}: ${dashMoney(p.total)}`}
+              onMouseEnter={() => setHover(i)}
+              onFocus={() => setHover(i)}
+              onBlur={() => setHover(null)}
+              onClick={() => setHover(i)}
+              className={`relative flex h-full min-w-0 flex-1 cursor-pointer flex-col items-center justify-end rounded transition-colors ${hover === i ? "bg-slate-100/80" : ""}`}
+            >
+              {pts.length <= 12 && p.total > 0 && (
+                <span className="dash-val mb-1 text-[11px] font-bold tabular-nums text-slate-700">
+                  {short(p.total)}
+                </span>
+              )}
+              <span
+                className="dash-stack flex w-[60%] max-w-[26px] shrink-0 flex-col-reverse gap-0.5 overflow-hidden rounded-t"
+                style={{
+                  height:
+                    p.total > 0 ? `max(3px, ${(p.total / top) * 100}%)` : 0,
+                  animationDelay: `${Math.min(i * 35, 420)}ms`,
+                  opacity: hover == null || hover === i ? 1 : 0.4,
+                }}
+              >
+                {keys.map(([k, , c]) =>
+                  p[k] > 0 ? (
+                    <span
+                      key={k}
+                      className="block min-h-[2px] w-full"
+                      style={{
+                        height: `${(p[k] / p.total) * 100}%`,
+                        background: c,
+                      }}
+                    />
+                  ) : null,
+                )}
+              </span>
+            </button>
           ))}
         </div>
-      ) : (
-        <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-            <FinKpi
-              label="Total Collected"
-              value={finMoney(totalCollected)}
-              detail="Recorded customer payments"
-              color="#059669"
-            />
-            <FinKpi
-              label="Outstanding (unpaid)"
-              value={finMoney(unpaidCnAmount + unpaidShipAmount)}
-              detail="Unpaid orders + shipping fees"
-              color="#d97706"
-            />
-            <FinKpi
-              label="Net Top Up"
-              value={finMoney(topUpGrand)}
-              detail="Admin + online minus reversals"
-              color="#2563eb"
-            />
-            <FinKpi
-              label="Paid by Wallet"
-              value={finMoney(walletPayGrand)}
-              detail="Product + Parse Link + shipping"
-              color="#dc2626"
-            />
+        {tip && (
+          <div
+            aria-hidden={hover == null}
+            className="dash-tip pointer-events-none absolute top-1 z-10 w-56 rounded-xl border border-slate-200 bg-white p-3 text-xs shadow-lg"
+            style={{
+              left: `${((tipI + 0.5) / pts.length) * 100}%`,
+              transform:
+                tipI < pts.length / 2
+                  ? "translateX(20px)"
+                  : "translateX(calc(-100% - 20px))",
+              opacity: hover == null ? 0 : 1,
+            }}
+          >
+            <div className="mb-1.5 font-bold text-slate-900">
+              {unit === "month"
+                ? lab(tip.d)
+                : new Date(`${tip.d}T12:00:00`).toLocaleDateString("en-US", {
+                    weekday: "short",
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric",
+                  })}
+            </div>
+            {keys.map(([k, l, c]) => (
+              <div
+                key={k}
+                className="flex items-center gap-1.5 py-0.5 text-slate-600"
+              >
+                <i className="h-2 w-2 rounded-sm" style={{ background: c }} />
+                <span className="flex-1">{l}</span>
+                <b className="tabular-nums text-slate-900">
+                  {dashMoney(tip[k])}
+                </b>
+              </div>
+            ))}
+            <div className="mt-1 flex justify-between border-t border-slate-100 pt-1 font-bold text-slate-900">
+              <span>Total</span>
+              <span className="tabular-nums">{dashMoney(tip.total)}</span>
+            </div>
           </div>
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-            <FinList
-              title="Customer Paid"
-              rows={[
-                {
-                  label: "Parse Link orders",
-                  value: finMoney(inProgressPurchase + completedPurchase),
-                  hint: "Amount paid on Parse Link orders",
-                },
-                {
-                  label: "Shipping fees",
-                  value: finMoney(shippingPaidAmount),
-                  hint: `${paidShippingRowsN.toLocaleString("en-US")} packages with the fee paid`,
-                },
-                {
-                  label: "Purchase in progress",
-                  value: finMoney(inProgressPurchase),
-                  hint: "Paid Parse Link orders not yet completed",
-                },
-                {
-                  label: "Purchase completed",
-                  value: finMoney(completedPurchase),
-                  hint: "Paid Parse Link orders with status Complete Order",
-                },
-              ]}
+        )}
+      </div>
+      <div className="ml-11 mt-2 flex text-[11px] text-slate-600">
+        {pts.map((p, i) => (
+          <span
+            key={i}
+            className={`min-w-0 flex-1 text-center leading-tight ${pts.length <= 12 ? "" : "whitespace-nowrap"} ${p.d === today ? "font-bold" : ""}`}
+          >
+            {(pts.length - 1 - i) % every === 0 ? lab(p.d) : ""}
+          </span>
+        ))}
+      </div>
+    </DashCard>
+  );
+}
+
+// Parcels in progress per shipping method; hover / tap a bar for its details.
+function DashMethods({ rows }) {
+  const [hover, setHover] = useState(null);
+  if (!rows.length)
+    return (
+      <p className="py-6 text-center text-sm text-slate-500">
+        No parcels in progress.
+      </p>
+    );
+  const max = Math.max(1, ...rows.map((x) => x.n));
+  const all = rows.reduce((a, x) => a + x.n, 0);
+  return (
+    <div onMouseLeave={() => setHover(null)}>
+      {rows.map((x, i) => (
+        <button
+          key={x.meth}
+          type="button"
+          onMouseEnter={() => setHover(i)}
+          onFocus={() => setHover(i)}
+          onBlur={() => setHover(null)}
+          onClick={() => setHover(i)}
+          className="relative block w-full cursor-pointer py-2 text-left text-sm transition-opacity"
+          style={{ opacity: hover == null || hover === i ? 1 : 0.45 }}
+        >
+          <span className="flex justify-between">
+            <span className="text-slate-600">{x.meth}</span>
+            <b className="tabular-nums text-slate-900">
+              {x.n.toLocaleString("en-US")} parcels
+            </b>
+          </span>
+          <span className="mt-1.5 block h-2 overflow-hidden rounded bg-slate-100">
+            <span
+              className="dash-hbar block h-2 rounded"
+              style={{
+                width: `${(x.n / max) * 100}%`,
+                background: "var(--ds1)",
+                animationDelay: `${i * 80}ms`,
+              }}
             />
-            <FinList
-              title="Top Up"
-              rows={[
-                { label: "Admin (cash)", value: finMoney(adminTopUp) },
-                {
-                  label: "Online (ABA PayWay)",
-                  value: finMoney(onlineTopUp),
-                  hint: "Paid by customers through the app",
-                },
-                { label: "Reversed", value: finMoney(topUpReversed) },
-                {
-                  label: "Net top up",
-                  value: finMoney(topUpGrand),
-                  hint: "Admin + online top up minus reversals",
-                  grand: true,
-                },
-              ]}
-            />
-            <FinList
-              title="Payment By Wallet"
-              rows={[
-                {
-                  label: "Product order",
-                  value: finMoney(productOrderWallet),
-                  hint: "Shop orders, net of refunds",
-                },
-                {
-                  label: "Parse Link order",
-                  value: finMoney(cnOrderWallet),
-                  hint: "Parse Link orders, net of refunds",
-                },
-                { label: "Shipping fee", value: finMoney(shippingFeeWallet) },
-                {
-                  label: "Total",
-                  value: finMoney(walletPayGrand),
-                  grand: true,
-                  tone: "red",
-                },
-              ]}
-            />
-          </div>
-          <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2">
-            <FinList
-              title="Not Yet Paid"
-              note="all dates, until paid"
-              rows={[
-                {
-                  label: "Unpaid Parse Link orders",
-                  value: finMoney(unpaidCnAmount),
-                  hint: `${unpaidCnCount.toLocaleString("en-US")} orders placed, not paid yet`,
-                  tone: "amber",
-                },
-                {
-                  label: "Unpaid shipping fees",
-                  value: finMoney(unpaidShipAmount),
-                  hint: `${unpaidShipRows.length.toLocaleString("en-US")} packages with an unpaid shipping fee`,
-                  tone: "amber",
-                },
-              ]}
-            />
-            <FinList
-              title="Billing, Cost & Refunds"
-              note="selected period"
-              rows={[
-                {
-                  label: "Total billed",
-                  value: finMoney(totalRevenue),
-                  hint: "Parse Link orders + shipping fees, incl. unpaid",
-                },
-                {
-                  label: "Purchase amount (cost)",
-                  value: finMoney(purchaseAmount),
-                  hint: costComplete
-                    ? "Actual costs available"
-                    : `${costCount} of ${purchaseCosts.length} Parse Link orders have cost`,
-                },
-                {
-                  label: "Purchase profit",
-                  value:
-                    purchaseProfit === null
-                      ? "Cost pending"
-                      : finMoney(purchaseProfit),
-                  hint:
-                    purchaseProfit === null
-                      ? "Record cost in Parse Link Orders → Actual Cost"
-                      : "Billed amount less actual cost",
-                  tone:
-                    purchaseProfit === null
-                      ? undefined
-                      : purchaseProfit >= 0
-                        ? "green"
-                        : "red",
-                },
-                {
-                  label: "Refunds",
-                  value: finMoney(refunds),
-                  hint: "Refunded Parse Link orders",
-                },
-              ]}
-            />
-          </div>
-        </div>
-      )}
+          </span>
+          <span
+            className="dash-tip pointer-events-none absolute left-1/2 top-full z-10 block w-52 -translate-x-1/2 rounded-xl border border-slate-200 bg-white p-3 text-xs shadow-lg"
+            style={{ opacity: hover === i ? 1 : 0 }}
+            aria-hidden={hover !== i}
+          >
+            <span className="mb-1 block font-bold text-slate-900">
+              {x.meth} · {Math.round((x.n / all) * 100)}%
+            </span>
+            {[
+              ["Shipment", x.shipment ?? 0],
+              ["Parse Link", x.parselink ?? 0],
+              ["Volume", `${Number(x.cbm || 0).toFixed(3)} m³`],
+              ["Unpaid fee", dashMoney(x.unpaid)],
+            ].map(([l, v]) => (
+              <span
+                key={l}
+                className="flex justify-between py-0.5 text-slate-600"
+              >
+                <span>{l}</span>
+                <b className="tabular-nums text-slate-900">{v}</b>
+              </span>
+            ))}
+          </span>
+        </button>
+      ))}
     </div>
   );
 }
 
 function Dashboard() {
   const { user } = useAuth();
-  const { refetch } = usePackageTracking();
-  const [refreshing, setRefreshing] = useState(false);
-  const showChina = hasPermission(user, "dashboard.china");
-  const handleRefresh = async () => {
-    if (refreshing) return;
-    setRefreshing(true);
-    try {
-      await refetch();
-    } finally {
-      setRefreshing(false);
-    }
+  const allowed = hasPermission(user, "dashboard.china");
+  const [params, setParams] = useSearchParams();
+  const tab =
+    DASH_TABS.find((x) => x.toLowerCase() === params.get("tab")) || "Overview";
+  const [range, setRangeState] = useState(_dash.range);
+  const { from, to } = resolveDateRange(range);
+  const key = `${user?.id || ""}|${from}|${to}`;
+  const [, bump] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const setRange = (v) => {
+    // Clearing the date goes back to Today.
+    const next =
+      v?.preset || v?.from || v?.to ? v : { preset: "today", from: "", to: "" };
+    _dash.range = next;
+    setRangeState(next);
   };
-  if (!showChina) {
+  const latestKey = useRef(key);
+  latestKey.current = key;
+  const load = async () => {
+    if (!supabase || !allowed) return;
+    setBusy(true);
+    const { data, error } = await supabase.rpc("dashboard_overview", {
+      p_from: from || null,
+      p_to: to || null,
+    });
+    if (data) _dash.data[key] = { v: data, at: new Date() };
+    if (latestKey.current !== key) return; // the period changed meanwhile
+    setErr(error ? error.message || "Unable to load the dashboard." : "");
+    setBusy(false);
+    bump((n) => n + 1);
+  };
+  useEffect(() => {
+    setErr("");
+    load();
+    const id = setInterval(() => {
+      if (!document.hidden) load();
+    }, 60000);
+    return () => clearInterval(id);
+  }, [key, allowed]); // eslint-disable-line
+  const fresh = _dash.data[key];
+  const shownRef = useRef(null);
+  if (fresh) shownRef.current = { user: user?.id, hit: fresh };
+  // While another period loads, keep the previous figures (dimmed), no flash.
+  const hit =
+    fresh ||
+    (shownRef.current?.user === user?.id ? shownRef.current.hit : undefined);
+  const d = hit?.v;
+
+  if (!allowed)
     return (
       <div className="cb-surface p-8 text-center">
         <Icons.LayoutDashboard
           size={28}
-          className="mx-auto text-ink-600/25 mb-3"
+          className="mx-auto mb-3 text-ink-600/25"
         />
         <p className="font-medium text-ink-800">
           No dashboard sections are assigned to your role.
@@ -32694,13 +32377,521 @@ function Dashboard() {
         </p>
       </div>
     );
+
+  const n = (v) => Number(v || 0).toLocaleString("en-US");
+  const canOpen = (p) =>
+    user?.allowedPaths === "*" || !!user?.allowedPaths?.includes?.(p);
+
+  let body = null;
+  if (d) {
+    const m = d.money;
+    const u = d.unpaid;
+    const owed = u.product + u.ship + u.pl;
+    const netTop = d.topup.admin + d.topup.online - d.topup.reversed;
+    const w = d.wallet;
+    const diff = d.prev == null ? null : m.total - d.prev;
+    const kpis = {
+      collected: (
+        <DashKpi
+          key="c"
+          color="#059669"
+          label="Collected"
+          value={dashMoney(m.total)}
+          detail={
+            diff == null
+              ? `${n(m.count)} payments`
+              : Math.abs(diff) < 0.005
+                ? "same as previous period"
+                : `${diff > 0 ? "▲" : "▼"} ${dashMoney(Math.abs(diff))} vs previous period`
+          }
+        />
+      ),
+      outstanding: (
+        <DashKpi
+          key="o"
+          color="#d97706"
+          label="Outstanding"
+          value={dashMoney(owed)}
+          detail={`${n(u.shipN + u.plN)} shipping fees${u.productN ? ` · ${n(u.productN)} orders` : ""} · all dates`}
+        />
+      ),
+      top: (
+        <DashKpi
+          key="t"
+          color="#2563eb"
+          label="Net top up"
+          value={dashMoney(netTop)}
+          detail={`${n(d.topup.count)} top ups`}
+        />
+      ),
+      wallets:
+        d.balance == null ? null : (
+          <DashKpi
+            key="w"
+            color="#64748b"
+            label="Customer wallets"
+            value={dashMoney(d.balance)}
+            detail="total balance held now"
+          />
+        ),
+      orders: (
+        <DashKpi
+          key="r"
+          color="#64748b"
+          label="Orders"
+          value={n(d.orders.shipment + d.orders.parselink)}
+          detail={`${n(d.orders.shipment)} Shipment · ${n(d.orders.parselink)} Parse Link`}
+        />
+      ),
+      customers: (
+        <DashKpi
+          key="n"
+          color="#64748b"
+          label="New customers"
+          value={n(d.customers.new)}
+          detail={`${n(d.customers.month)} this month · ${n(d.customers.total)} total`}
+        />
+      ),
+    };
+    const chart = (
+      <DashChart
+        series={d.series}
+        unit={d.unit}
+        singleDay={!!d.from && d.from === d.to}
+      />
+    );
+    const acts = [
+      [
+        "Shipment Insurance to approve",
+        d.actions.insurance,
+        "/shipment-insurance",
+      ],
+      ["Withdrawal requests", d.actions.withdrawal, "/withdrawals"],
+      ["Claims to review", d.actions.claims, "/claims"],
+      ["Shipping fee not requested yet", d.actions.request, "/packages"],
+      ["Parse Link waiting for payment", d.actions.waiting, "/cn-orders"],
+      ["Customs Inspection", d.actions.customs, "/packages"],
+    ].filter(([, v]) => v != null);
+    const needs = (
+      <DashCard title="Needs action" note="right now">
+        <div className="divide-y divide-slate-100 text-sm">
+          {acts.map(([l, v, p]) => {
+            const inner = (
+              <>
+                <span className="flex-1 text-left text-slate-700">{l}</span>
+                <span
+                  className={`min-w-[30px] rounded-full px-2.5 py-0.5 text-center text-[13px] font-bold tabular-nums ${v > 0 ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-500"}`}
+                >
+                  {n(v)}
+                </span>
+              </>
+            );
+            return canOpen(p) ? (
+              <Link
+                key={l}
+                to={p}
+                className="flex items-center gap-3 py-2.5 hover:bg-slate-50"
+              >
+                {inner}
+                <Icons.ChevronRight
+                  size={15}
+                  className="shrink-0 text-slate-400"
+                />
+              </Link>
+            ) : (
+              <div key={l} className="flex items-center gap-3 py-2.5 pr-[27px]">
+                {inner}
+              </div>
+            );
+          })}
+        </div>
+      </DashCard>
+    );
+    const moneyIn = (
+      <DashCard title="Money in">
+        <DashList
+          rows={[
+            [
+              "Product orders",
+              dashMoney(m.product),
+              {
+                hint: "Parse Link orders paid in this period, refunded orders excluded",
+              },
+            ],
+            [
+              "Shipping fees",
+              dashMoney(m.shipping),
+              { hint: "Shipment + Parse Link" },
+            ],
+            ["Shipment insurance", dashMoney(m.insurance)],
+            ["Shop orders", dashMoney(m.shop)],
+            ["Total collected", dashMoney(m.total), { total: true }],
+          ]}
+        />
+      </DashCard>
+    );
+    const unpaid = (
+      <DashCard title="Not yet paid" note="all dates">
+        <DashList
+          rows={[
+            ["Parse Link orders", dashMoney(u.product)],
+            [`Shipping · Shipment (${n(u.shipN)})`, dashMoney(u.ship)],
+            [`Shipping · Parse Link (${n(u.plN)})`, dashMoney(u.pl)],
+            ["Total outstanding", dashMoney(owed), { total: true }],
+          ]}
+        />
+      </DashCard>
+    );
+    const buySteps = [
+      "Waiting Order Payment",
+      "Approve Purchase",
+      "Order Processing",
+      "Purchased",
+      "Shipping to China WH",
+    ];
+    const buying = (
+      <DashCard title="Parse Link purchasing" note="right now">
+        <DashList
+          rows={[
+            ...buySteps.map((x) => [x, n(d.buying[x])]),
+            [
+              "Before China warehouse",
+              n(buySteps.reduce((a, x) => a + (d.buying[x] || 0), 0)),
+              { total: true },
+            ],
+          ]}
+        />
+      </DashCard>
+    );
+    const latest = (
+      <DashCard title="Latest payments" note="most recent 8">
+        <DashTable
+          head={["Customer", "Type", "Paid at", "Amount"]}
+          rows={d.latest.map((x) => [
+            `${x.name || "—"}${x.code ? ` · ${x.code}` : ""}`,
+            DASH_KIND[x.kind] || x.kind,
+            formatDbTimestamp(x.at),
+            dashMoney(x.amt),
+          ])}
+        />
+      </DashCard>
+    );
+    const stageOrder = [
+      "Inbound Origin",
+      "Outbound Origin",
+      "Arrived Destination",
+      "Shipping To Branch",
+      "Inbound Warehouse",
+    ];
+    const byStage = new Map(d.stages.map((x) => [x.st, x]));
+    const stageRows = [
+      ...stageOrder,
+      ...d.stages.map((x) => x.st).filter((x) => !stageOrder.includes(x)),
+    ].map((x) => ({
+      st: x || "—",
+      shipment: 0,
+      parselink: 0,
+      total: 0,
+      unpaid: 0,
+      ...byStage.get(x),
+    }));
+    const sum = (k) => stageRows.reduce((a, r) => a + Number(r[k] || 0), 0);
+    const cbm = d.methods.reduce((a, x) => a + Number(x.cbm || 0), 0);
+
+    if (tab === "Overview")
+      body = (
+        <>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+            {[
+              kpis.collected,
+              kpis.outstanding,
+              kpis.top,
+              kpis.wallets,
+              kpis.orders,
+              kpis.customers,
+            ]}
+          </div>
+          <div className="grid gap-4 xl:grid-cols-[2fr_1fr]">
+            {chart}
+            {needs}
+          </div>
+          <div className="grid gap-4 lg:grid-cols-3">
+            {moneyIn}
+            {unpaid}
+            {buying}
+          </div>
+        </>
+      );
+    else if (tab === "Finance")
+      body = (
+        <>
+          <div className="grid gap-4 xl:grid-cols-[2fr_1fr]">
+            {chart}
+            <DashCard title="Billing, cost & refunds">
+              <DashList
+                rows={[
+                  [
+                    "Total billed",
+                    dashMoney(d.billing.billed),
+                    {
+                      hint: "Orders and shipping fees created in this period, including unpaid",
+                    },
+                  ],
+                  [
+                    `Purchase cost (${n(d.billing.costN)} of ${n(d.billing.orderN)} orders)`,
+                    d.billing.costN
+                      ? dashMoney(d.billing.cost)
+                      : "Not recorded",
+                  ],
+                  [
+                    "Purchase profit",
+                    d.billing.profit == null
+                      ? "—"
+                      : dashMoney(d.billing.profit),
+                    { hint: "Only orders whose actual cost is recorded" },
+                  ],
+                  ["Refunds", dashMoney(d.billing.refunds)],
+                  ["Withdrawals paid out", dashMoney(d.topup.withdrawn)],
+                ]}
+              />
+            </DashCard>
+          </div>
+          <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-4">
+            {moneyIn}
+            <DashCard title="Wallet top up">
+              <DashList
+                rows={[
+                  ["Admin (cash)", dashMoney(d.topup.admin)],
+                  ["Online (ABA PayWay)", dashMoney(d.topup.online)],
+                  [
+                    "Reversed",
+                    d.topup.reversed
+                      ? `-${dashMoney(d.topup.reversed)}`
+                      : dashMoney(0),
+                  ],
+                  ["Net top up", dashMoney(netTop), { total: true }],
+                ]}
+              />
+            </DashCard>
+            <DashCard title="Paid by wallet" note="net of refunds">
+              <DashList
+                rows={[
+                  ["Parse Link orders", dashMoney(w.product)],
+                  ["Shipping fees", dashMoney(w.shipping)],
+                  ["Insurance", dashMoney(w.insurance)],
+                  ["Shop orders", dashMoney(w.shop)],
+                  ["Service charges", dashMoney(w.service)],
+                  [
+                    "Total",
+                    dashMoney(
+                      w.product + w.shipping + w.insurance + w.shop + w.service,
+                    ),
+                    { total: true },
+                  ],
+                ]}
+              />
+            </DashCard>
+            {unpaid}
+          </div>
+          {latest}
+        </>
+      );
+    else if (tab === "Operations")
+      body = (
+        <>
+          <div className="grid gap-4 xl:grid-cols-[1.7fr_1fr]">
+            <DashCard title="Parcels by stage" note="right now">
+              <DashTable
+                head={[
+                  "Stage",
+                  "Shipment",
+                  "Parse Link",
+                  "Total",
+                  "Unpaid fee",
+                ]}
+                rows={stageRows.map((r) => [
+                  r.st,
+                  n(r.shipment),
+                  n(r.parselink),
+                  n(r.total),
+                  dashMoney(r.unpaid),
+                ])}
+                total={[
+                  "In progress",
+                  n(sum("shipment")),
+                  n(sum("parselink")),
+                  n(sum("total")),
+                  dashMoney(sum("unpaid")),
+                ]}
+              />
+              {d.doneUnpaid.n > 0 && (
+                <p className="mt-2 text-xs text-amber-700">
+                  {n(d.doneUnpaid.n)} completed parcels still owe{" "}
+                  {dashMoney(d.doneUnpaid.amt)}.
+                </p>
+              )}
+            </DashCard>
+            <DashCard title="Shipping method" note="in progress">
+              <DashMethods rows={d.methods} />
+              <DashList
+                rows={[
+                  ["Total volume", `${cbm.toFixed(3)} m³`, { total: true }],
+                ]}
+              />
+            </DashCard>
+          </div>
+          <div className="grid gap-4 lg:grid-cols-3">
+            {needs}
+            {buying}
+            <DashCard
+              title="Parcels waiting too long"
+              note="days in current stage"
+            >
+              <DashList
+                rows={[
+                  ["Over 30 days", n(d.aging.d30)],
+                  ["15 to 30 days", n(d.aging.d15)],
+                  ["7 to 14 days", n(d.aging.d7)],
+                  ["Under 7 days", n(d.aging.d0)],
+                ]}
+              />
+            </DashCard>
+          </div>
+        </>
+      );
+    else
+      body = (
+        <>
+          <div className="grid gap-3 sm:grid-cols-3">
+            {[kpis.customers, kpis.wallets, kpis.orders]}
+          </div>
+          <div className="grid gap-4 xl:grid-cols-2">
+            <DashCard title="Sales by referral">
+              <DashTable
+                head={["Referral", "Orders", "Shipping", "Product"]}
+                rows={d.referrals.map((r) => [
+                  r.code === "—" ? r.name : `${r.name} · ${r.code}`,
+                  n(r.orders),
+                  dashMoney(r.shipping),
+                  dashMoney(r.product),
+                ])}
+                total={[
+                  "Total",
+                  ...["orders", "shipping", "product"].map((k) => {
+                    const t = d.referrals.reduce((a, r) => a + Number(r[k]), 0);
+                    return k === "orders" ? n(t) : dashMoney(t);
+                  }),
+                ]}
+              />
+            </DashCard>
+            <DashCard title="Top customers" note="by amount paid">
+              <DashTable
+                head={["Customer", "Payments", "Paid"]}
+                rows={d.topCustomers.map((c) => [
+                  `${c.name || "—"} · ${c.code || "—"}`,
+                  n(c.n),
+                  dashMoney(c.paid),
+                ])}
+              />
+            </DashCard>
+          </div>
+        </>
+      );
   }
+
   return (
-    <FinancialDashboard
-      showChina={showChina}
-      onRefresh={handleRefresh}
-      refreshing={refreshing}
-    />
+    <div className="dash space-y-4">
+      <style>{DASH_CSS}</style>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="cbx-h1 cb-page-title text-2xl font-bold tracking-tight">
+            Dashboard
+          </h1>
+          <p className="cbx-sub mt-1 text-sm">
+            {from ? (from === to ? from : `${from} → ${to}`) : "All dates"}
+            {hit
+              ? ` · Updated ${hit.at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`
+              : ""}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <DateRangeFilter
+            label="Date"
+            value={range}
+            onChange={setRange}
+            presets={DASH_PRESETS}
+          />
+          <button
+            type="button"
+            className="cbx-btn"
+            disabled={busy}
+            onClick={async () => {
+              await Promise.all([
+                load(),
+                new Promise((r) => setTimeout(r, 500)),
+              ]);
+            }}
+          >
+            <Icons.RefreshCw size={15} className={busy ? "animate-spin" : ""} />{" "}
+            Refresh
+          </button>
+        </div>
+      </div>
+      <div className="dash-tabs" role="tablist" aria-label="Dashboard sections">
+        {DASH_TABS.map((x) => (
+          <button
+            key={x}
+            type="button"
+            role="tab"
+            aria-selected={tab === x}
+            className={tab === x ? "on" : ""}
+            onClick={() =>
+              setParams(x === "Overview" ? {} : { tab: x.toLowerCase() }, {
+                replace: true,
+              })
+            }
+          >
+            {x}
+          </button>
+        ))}
+      </div>
+      {err && (
+        <div
+          role="alert"
+          className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+        >
+          {d
+            ? fresh
+              ? "Could not refresh, showing the last loaded figures. "
+              : "This period could not be loaded, the figures below are from the previous one. "
+            : "The dashboard could not be loaded. "}
+          {err}
+        </div>
+      )}
+      {(body && (
+        <div
+          key={tab}
+          className="dash-body space-y-4"
+          style={{ opacity: fresh ? undefined : 0.5 }}
+          aria-busy={!fresh}
+        >
+          {body}
+        </div>
+      )) ||
+        (!err && (
+          <>
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+              {Array.from({ length: 6 }, (_, i) => (
+                <Skeleton key={i} className="h-[104px] rounded-2xl" />
+              ))}
+            </div>
+            <div className="grid gap-4 xl:grid-cols-[2fr_1fr]">
+              <Skeleton className="h-[340px] rounded-2xl" />
+              <Skeleton className="h-[340px] rounded-2xl" />
+            </div>
+          </>
+        ))}
+    </div>
   );
 }
 
@@ -33994,7 +34185,7 @@ function CustomerChatPage() {
         .limit(150);
       if (t.length >= 2)
         qb = qb.or(
-          `name.ilike.%${t}%,customer_code.ilike.%${t}%,phone.ilike.%${t}%`,
+          `name.ilike.%${t}%,customer_code.ilike.%${t}%,${phoneSearch(t)}`,
         );
       const { data } = await qb;
       if (alive) setDir(data || []);
@@ -34199,7 +34390,7 @@ function CustomerChatPage() {
     const t = q.trim().toLowerCase();
     if (!t) return true;
     const cu = c.customers || {};
-    return [cu.name, cu.customer_code, cu.phone].some((v) =>
+    return [cu.name, cu.customer_code, cu.phone, fmtPhone(cu.phone)].some((v) =>
       String(v || "")
         .toLowerCase()
         .includes(t),
@@ -34736,7 +34927,7 @@ function CustomerChatPage() {
                   >
                     {typing
                       ? "typing…"
-                      : `${chatSeenLabel(cur.customers?.last_seen_at, online.has(cur.customer_id))} · ${[cur.customers?.customer_code && `ID ${cur.customers.customer_code}`, cur.customers?.phone].filter(Boolean).join(" · ")}`}
+                      : `${chatSeenLabel(cur.customers?.last_seen_at, online.has(cur.customer_id))} · ${[cur.customers?.customer_code && `ID ${cur.customers.customer_code}`, fmtPhone(cur.customers?.phone)].filter(Boolean).join(" · ")}`}
                   </p>
                 </div>
                 {cur.rating ? (
@@ -35073,7 +35264,7 @@ function CustomerChatPage() {
                 {[
                   cur.customers?.customer_code &&
                     `ID ${cur.customers.customer_code}`,
-                  cur.customers?.phone,
+                  fmtPhone(cur.customers?.phone),
                 ]
                   .filter(Boolean)
                   .join(" · ")}
@@ -35573,7 +35764,7 @@ function ShipmentLookup() {
             case "customer_name":
               return labelName(r.customer);
             case "phone":
-              return r.customer_phone || r.phone;
+              return fmtPhone(r.customer_phone) || fmtPhone(r.phone);
             case "tk":
               return r.tk;
             default:
@@ -35813,7 +36004,7 @@ function ShipmentLookup() {
       .then(({ data }) => {
         if (!alive) return;
         setHeaderAvatar(data?.[0]?.avatar_url || null);
-        setHeaderPhone(data?.[0]?.phone || "");
+        setHeaderPhone(fmtPhone(data?.[0]?.phone));
       });
     return () => {
       alive = false;
@@ -36092,7 +36283,7 @@ function ShipmentLookup() {
                       >
                         Copy
                       </button>
-                      {c.phone && <span>· {c.phone}</span>}
+                      {fmtPhone(c.phone) && <span>· {fmtPhone(c.phone)}</span>}
                     </div>
                   </div>
                 </div>
@@ -38450,7 +38641,7 @@ function labelPageHtml(d, codes, brand = {}) {
     ${d.shelf ? `<div class="box shelf"><div class="cap">Shelf</div><div class="sv">${e(d.shelf)}</div></div>` : ""}
   </div>
   <div class="who">
-    <div><div class="cap">Customer</div><div class="v">${e(d.name)}</div><div class="v">${e(d.phone)}</div></div>
+    <div><div class="cap">Customer</div><div class="v">${e(d.name)}</div><div class="v">${e(fmtPhone(d.phone))}</div></div>
     <div><div class="cap">Order ID</div><div class="ov">${e(d.orderNo)}</div><div class="sub">${e(d.orderDate)}</div></div>
   </div>
   <div class="scan">${brand.showBarcode !== false ? `<div class="bar">${codes.barcode}</div>` : ""}<div class="tk">${e(d.tk)}</div></div>
@@ -38500,7 +38691,7 @@ function PrintLabelModal({ open, onClose, pkg, custId, custName }) {
   useEffect(() => {
     if (!open || !pkg) return;
     let alive = true;
-    setPhone(pkg.phone || "—");
+    setPhone(fmtPhone(pkg.phone) || "—");
     setOrderDate(pkg.updated_at ? formatIso(pkg.updated_at) : "—");
     // Label date = the day the TK arrived at the destination (first
     // "Arrived Destination" row in status_history).
@@ -38525,7 +38716,9 @@ function PrintLabelModal({ open, onClose, pkg, custId, custName }) {
         .select("phone")
         .eq("id", pkg.customer_id)
         .maybeSingle()
-        .then(({ data }) => alive && data?.phone && setPhone(data.phone));
+        .then(
+          ({ data }) => alive && data?.phone && setPhone(fmtPhone(data.phone)),
+        );
     }
     return () => {
       alive = false;
@@ -48990,7 +49183,7 @@ const CustomerApp = (() => {
     l.id = "cb-cust-font";
     l.rel = "stylesheet";
     l.href =
-      "https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&family=Kantumruy+Pro:wght@400;500;600;700&family=Noto+Sans+Khmer:wght@400;500;600;700&display=swap";
+      "https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Poppins:wght@700;800&family=Kantumruy+Pro:wght@400;500;600;700&family=Noto+Sans+Khmer:wght@400;500;600;700&display=swap";
     document.head.appendChild(l);
   }
   // Fonts are applied PER LANGUAGE by <Provider> (wrapper div below), so the
@@ -48999,9 +49192,12 @@ const CustomerApp = (() => {
   const FONTS = {
     zh: {
       fontFamily:
-        "'PingFang SC','Microsoft YaHei','Noto Sans SC','Noto Sans CJK SC','Hiragino Sans GB','Poppins',system-ui,sans-serif",
+        "'PingFang SC','Microsoft YaHei','Noto Sans SC','Noto Sans CJK SC','Hiragino Sans GB','Hanken Grotesk',system-ui,sans-serif",
     },
-    en: { fontFamily: "'Poppins','Inter',system-ui,sans-serif" },
+    en: {
+      fontFamily:
+        "'Hanken Grotesk','Kantumruy Pro','Noto Sans Khmer',system-ui,sans-serif",
+    },
     km: {
       fontFamily: "'Kantumruy Pro','Noto Sans Khmer',system-ui,sans-serif",
     },
@@ -49981,7 +50177,14 @@ const CustomerApp = (() => {
     const [airShips, setAirShips] = useState([]);
     const [cnOrders, setCnOrders] = useState([]);
     const [addrs, setAddrs] = useState([]);
-    const [branches, setBranches] = useState([]); // Active Cambodia receiving branches
+    const [branches, setBranches] = useState(() => {
+      try {
+        const c = JSON.parse(localStorage.getItem("jz_kh_branches") || "[]");
+        return Array.isArray(c) ? c : [];
+      } catch {
+        return [];
+      }
+    }); // Active Cambodia receiving branches
     const [branchErr, setBranchErr] = useState("");
     const [loading, setLoading] = useState(true);
     const [wallet, setWallet] = useState({ balance: 0, tx: [] });
@@ -50265,6 +50468,7 @@ const CustomerApp = (() => {
             // Land / Sea / Air (shown like a Parse Link Order). Needs the column in
             // the customer_packages view; empty → the card is simply hidden.
             shipMethod: normShipMethod(p.shipping_method),
+            branch: p.dest_branch_code || "",
             weight: Number(p.weight_kg ?? p.weight) || 0,
             shop: shopOf[p.order_no] || p.cargo_type || "—",
             desc: p.product_name || "—",
@@ -50430,7 +50634,13 @@ const CustomerApp = (() => {
         .order("province")
         .order("name");
       setBranchErr(error ? error.message || "error" : "");
+      if (error) return; // keep the last known list
       setBranches(data || []);
+      try {
+        localStorage.setItem("jz_kh_branches", JSON.stringify(data || []));
+      } catch {
+        /* storage unavailable */
+      }
     };
 
     useEffect(() => {
@@ -50593,12 +50803,13 @@ const CustomerApp = (() => {
         );
       // The login email is derived from the digits that were typed at signup,
       // so 012 345 678, +855 12 345 678 and 85512345678 are the SAME customer
-      // but different emails. Try the equivalent forms (as typed first).
+      // but different emails. Try every equivalent form (0xx is by far the commonest).
       const typed = digitsOnly(phone);
       const norm = crNormalizePhone(phone);
       const forms = [typed];
       if (norm && norm.startsWith("855") && norm.length >= 11) {
-        forms.push("0" + norm.slice(3), norm);
+        forms.unshift("0" + norm.slice(3));
+        forms.push(norm, norm.slice(3));
       } else if (norm) {
         forms.push(norm);
       }
@@ -50634,7 +50845,11 @@ const CustomerApp = (() => {
       }
       return null;
     };
-    const signup = async (name, phone, email, pw, refCode) => {
+    const signup = async (name, rawPhone, email, pw, refCode) => {
+      // 69245537, 069245537 and +85569245537 are one number: always register
+      // it in the same form, so the account is found whichever way it is typed.
+      const n = crNormalizePhone(rawPhone);
+      const phone = /^855\d{8,9}$/.test(n) ? `0${n.slice(3)}` : `+${n}`;
       if (!supabase)
         return tr(
           "The service is not connected yet.",
@@ -51252,9 +51467,7 @@ const CustomerApp = (() => {
     const c = customs ? CUSTOMER_STAGE_TONE["Customs Inspection"] : c0;
     const { lang } = useApp();
     return (
-      <span
-        className={`text-[11px] font-semibold px-2.5 py-1 rounded-full whitespace-nowrap shrink-0 ${c}`}
-      >
+      <span className={`jz-st ${c}`}>
         {pickTx(lang, STATUS_TX[l] || [l, l])}
       </span>
     );
@@ -51275,9 +51488,7 @@ const CustomerApp = (() => {
       );
     return (
       <span className="inline-flex items-center gap-1.5">
-        <span
-          className={`text-[11px] font-semibold px-2.5 py-1 rounded-full whitespace-nowrap shrink-0 ${tone}`}
-        >
+        <span className={`jz-st ${tone}`}>
           {pickTx(lang, STATUS_TX[status] || [status, status])}
         </span>
         {partial && (
@@ -51355,6 +51566,46 @@ const CustomerApp = (() => {
       </label>
     );
   };
+  // Phone with the Cambodian flag and +855 in front. The leading 0 is optional.
+  // Starting with "+" (another country) hides the prefix.
+  const PhoneField = ({ label, v, set, ph, ...rest }) => {
+    const foreign = /^\s*\+/.test(v || "");
+    return (
+      <label className="block group">
+        {label && (
+          <span className="text-[13px] font-semibold text-slate-700 mb-1.5 block">
+            {label}
+          </span>
+        )}
+        <span className="flex items-center gap-3 h-12 pr-3.5 rounded-xl bg-slate-50 border border-slate-200 transition-all hover:border-slate-300 focus-within:bg-white focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10">
+          {foreign ? (
+            <span className="w-0.5" aria-hidden="true" />
+          ) : (
+            <span className="flex h-full shrink-0 items-center gap-2 border-r border-slate-200 pl-3.5 pr-3 text-[16px] font-medium text-slate-800">
+              <LangFlag code="km" size={24} />
+              +855
+            </span>
+          )}
+          <input
+            {...rest}
+            type="tel"
+            inputMode="tel"
+            value={v}
+            placeholder={ph}
+            onChange={(e) => {
+              const t = e.target.value.replace(/[^\d\s+-]/g, "").slice(0, 20);
+              // Pasted / auto-filled with the country code: +855 is already shown.
+              const d = t.replace(/\D/g, "");
+              set(
+                /^(00)?8550?\d{8,9}$/.test(d) ? d.replace(/^(00)?855/, "") : t,
+              );
+            }}
+            className="cb-field-input flex-1 min-w-0 h-full text-[16px] text-slate-900 placeholder:text-slate-400"
+          />
+        </span>
+      </label>
+    );
+  };
   const Card = ({ children, className = "", ...p }) => (
     <div
       {...p}
@@ -51380,8 +51631,13 @@ const CustomerApp = (() => {
           </button>
         )}
         {left}
-        <h1 className="font-bold text-lg flex-1">{title}</h1>
-        {right}
+        <h1
+          className={`font-bold text-lg flex-1 min-w-0${back ? " text-center" : ""}`}
+        >
+          {title}
+        </h1>
+        {right ||
+          (back && <span className="w-11 -mr-1 shrink-0" aria-hidden="true" />)}
       </header>
     );
   };
@@ -51574,6 +51830,95 @@ const CustomerApp = (() => {
             >
               {tr("Cancel", "បោះបង់")}
             </button>
+          </div>
+        </div>
+      </div>,
+      document.body,
+    );
+  }
+  // ---------- Company policy ("?" on Shipment Detail) ----------
+  function PolicyButton() {
+    const { tr, lang } = useApp();
+    const company = useSystemSettings()?.company;
+    const [open, setOpen] = useState(false);
+    const doc = company?.policy?.published
+      ? policyForLang(company.policy, lang)
+      : null;
+    if (!doc) return null;
+    return (
+      <>
+        <button
+          type="button"
+          data-haptic
+          onClick={() => setOpen(true)}
+          aria-label={tr("Company policy", "គោលនយោបាយក្រុមហ៊ុន", "公司政策")}
+          className="w-11 h-11 -mr-1 grid place-items-center rounded-full bg-white/15 active:bg-white/30 transition-colors"
+        >
+          <Icons.CircleHelp size={22} />
+        </button>
+        {open && (
+          <PolicySheet
+            doc={doc}
+            company={company}
+            onClose={() => setOpen(false)}
+          />
+        )}
+      </>
+    );
+  }
+  function PolicySheet({ doc, company, onClose }) {
+    const { tr, lang, dark } = useApp();
+    useEffect(() => {
+      const prev = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+      const onKey = (e) => e.key === "Escape" && onClose();
+      window.addEventListener("keydown", onKey);
+      return () => {
+        document.body.style.overflow = prev;
+        window.removeEventListener("keydown", onKey);
+      };
+    }, []); // eslint-disable-line
+    return createPortal(
+      <div
+        lang={lang}
+        className={`jz-customer ${lang === "km" ? "cb-km" : lang === "zh" ? "cb-zh cb-en" : "cb-en"}${dark ? " cb-cust-dark" : ""}`}
+        style={{ ...FONTS[lang], minHeight: 0, background: "transparent" }}
+      >
+        <style>{`@keyframes jzPolUp{from{transform:translateY(100%)}to{transform:none}}@keyframes jzPolFade{from{opacity:0}to{opacity:1}}.jz-pol-bg{animation:jzPolFade .25s ease both}.jz-pol-sheet{animation:jzPolUp .38s cubic-bezier(.22,1,.36,1) both}@keyframes jzPolDown{to{transform:translateY(100%)}}.cb-ghost-out>.jz-pol-bg{animation:none!important}.cb-ghost-out>.jz-pol-bg>.jz-pol-sheet.jz-pol-sheet{animation:jzPolDown .2s cubic-bezier(.4,0,1,1) forwards!important}@media (prefers-reduced-motion:reduce){.jz-pol-bg,.jz-pol-sheet{animation:none}}`}</style>
+        <div
+          className="jz-pol-bg fixed inset-0 bg-slate-900/50 z-[9999] flex items-end justify-center"
+          onClick={onClose}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={
+              doc.title ||
+              tr("Company policy", "គោលនយោបាយក្រុមហ៊ុន", "公司政策")
+            }
+            onClick={(e) => e.stopPropagation()}
+            className="jz-pol-sheet relative flex w-full max-w-md flex-col overflow-hidden rounded-t-[28px] bg-white"
+            style={{
+              height: "calc(100% - env(safe-area-inset-top, 0px) - 44px)",
+            }}
+          >
+            <div className="flex shrink-0 px-4 pt-4 pb-2">
+              <button
+                type="button"
+                autoFocus
+                onClick={onClose}
+                aria-label={tr("Close", "បិទ")}
+                className="w-11 h-11 grid place-items-center rounded-full bg-slate-100 text-slate-700"
+              >
+                <Icons.X size={20} />
+              </button>
+            </div>
+            <div
+              className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+              style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+            >
+              <PolicyDocument doc={doc} company={company} />
+            </div>
           </div>
         </div>
       </div>,
@@ -51779,6 +52124,22 @@ const CustomerApp = (() => {
         );
         return;
       }
+      if (mode === "signup") {
+        const n = crNormalizePhone(f.phone);
+        const okPhone = /^\s*\+(?!855)/.test(f.phone)
+          ? /^\d{8,15}$/.test(n)
+          : /^855[1-9]\d{7,8}$/.test(n);
+        if (!okPhone) {
+          failToast(
+            tr("Check the phone number", "សូមពិនិត្យលេខទូរស័ព្ទ"),
+            tr(
+              "Enter 8 or 9 digits after +855, for example 12 345 678.",
+              "សូមបញ្ចូល 8 ឬ 9 ខ្ទង់ក្រោយ +855 ឧទាហរណ៍ 12 345 678។",
+            ),
+          );
+          return;
+        }
+      }
       if (mode === "login" && !(f.id && f.pw)) {
         failToast(
           tr("Missing information", "ព័ត៌មានមិនគ្រប់គ្រាន់"),
@@ -51955,12 +52316,9 @@ const CustomerApp = (() => {
                 />
               )}
               {mode !== "forgot" && (
-                <Field
-                  icon={Phone}
+                <PhoneField
                   label={tr("Phone number", "លេខទូរស័ព្ទ")}
                   ph={tr("Phone number", "លេខទូរស័ព្ទ")}
-                  type="tel"
-                  inputMode="tel"
                   autoComplete={mode === "login" ? "username" : "tel"}
                   v={mode === "signup" ? f.phone : f.id}
                   set={s(mode === "signup" ? "phone" : "id")}
@@ -52745,7 +53103,11 @@ const CustomerApp = (() => {
   }
   function SeasonalSnow() {
     const ref = useRef(null);
-    const [on, setOn] = useState(jzSnowOn);
+    // Home only: on the other pages the flakes cross the text people read.
+    const { pathname } = useLocation();
+    const home = pathname.replace(/\/+$/, "") === P();
+    const [enabled, setOn] = useState(jzSnowOn);
+    const on = enabled && home;
     useEffect(() => {
       const h = () => setOn(jzSnowOn());
       window.addEventListener("jz-snow-change", h);
@@ -53530,7 +53892,7 @@ const CustomerApp = (() => {
             <Badge n={s.step} customs={!!s.customsAt} />
           </div>
           {s.orderNo && (
-            <p className="text-xs font-semibold text-blue-600 truncate">
+            <p className="text-xs font-medium text-slate-600 truncate">
               {tr("Order ID", "លេខ Order")}: {s.orderNo}
             </p>
           )}
@@ -55001,26 +55363,18 @@ const CustomerApp = (() => {
   }
 
   // ---------- Tracking (customer view: status + dates ONLY) ----------
+  const reachedCache = new Map(); // tk -> stage times, shown at once on the next visit
   function Detail() {
     const { tk } = useParams();
-    const { ships, wallet, payShipping, say, tr, branches } = useApp();
+    const { ships, shipsReady, wallet, payShipping, say, tr, branches } =
+      useApp();
     const nav = useNavigate();
     const feat = useCustomerFeatures();
     const s = ships.find((x) => x.tk === tk);
-    const [khBranch, setKhBranch] = useState("");
-    useEffect(() => {
-      if (!supabase || !tk) return;
-      supabase
-        .from("packages")
-        .select("dest_branch_code")
-        .eq("tk", tk)
-        .maybeSingle()
-        .then(({ data }) => setKhBranch(data?.dest_branch_code || ""));
-    }, [tk]);
     const [confirmPay, setConfirmPay] = useState(false);
     const [paying, setPaying] = useState(false);
     const [payErr, setPayErr] = useState("");
-    const [reached, setReached] = useState(null); // { "Inbound": iso, "Outbound": iso, ... }
+    const [reached, setReached] = useState(() => reachedCache.get(tk) || null); // { "Inbound": iso, "Outbound": iso, ... }
     // Optional "Customs Inspection" step between Outbound Origin and Arrive
     // Destination: shown while flagged, and kept once it has been reached.
     const showCustoms = !!(s?.customsAt || reached?.["Customs Inspection"]);
@@ -55043,13 +55397,14 @@ const CustomerApp = (() => {
         .select("status, reached_at")
         .eq("tk", tk)
         .order("reached_at", { ascending: true }) // latest entry of a stage wins (re-entered after a rollback = new time)
-        .then(({ data }) =>
-          setReached(
-            Object.fromEntries(
-              (data || []).map((r) => [normStep(r.status), r.reached_at]),
-            ),
-          ),
-        );
+        .then(({ data, error }) => {
+          if (error) return;
+          const next = Object.fromEntries(
+            (data || []).map((r) => [normStep(r.status), r.reached_at]),
+          );
+          reachedCache.set(tk, next);
+          setReached(next);
+        });
     }, [tk]);
     if (!s)
       return (
@@ -55058,9 +55413,15 @@ const CustomerApp = (() => {
             title={tr("Shipment Detail", "ព័ត៌មានលម្អិតនៃការដឹកជញ្ជូន")}
             back
           />
-          <p className="text-center text-slate-400 py-16">
-            {tr("No shipment found", "រកមិនឃើញការដឹកជញ្ជូនទេ")}
-          </p>
+          {shipsReady ? (
+            <p className="text-center text-slate-400 py-16">
+              {tr("No shipment found", "រកមិនឃើញការដឹកជញ្ជូនទេ")}
+            </p>
+          ) : (
+            <div className="px-4 pt-4">
+              <ShipRowSkeleton />
+            </div>
+          )}
         </>
       );
     // Same check as the Parse Link Order shipping-fee block.
@@ -55071,44 +55432,16 @@ const CustomerApp = (() => {
         <Top
           title={tr("Shipment Detail", "ព័ត៌មានលម្អិតនៃការដឹកជញ្ជូន")}
           back
+          right={<PolicyButton />}
         />
-        <div className="px-4 pt-4 space-y-4">
-          <CustomerWarehouseCard
-            code={khBranch}
-            branches={branches}
-            tr={tr}
-            Card={Card}
-            shipMethod={s.shipMethod}
-          />
-          <Card className="p-4">
-            <div className="flex items-center gap-3">
-              <Icon i={Package} />
-              <div className="flex-1 min-w-0">
-                <b className="break-all">{s.tk}</b>
-                {s.orderNo && (
-                  <p className="text-xs font-semibold text-blue-600">
-                    {tr("Order ID", "លេខ Order")}: {s.orderNo}
-                  </p>
-                )}
-                <p className="text-[13px] text-slate-500">
-                  {tr("Shop", "ហាង")}: {s.shop} · {s.desc}
-                </p>
-              </div>
+        <div className="jz-detail px-4 pt-3 pb-4 space-y-3">
+          <Card className="jz-dc">
+            <div className="jz-dt">
+              <b className="break-all">{s.tk}</b>
               <Badge n={s.step} customs={!!s.customsAt} />
             </div>
-            <OrderProgress n={s.step} className="mt-3" />
-            {(() => {
-              const last = reached
-                ? Object.values(reached).filter(Boolean).sort().pop()
-                : null;
-              return last ? (
-                <p className="text-[11px] text-slate-400 mt-1.5">
-                  {tr("Last update", "ធ្វើបច្ចុប្បន្នភាពចុងក្រោយ")}:{" "}
-                  {fmtStamp(last)}
-                </p>
-              ) : null;
-            })()}
-            <div className="grid grid-cols-2 gap-2 mt-3">
+            <OrderProgress n={s.step} className="mt-1" />
+            <div className="jz-da">
               <button
                 type="button"
                 onClick={async () => {
@@ -55116,64 +55449,83 @@ const CustomerApp = (() => {
                   if (ok)
                     say(tr("Tracking number copied", "បានចម្លងលេខតាមដាន"));
                 }}
-                className="h-10 rounded-xl border border-slate-200 bg-white text-slate-700 text-[13px] font-semibold flex items-center justify-center gap-1.5 active:bg-slate-50"
               >
-                <Icons.Copy size={15} /> {tr("Copy TK", "ចម្លង TK")}
+                <Icons.Copy size={16} /> {tr("Copy TK", "ចម្លង TK")}
               </button>
               <button
                 type="button"
                 onClick={() => nav(P("/chat?tk=" + encodeURIComponent(s.tk)))}
-                className="h-10 rounded-xl bg-orange-500 text-white text-[13px] font-semibold flex items-center justify-center gap-1.5 active:scale-[.98]"
               >
-                <Icons.MessageCircle size={15} />{" "}
+                <Icons.MessageCircle size={16} />{" "}
                 {tr("Ask about this", "សួរអំពីកញ្ចប់នេះ")}
               </button>
             </div>
           </Card>
+          <CustomerWarehouseCard
+            code={s.branch}
+            branches={branches}
+            tr={tr}
+            Card={Card}
+            shipMethod={s.shipMethod}
+            showEmpty
+          />
           <ShipmentPhotosCard tk={s.tk} tr={tr} Card={Card} />
-          <Card className="p-5">
-            <h2 className="font-bold mb-3">
-              {tr("Order Information", "ព័ត៌មាន Order")}
-            </h2>
-            <div className="space-y-2 text-sm">
-              {s.orderNo && (
-                <CnPriceRow
-                  label={tr("Order ID", "លេខ Order")}
-                  value={s.orderNo}
-                />
-              )}
-              <CnPriceRow
-                label={tr("Tracking Number", "លេខតាមដាន")}
-                value={s.tk}
+          <DetailCard
+            Card={Card}
+            title={tr("Order Information", "ព័ត៌មាន Order")}
+            icon={Package}
+          >
+            {s.orderNo && (
+              <DetailRow
+                label={tr("Order ID", "លេខ Order")}
+                value={s.orderNo}
               />
-              {s.desc && s.desc !== "—" && (
-                <CnPriceRow label={tr("Product", "ទំនិញ")} value={s.desc} />
-              )}
-              {s.weight > 0 && (
-                <CnPriceRow
-                  label={tr("Weight", "ទម្ងន់")}
-                  value={`${s.weight} kg`}
-                />
-              )}
-              <CnPriceRow
-                label={tr("Shipped", "ថ្ងៃផ្ញើ")}
-                value={fmtDate(s.createdAt)}
+            )}
+            {s.shop && s.shop !== "—" && (
+              <DetailRow label={tr("Shop", "ហាង")} value={s.shop} />
+            )}
+            {s.desc && s.desc !== "—" && (
+              <DetailRow label={tr("Product", "ទំនិញ")} value={s.desc} />
+            )}
+            {s.weight > 0 && (
+              <DetailRow
+                label={tr("Weight", "ទម្ងន់")}
+                value={`${s.weight} kg`}
               />
-            </div>
-            <div className="mt-3 pt-3 border-t border-slate-100 text-sm">
-              {s.fee?.total > 0 ? (
-                <>
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-slate-700 font-semibold">
-                      {tr("Shipping Fee (Cambodia)", "ថ្លៃដឹកជញ្ជូន (កម្ពុជា)")}
-                    </span>
-                    <span className="flex items-center gap-2">
-                      <b>{money(s.fee.total)}</b>
-                      <CnPaymentBadge
-                        status={s.fee.state === "paid" ? "Paid" : "Unpaid"}
-                      />
-                    </span>
-                  </div>
+            )}
+            <DetailRow
+              label={tr("Shipped", "ថ្ងៃផ្ញើ")}
+              value={fmtDate(s.createdAt)}
+            />
+          </DetailCard>
+          <DetailCard
+            Card={Card}
+            title={tr("Payment Information", "ព័ត៌មានបង់ប្រាក់")}
+            icon={Icons.Wallet}
+          >
+            {s.fee?.total > 0 ? (
+              <>
+                <DetailRow
+                  strong
+                  label={tr(
+                    "Shipping Fee (Cambodia)",
+                    "ថ្លៃដឹកជញ្ជូន (កម្ពុជា)",
+                  )}
+                  value={
+                    <DetailPay
+                      amount={s.fee.total}
+                      state={
+                        s.fee.state === "paid"
+                          ? "paid"
+                          : s.fee.payable
+                            ? "due"
+                            : "wait"
+                      }
+                      tr={tr}
+                    />
+                  }
+                />
+                <div className="jz-dx">
                   {feat("pay_shipping") && s.fee.state === "due" && (
                     <>
                       {!s.fee.payable ? (
@@ -55216,19 +55568,19 @@ const CustomerApp = (() => {
                       )}
                     </>
                   )}
-                </>
-              ) : (
-                <p className="text-xs text-slate-500">
-                  {tr(
-                    "Shipping fee will be shown here once it is set.",
-                    "ថ្លៃដឹកជញ្ជូននឹងបង្ហាញនៅទីនេះ នៅពេលវាត្រូវបានកំណត់។",
-                  )}
-                </p>
-              )}
-            </div>
-          </Card>
+                </div>
+              </>
+            ) : (
+              <p className="jz-dn is-top">
+                {tr(
+                  "Shipping fee will be shown here once it is set.",
+                  "ថ្លៃដឹកជញ្ជូននឹងបង្ហាញនៅទីនេះ នៅពេលវាត្រូវបានកំណត់។",
+                )}
+              </p>
+            )}
+          </DetailCard>
           <ShipmentInsuranceCard tk={s.tk} />
-          <Card className="p-5">
+          <Card className="p-4">
             <style>{`
               @keyframes cbStepIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
               @keyframes cbLineGrow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
@@ -55236,7 +55588,7 @@ const CustomerApp = (() => {
               @keyframes cbPulse{0%{box-shadow:0 0 0 0 rgba(244,124,32,.4)}70%{box-shadow:0 0 0 10px rgba(244,124,32,0)}100%{box-shadow:0 0 0 0 rgba(244,124,32,0)}}
               @media (prefers-reduced-motion: reduce){.cb-anim{animation:none!important;opacity:1!important;transform:none!important}}
             `}</style>
-            <h2 className="font-bold mb-4">
+            <h2 className="jz-dc-h !min-h-0 mb-4">
               {tr("Tracking Status", "ស្ថានភាពតាមដាន")}
             </h2>
             {trackSteps.map(([en, km], i) => {
@@ -58359,7 +58711,7 @@ const CustomerApp = (() => {
                     )}
                   </div>
                   <p className="text-sm font-medium">{a.name}</p>
-                  <p className="text-xs text-slate-500">{a.phone}</p>
+                  <p className="text-xs text-slate-500">{fmtPhone(a.phone)}</p>
                   <p className="text-xs text-slate-500 mt-1">
                     {[a.addr, a.commune, a.district, a.province]
                       .filter(Boolean)
@@ -59438,7 +59790,7 @@ const CustomerApp = (() => {
         name: "apple-mobile-web-app-title",
         content: "Jen-Z Express",
       });
-      add("meta", { name: "theme-color", content: "#f3f6fb" });
+      add("meta", { name: "theme-color", content: "#f5f5f6" });
       // notch / home-indicator safe areas when opened as an app
       const vp = document.querySelector('meta[name="viewport"]');
       const oldVp = vp?.getAttribute("content");
@@ -60115,7 +60467,7 @@ const CustomerApp = (() => {
       [
         Icons.Phone,
         tr("Phone Number", "លេខទូរស័ព្ទ"),
-        me.phone || "—",
+        fmtPhone(me.phone) || "—",
         null,
         tr("Contact support to change", "ទាក់ទងផ្នែកជំនួយដើម្បីប្តូរ"),
       ],
@@ -61812,61 +62164,59 @@ const CustomerApp = (() => {
     Approved: ["Insured", "មានធានារ៉ាប់រង", "bg-emerald-100 text-emerald-700"],
     Rejected: ["Rejected", "បានបដិសេធ", "bg-red-100 text-red-700"],
   };
+  const insStateCache = new Map(); // tk -> last state, so re-opening a parcel does not flash
   function ShipmentInsuranceCard({ tk }) {
     const { tr, wallet } = useApp();
     const nav = useNavigate();
-    const [st, setSt] = useState(null);
+    const [st, setSt] = useState(() => insStateCache.get(tk) || null);
     useEffect(() => {
       if (!supabase || !tk) return;
       supabase
         .rpc("customer_insurance_state", { p_tk: tk })
-        .then(({ data }) => setSt(data || { eligible: false, request: null }));
+        .then(({ data }) => {
+          const next = data || { eligible: false, request: null };
+          insStateCache.set(tk, next);
+          setSt(next);
+        });
     }, [tk]);
     if (!st) return null;
     const r = st.request;
     if (!st.eligible && !r) return null;
     const tone = r ? INS_STATUS[r.status] : null;
     return (
-      <Card className="p-5">
-        <div className="flex items-center gap-2">
-          <span className="grid h-9 w-9 place-items-center rounded-xl bg-emerald-50 text-emerald-600">
-            <Icons.ShieldCheck size={20} />
-          </span>
-          <h2 className="font-bold flex-1">
-            {tr("Shipment insurance", "ធានារ៉ាប់រងដឹកជញ្ជូន")}
-          </h2>
-          {tone && r.status !== "Rejected" && (
-            <span
-              className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold ${tone[2]}`}
-            >
-              {tr(tone[0], tone[1])}
-            </span>
-          )}
-        </div>
+      <DetailCard
+        Card={Card}
+        title={tr("Shipment insurance", "ធានារ៉ាប់រងដឹកជញ្ជូន")}
+        icon={Icons.ShieldCheck}
+      >
         {r && r.status !== "Rejected" && (
-          <div className="mt-3 space-y-1.5 text-sm">
-            <div className="flex justify-between">
-              <span className="text-slate-500">
-                {tr("Goods value", "តម្លៃទំនិញ")}
-              </span>
-              <b>{money(r.declared_value)}</b>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-500">
-                {tr(
-                  `Insurance fee (${Number(r.rate)}%)`,
-                  `ថ្លៃធានារ៉ាប់រង (${Number(r.rate)}%)`,
-                )}
-              </span>
-              <b>{money(r.fee)}</b>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-500">
-                {tr("Category", "ប្រភេទទំនិញ")}
-              </span>
-              <b>{r.category}</b>
-            </div>
-            <p className="pt-1 text-xs text-slate-500">
+          <div>
+            <DetailRow
+              label={tr("Status", "ស្ថានភាព")}
+              value={
+                <span
+                  className={`jz-dp ${r.status === "Approved" ? "is-ok" : "is-now"}`}
+                >
+                  {tr(tone[0], tone[1])}
+                </span>
+              }
+            />
+            <DetailRow
+              label={tr("Goods value", "តម្លៃទំនិញ")}
+              value={money(r.declared_value)}
+            />
+            <DetailRow
+              label={tr(
+                `Insurance fee (${Number(r.rate)}%)`,
+                `ថ្លៃធានារ៉ាប់រង (${Number(r.rate)}%)`,
+              )}
+              value={money(r.fee)}
+            />
+            <DetailRow
+              label={tr("Category", "ប្រភេទទំនិញ")}
+              value={r.category}
+            />
+            <p className="jz-dn">
               {r.status === "Pending"
                 ? tr(
                     "The fee is charged from your wallet when we approve. Please keep enough balance.",
@@ -61880,7 +62230,7 @@ const CustomerApp = (() => {
           </div>
         )}
         {r?.status === "Rejected" && (
-          <p className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-700">
+          <p className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">
             {tr(
               "Your last request was rejected",
               "សំណើមុនរបស់អ្នកត្រូវបានបដិសេធ",
@@ -61890,7 +62240,7 @@ const CustomerApp = (() => {
         )}
         {st.eligible && (
           <>
-            <p className="mt-3 text-sm text-slate-600">
+            <p className="text-sm text-slate-600">
               {tr(
                 "Your parcel is being inspected. Protect it with insurance — only 1.5% of the goods value.",
                 "អីវ៉ាន់របស់អ្នកកំពុងត្រូវបានត្រួតពិនិត្យ។ ទិញធានារ៉ាប់រង — ត្រឹមតែ 1.5% នៃតម្លៃទំនិញ។",
@@ -61898,14 +62248,14 @@ const CustomerApp = (() => {
             </p>
             <Btn
               data-haptic
-              className="mt-3"
+              className="mt-3 mb-4"
               onClick={() => nav(P(`/insurance/new/${encodeURIComponent(tk)}`))}
             >
               {tr("Buy insurance", "ទិញធានារ៉ាប់រង")}
             </Btn>
           </>
         )}
-      </Card>
+      </DetailCard>
     );
   }
   function InsuranceNewPage() {
@@ -63316,6 +63666,7 @@ const CustomerApp = (() => {
     const [walletPayBusy, setWalletPayBusy] = useState(false);
     const [walletPayError, setWalletPayError] = useState("");
     const [parcels, setParcels] = useState(cached?.parcels || []);
+    const [weightKg, setWeightKg] = useState(cached?.weightKg || 0);
     const [priceExtra, setPriceExtra] = useState(cached?.priceExtra ?? null);
     const [shipMethod, setShipMethod] = useState(cached?.shipMethod || "");
     const [khBranch, setKhBranch] = useState(cached?.khBranch || "");
@@ -63497,6 +63848,22 @@ const CustomerApp = (() => {
         });
         setParcels(parcelRows);
         snap.parcels = parcelRows;
+        if (pk?.length) {
+          const { data: wt } = await supabase
+            .from("customer_packages")
+            .select("tk,weight_kg")
+            .in(
+              "tk",
+              pk.map((x) => x.tk),
+            );
+          const kg =
+            Math.round(
+              (wt || []).reduce((n, x) => n + (Number(x.weight_kg) || 0), 0) *
+                1000,
+            ) / 1000;
+          setWeightKg(kg);
+          snap.weightKg = kg;
+        }
         cnDetailCache.set(key, { ...cnDetailCache.get(key), ...snap });
       } else {
         setHistory([]);
@@ -63660,35 +64027,20 @@ const CustomerApp = (() => {
       cnNormalizeStatus(row.status) === "Refund Order";
 
     return (
-      <div className="min-h-screen bg-slate-50 px-4 pt-5 pb-8">
-        <div className="max-w-md mx-auto space-y-4 cb-fade-in">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => nav(P("/cn-orders"))}
-              className="w-10 h-10 rounded-xl bg-white border border-slate-100 grid place-items-center"
-            >
-              <ChevronLeft size={20} />
-            </button>
-            <div className="min-w-0">
-              <h1 className="font-bold text-lg truncate">{row.order_id}</h1>
-              <p className="text-xs text-slate-500">
-                {tr("Parse Link Order", "ការបញ្ជាទិញពីចិន")} ·{" "}
-                {cnOrderTypeLabel(row.order_type)}
-              </p>
-            </div>
-          </div>
-
-          <Card className="p-4">
-            <div className="flex items-center justify-between gap-3">
+      <>
+        <Top
+          title={tr("Order Detail", "ព័ត៌មានលម្អិត Order")}
+          back
+          onBack={() => nav(P("/cn-orders"))}
+        />
+        <div className="jz-detail px-4 pt-3 pb-4 space-y-3 cb-fade-in">
+          <Card className="jz-dc">
+            <div className="jz-dt">
+              <b className="break-all">{row.order_id}</b>
               <CnCustomerBadge
                 status={cnCustomerDisplayStatus(row)}
                 cancelled={cnIsCancelledUnpaid(row)}
               />
-              <span className="text-[11px] text-slate-400">
-                {tr("Updated", "ធ្វើបច្ចុប្បន្នភាព")}:{" "}
-                {fmtDate(row.updated_at || row.created_at)}
-              </span>
             </div>
             {(() => {
               const flow = [
@@ -63703,36 +64055,10 @@ const CustomerApp = (() => {
               ];
               const fi = flow.indexOf(cnCustomerDisplayStatus(row));
               return fi >= 0 ? (
-                <OrderProgress n={fi} total={flow.length} className="mt-3" />
+                <OrderProgress n={fi} total={flow.length} className="mt-1" />
               ) : null;
             })()}
-            {row.order_type !== "direct" && !priceVoid && (
-              <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
-                <div className="rounded-xl bg-slate-50 px-3 py-2">
-                  <p className="text-[11px] text-slate-500">
-                    {tr("Total", "សរុប")}
-                  </p>
-                  <b>{money(priceGrand)}</b>
-                </div>
-                <div
-                  className={`rounded-xl px-3 py-2 ${priceRemain > 0 ? "bg-red-50" : "bg-emerald-50"}`}
-                >
-                  <p className="text-[11px] text-slate-500">
-                    {tr("Remaining", "នៅសល់")}
-                  </p>
-                  <b
-                    className={
-                      priceRemain > 0 ? "text-red-600" : "text-emerald-600"
-                    }
-                  >
-                    {priceRemain > 0
-                      ? money(priceRemain)
-                      : tr("Paid", "បានបង់")}
-                  </b>
-                </div>
-              </div>
-            )}
-            <div className="grid grid-cols-2 gap-2 mt-3">
+            <div className="jz-da">
               <button
                 type="button"
                 onClick={async () => {
@@ -63744,18 +64070,16 @@ const CustomerApp = (() => {
                       row.order_id,
                     );
                 }}
-                className="h-10 rounded-xl border border-slate-200 bg-white text-slate-700 text-[13px] font-semibold flex items-center justify-center gap-1.5 active:bg-slate-50"
               >
-                <Icons.Copy size={15} /> {tr("Copy ID", "ចម្លងលេខ")}
+                <Icons.Copy size={16} /> {tr("Copy ID", "ចម្លងលេខ")}
               </button>
               <button
                 type="button"
                 onClick={() =>
                   nav(P("/chat?cn=" + encodeURIComponent(row.order_id)))
                 }
-                className="h-10 rounded-xl bg-orange-500 text-white text-[13px] font-semibold flex items-center justify-center gap-1.5 active:scale-[.98]"
               >
-                <Icons.MessageCircle size={15} />{" "}
+                <Icons.MessageCircle size={16} />{" "}
                 {tr("Ask about this", "សួរអំពី Order នេះ")}
               </button>
             </div>
@@ -63778,195 +64102,286 @@ const CustomerApp = (() => {
             Card={Card}
           />
 
-          {parcels.length > 0 && (
-            <Card className="p-4">
-              <h2 className="font-bold text-slate-900">
-                {tr("China Tracking / Parcels", "លេខតាមដានក្នុងប្រទេសចិន")}
-              </h2>
-              <div className="mt-3 divide-y divide-slate-100 text-sm">
-                {parcels.map((x) => (
-                  <div
-                    key={x.tracking}
-                    className="py-2 flex items-center justify-between gap-3"
-                  >
-                    <b className="font-mono text-slate-900 break-all">
-                      {x.tracking}
-                    </b>
-                    {/* TK stage names are staff-only; show the customer name. */}
-                    <CnCustomerBadge
-                      status={cnOrderTableStatus({
-                        status:
-                          TK_TO_CN_STATUS[String(x.status || "").trim()] ||
-                          x.status,
-                        order_type: "direct",
-                      })}
-                    />
-                  </div>
-                ))}
-              </div>
-            </Card>
-          )}
-
-          {(row.order_type !== "direct" || shipFees.length > 0) && (
-            <Card className="p-5">
-              <h2 className="font-bold mb-3">
-                {tr("Order Price Information", "ព័ត៌មានតម្លៃ Order")}
-              </h2>
-              <div className="space-y-2 text-sm">
-                <CnPriceRow
-                  label={tr("Quantity", "ចំនួន")}
-                  value={`${priceQty} ${tr("Items", "មុខ")}`}
-                />
-                {row.order_type !== "direct" && (
+          <DetailCard
+            Card={Card}
+            title={tr("Order Information", "ព័ត៌មាន Order")}
+            icon={Package}
+          >
+            <DetailRow
+              label={tr("Order Type", "ប្រភេទ Order")}
+              value={cnOrderTypeLabel(row.order_type)}
+            />
+            {parcels.map((x, i) => (
+              <DetailRow
+                key={x.tracking}
+                label={`${tr("Tracking Number", "លេខតាមដាន")}${parcels.length > 1 ? ` ${i + 1}` : ""}`}
+                value={
                   <>
-                    <CnPriceRow
-                      label={tr("Product price", "តម្លៃទំនិញ")}
-                      value={money(priceGoods)}
-                    />
-                    {priceDom > 0 && (
-                      <CnPriceRow
-                        label={tr("China shipping", "ថ្លៃដឹកក្នុងប្រទេសចិន")}
-                        value={money(priceDom)}
-                      />
-                    )}
-                    {priceAddl > 0 && (
-                      <CnPriceRow
-                        label={tr("Additional services", "សេវាបន្ថែម")}
-                        value={money(priceAddl)}
-                      />
-                    )}
-                    {priceSvc > 0 && (
-                      <CnPriceRow
-                        label={tr("Service fee", "ថ្លៃសេវា")}
-                        value={money(priceSvc)}
-                      />
+                    <span className="break-all">{x.tracking}</span>
+                    {/* TK stage names are staff-only; show the customer name. */}
+                    {parcels.length > 1 && (
+                      <span className="block mt-1">
+                        <CnCustomerBadge
+                          status={cnOrderTableStatus({
+                            status:
+                              TK_TO_CN_STATUS[String(x.status || "").trim()] ||
+                              x.status,
+                            order_type: "direct",
+                          })}
+                        />
+                      </span>
                     )}
                   </>
-                )}
-              </div>
+                }
+              />
+            ))}
+            {weightKg > 0 && (
+              <DetailRow
+                label={tr("Weight", "ទម្ងន់")}
+                value={`${weightKg} kg`}
+              />
+            )}
+            <DetailRow
+              label={tr("Order Date", "ថ្ងៃបញ្ជាទិញ")}
+              value={fmtDate(row.created_at)}
+            />
+          </DetailCard>
 
+          {(row.order_type !== "direct" || shipFees.length > 0) && (
+            <DetailCard
+              Card={Card}
+              title={tr("Order Price Information", "ព័ត៌មានតម្លៃ Order")}
+              icon={Icons.ReceiptText}
+            >
+              {row.order_type !== "direct" && (
+                <>
+                  <DetailRow
+                    label={`${tr("Product price", "តម្លៃទំនិញ")} (${priceQty})`}
+                    value={money(priceGoods)}
+                  />
+                  {priceDom > 0 && (
+                    <DetailRow
+                      label={tr("China shipping", "ថ្លៃដឹកក្នុងប្រទេសចិន")}
+                      value={money(priceDom)}
+                    />
+                  )}
+                  {priceAddl > 0 && (
+                    <DetailRow
+                      label={tr("Additional services", "សេវាបន្ថែម")}
+                      value={money(priceAddl)}
+                    />
+                  )}
+                  {priceSvc > 0 && (
+                    <DetailRow
+                      label={tr("Service fee", "ថ្លៃសេវា")}
+                      value={money(priceSvc)}
+                    />
+                  )}
+                </>
+              )}
               {shipFees.length > 0 && (
-                <div className="mt-3 pt-3 border-t border-slate-100">
-                  <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-slate-500">
-                    <Icons.Truck size={14} className="text-blue-600" />
-                    {tr("Shipping Fee (Cambodia)", "ថ្លៃដឹកជញ្ជូន (កម្ពុជា)")}
-                  </p>
-                  <div className="divide-y divide-slate-100 text-sm">
-                    {shipFees.map((r) => {
-                      const canPay =
-                        Number(wallet?.balance || 0) + 0.005 >= r.fee.due;
-                      return (
-                        <div key={r.tk} className="py-3">
-                          <div className="flex items-center justify-between gap-3">
-                            <b className="font-mono text-slate-900 break-all">
-                              {r.tk}
-                            </b>
-                            <span className="flex items-center gap-2">
-                              <b>{money(r.fee.total)}</b>
-                              <CnPaymentBadge
-                                status={
-                                  r.fee.state === "paid" ? "Paid" : "Unpaid"
-                                }
-                              />
-                            </span>
+                <DetailRow
+                  label={tr(
+                    "Shipping Fee (Cambodia)",
+                    "ថ្លៃដឹកជញ្ជូន (កម្ពុជា)",
+                  )}
+                  value={money(shipTotalUsd)}
+                />
+              )}
+              <DetailRow
+                strong
+                label={tr("Grand Total", "សរុបទាំងអស់")}
+                value={money(priceGrand)}
+              />
+              {pricePaid > 0.005 && priceRemain > 0.005 && !priceVoid && (
+                <DetailRow
+                  label={tr("Remaining", "នៅសល់")}
+                  value={<b className="text-red-600">{money(priceRemain)}</b>}
+                />
+              )}
+            </DetailCard>
+          )}
+          {(row.order_type !== "direct" || shipFees.length > 0) && (
+            <DetailCard
+              Card={Card}
+              title={tr("Payment Information", "ព័ត៌មានបង់ប្រាក់")}
+              icon={Icons.Wallet}
+            >
+              {row.order_type !== "direct" && (
+                <>
+                  <DetailRow
+                    strong
+                    label={tr("Product order", "ថ្លៃទំនិញ")}
+                    sub={
+                      cnIsCancelledUnpaid(row)
+                        ? tr("Order cancelled", "Order បានបោះបង់")
+                        : [
+                            !waitingPayment &&
+                              Number(row.amount_paid_usd || 0) > 0 &&
+                              row.paid_at &&
+                              formatDbTimestamp(row.paid_at),
+                            !waitingPayment && row.payment_method,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")
+                    }
+                    value={
+                      cnIsCancelledUnpaid(row) ? (
+                        money(row.total_due_usd)
+                      ) : (
+                        <DetailPay
+                          amount={row.total_due_usd}
+                          state={
+                            priceVoid
+                              ? "refunded"
+                              : String(
+                                    row.payment_status || "",
+                                  ).toLowerCase() === "paid" ||
+                                  (Number(row.total_due_usd) > 0 &&
+                                    cnOutstanding <= 0.005)
+                                ? "paid"
+                                : waitingPayment
+                                  ? "due"
+                                  : "wait"
+                          }
+                          tr={tr}
+                        />
+                      )
+                    }
+                  />
+                  <div className="jz-dx">
+                    {!priceVoid &&
+                      Number(row.amount_paid_usd || 0) > 0.005 &&
+                      cnOutstanding > 0.005 && (
+                        <p className="text-xs text-slate-500">
+                          {tr("Paid", "បានបង់")}: {money(row.amount_paid_usd)}
+                        </p>
+                      )}
+                    {waitingPayment && (
+                      <div className="space-y-1 text-sm">
+                        <div className="flex justify-between gap-3">
+                          <span className="text-slate-500">
+                            {tr("Amount due", "ទឹកប្រាក់ត្រូវបង់")}
+                          </span>
+                          <b className="text-red-600">{money(cnOutstanding)}</b>
+                        </div>
+                        <div className="flex justify-between gap-3">
+                          <span className="text-slate-500">
+                            {tr("My wallet", "កាបូបរបស់ខ្ញុំ")}
+                          </span>
+                          <b className={walletCanPay ? "" : "text-red-600"}>
+                            {money(wallet?.balance || 0)}
+                          </b>
+                        </div>
+                      </div>
+                    )}
+                    {waitingPayment && canPayCnOrder && (
+                      <>
+                        {!walletCanPay && (
+                          <p className="mt-3 rounded-xl bg-amber-50 text-amber-700 text-xs px-3 py-2.5">
+                            {tr(
+                              `Your wallet balance is not enough. You need ${money(cnOutstanding - Number(wallet?.balance || 0))} more — please top up your wallet with our staff, then come back to pay.`,
+                              `សមតុល្យកាបូបរបស់អ្នកមិនគ្រប់គ្រាន់ទេ។ អ្នកត្រូវការបន្ថែម ${money(cnOutstanding - Number(wallet?.balance || 0))} — សូមបញ្ចូលទឹកប្រាក់ក្នុងកាបូបជាមួយបុគ្គលិក រួចត្រឡប់មកបង់ម្តងទៀត។`,
+                            )}
+                          </p>
+                        )}
+                        {walletPayError && (
+                          <p
+                            role="alert"
+                            className="mt-2 text-xs font-semibold text-red-600"
+                          >
+                            {walletPayError}
+                          </p>
+                        )}
+                      </>
+                    )}
+                    {waitingPayment && !canPayCnOrder && (
+                      <p className="mt-3 rounded-xl bg-slate-50 text-slate-600 text-xs px-3 py-2.5">
+                        {tr(
+                          "Wallet payment for Parse Link orders is currently disabled. Please contact staff for assistance.",
+                          "ការបង់ប្រាក់ Parse Link Order ពី Wallet ត្រូវបានបិទ។ សូមទាក់ទងបុគ្គលិកសម្រាប់ជំនួយ។",
+                        )}
+                      </p>
+                    )}
+                  </div>
+                </>
+              )}
+              {shipFees.map((r) => {
+                const canPay =
+                  Number(wallet?.balance || 0) + 0.005 >= r.fee.due;
+                return (
+                  <React.Fragment key={r.tk}>
+                    <DetailRow
+                      strong
+                      label={tr("Shipping Fee", "ថ្លៃដឹកជញ្ជូន")}
+                      sub={r.tk}
+                      value={
+                        <DetailPay
+                          amount={r.fee.total}
+                          state={
+                            r.fee.state === "paid"
+                              ? "paid"
+                              : r.payable
+                                ? "due"
+                                : "wait"
+                          }
+                          tr={tr}
+                        />
+                      }
+                    />
+                    <div className="jz-dx">
+                      {r.fee.state === "due" && !r.payable && (
+                        <p className="mt-2 rounded-xl bg-slate-50 text-slate-500 text-xs px-3 py-2.5">
+                          {tr(
+                            "Payment is not open yet. We will request the shipping payment soon — you can pay it here once requested.",
+                            "ការបង់ប្រាក់មិនទាន់បើកទេ។ យើងនឹងស្នើសុំការបង់ថ្លៃដឹកក្នុងពេលឆាប់ៗ — អ្នកអាចបង់នៅទីនេះបន្ទាប់ពីមានការស្នើសុំ។",
+                          )}
+                        </p>
+                      )}
+                      {r.fee.state === "due" && r.payable && (
+                        <div className="mt-2">
+                          <div className="flex justify-between gap-3 text-xs text-slate-500">
+                            <span>{tr("Amount due", "ទឹកប្រាក់ត្រូវបង់")}</span>
+                            <b className="text-red-600">{money(r.fee.due)}</b>
                           </div>
-                          {r.fee.state === "due" && !r.payable && (
-                            <p className="mt-2 rounded-xl bg-slate-50 text-slate-500 text-xs px-3 py-2.5">
+                          <div className="flex justify-between gap-3 text-xs text-slate-500 mt-1">
+                            <span>{tr("My wallet", "កាបូបរបស់ខ្ញុំ")}</span>
+                            <b
+                              className={
+                                canPay ? "text-slate-900" : "text-red-600"
+                              }
+                            >
+                              {money(wallet?.balance || 0)}
+                            </b>
+                          </div>
+                          {!canPay && (
+                            <p className="mt-2 rounded-xl bg-amber-50 text-amber-700 text-xs px-3 py-2.5">
                               {tr(
-                                "Payment is not open yet. We will request the shipping payment soon — you can pay it here once requested.",
-                                "ការបង់ប្រាក់មិនទាន់បើកទេ។ យើងនឹងស្នើសុំការបង់ថ្លៃដឹកក្នុងពេលឆាប់ៗ — អ្នកអាចបង់នៅទីនេះបន្ទាប់ពីមានការស្នើសុំ។",
+                                `Your wallet balance is not enough. You need ${money(r.fee.due - Number(wallet?.balance || 0))} more — please top up your wallet with our staff, then come back to pay.`,
+                                `សមតុល្យកាបូបរបស់អ្នកមិនគ្រប់គ្រាន់ទេ។ អ្នកត្រូវការបន្ថែម ${money(r.fee.due - Number(wallet?.balance || 0))} — សូមបញ្ចូលទឹកប្រាក់ក្នុងកាបូបជាមួយបុគ្គលិក រួចត្រឡប់មកបង់ម្តងទៀត។`,
                               )}
                             </p>
                           )}
-                          {r.fee.state === "due" && r.payable && (
-                            <div className="mt-2">
-                              <div className="flex justify-between gap-3 text-xs text-slate-500">
-                                <span>
-                                  {tr("Amount due", "ទឹកប្រាក់ត្រូវបង់")}
-                                </span>
-                                <b className="text-red-600">
-                                  {money(r.fee.due)}
-                                </b>
-                              </div>
-                              <div className="flex justify-between gap-3 text-xs text-slate-500 mt-1">
-                                <span>{tr("My wallet", "កាបូបរបស់ខ្ញុំ")}</span>
-                                <b
-                                  className={
-                                    canPay ? "text-slate-900" : "text-red-600"
-                                  }
-                                >
-                                  {money(wallet?.balance || 0)}
-                                </b>
-                              </div>
-                              {!canPay && (
-                                <p className="mt-2 rounded-xl bg-amber-50 text-amber-700 text-xs px-3 py-2.5">
-                                  {tr(
-                                    `Your wallet balance is not enough. You need ${money(r.fee.due - Number(wallet?.balance || 0))} more — please top up your wallet with our staff, then come back to pay.`,
-                                    `សមតុល្យកាបូបរបស់អ្នកមិនគ្រប់គ្រាន់ទេ។ អ្នកត្រូវការបន្ថែម ${money(r.fee.due - Number(wallet?.balance || 0))} — សូមបញ្ចូលទឹកប្រាក់ក្នុងកាបូបជាមួយបុគ្គលិក រួចត្រឡប់មកបង់ម្តងទៀត។`,
-                                  )}
-                                </p>
-                              )}
-                            </div>
-                          )}
                         </div>
-                      );
-                    })}
-                  </div>
-                  {shipPayError && (
-                    <p
-                      role="alert"
-                      className="mt-2 text-xs font-semibold text-red-600"
-                    >
-                      {shipPayError}
-                    </p>
-                  )}
-                </div>
+                      )}
+                    </div>
+                  </React.Fragment>
+                );
+              })}
+              {shipPayError && (
+                <p role="alert" className="jz-dn font-semibold !text-red-600">
+                  {shipPayError}
+                </p>
               )}
-
-              <div className="mt-4 pt-3 border-t border-slate-200 flex items-center justify-between gap-3">
-                <span className="font-bold text-slate-900">
-                  {tr("Grand Total", "សរុបទាំងអស់")}
-                </span>
-                <span className="text-lg font-extrabold text-slate-900">
-                  {money(priceGrand)}
-                </span>
-              </div>
-              {pricePaid > 0.005 && (
-                <div className="mt-2 space-y-1.5 text-sm">
-                  <CnPriceRow
-                    label={tr("Paid", "បានបង់")}
-                    value={money(pricePaid)}
-                  />
-                  {priceRemain > 0.005 && !priceVoid && (
-                    <CnPriceRow
-                      label={tr("Remaining", "នៅសល់")}
-                      value={
-                        <b className="text-red-600">{money(priceRemain)}</b>
-                      }
-                    />
-                  )}
-                </div>
-              )}
-            </Card>
+            </DetailCard>
           )}
           {/* Keep payment waiting state in the Parse Link Orders list only. The order
               workflow timeline becomes visible after the customer has paid. */}
           {!waitingPayment && (
-            <Card className="p-5">
-              <h2 className="font-bold mb-4">
+            <Card className="p-4">
+              <h2 className="jz-dc-h !min-h-0 mb-4">
                 {tr("Order status", "ស្ថានភាពការបញ្ជាទិញ")}
               </h2>
-              <div className="mb-4">
-                {/* Same customer-facing name as the timeline below. */}
-                <CnCustomerBadge
-                  status={
-                    cnOrderTableStatus(row) === "Approve Purchase"
-                      ? "Order Processing"
-                      : cnOrderTableStatus(row)
-                  }
-                  cancelled={cnIsCancelledUnpaid(row)}
-                />
-              </div>
               <CnStatusTimeline
                 row={row}
                 orderType={row.order_type}
@@ -63975,134 +64390,6 @@ const CustomerApp = (() => {
                 pendingLabel={tr("Pending", "កំពុងរង់ចាំ")}
                 formatStamp={fmtStamp}
               />
-            </Card>
-          )}
-
-          {row.order_type !== "direct" && (
-            <Card className="p-5">
-              <h2 className="font-bold mb-3 flex items-center gap-2">
-                <Icons.Wallet size={18} className="text-blue-600" />
-                {tr("Order Payment", "ការបង់ប្រាក់ Order")}
-              </h2>
-              {!waitingPayment && (
-                <div className="mb-3">
-                  {cnIsCancelledUnpaid(row) ? null : String(
-                      row.payment_status || "",
-                    ).toLowerCase() === "refunded" ||
-                    cnNormalizeStatus(row.status) === "Refund Order" ? (
-                    <CnPaymentBadge status="Refunded" />
-                  ) : String(row.payment_status || "").toLowerCase() ===
-                      "paid" ||
-                    (Number(row.total_due_usd) > 0 &&
-                      cnOutstanding <= 0.005) ? (
-                    <CnPaymentBadge status="Paid" />
-                  ) : (
-                    <CnPaymentBadge status={row.payment_status || "Unpaid"} />
-                  )}
-                </div>
-              )}
-              <div className="space-y-1.5 text-sm">
-                <div className="flex justify-between gap-3 py-1">
-                  <span className="text-slate-500">
-                    {tr("Order total", "ប្រាក់សរុប Order")}
-                  </span>
-                  <b>{money(row.total_due_usd)}</b>
-                </div>
-                <div className="flex justify-between gap-3 py-1">
-                  <span className="text-slate-500">{tr("Paid", "បានបង់")}</span>
-                  <b>{money(row.amount_paid_usd || 0)}</b>
-                </div>
-                {waitingPayment && (
-                  <>
-                    <div className="flex justify-between gap-3 py-1">
-                      <span className="text-slate-500">
-                        {tr("Amount due", "ទឹកប្រាក់ត្រូវបង់")}
-                      </span>
-                      <b className="text-red-600">{money(cnOutstanding)}</b>
-                    </div>
-                    <div className="flex justify-between gap-3 py-1">
-                      <span className="text-slate-500">
-                        {tr("My wallet", "កាបូបរបស់ខ្ញុំ")}
-                      </span>
-                      <b
-                        className={
-                          Number(wallet?.balance || 0) < cnOutstanding
-                            ? "text-red-600"
-                            : "text-slate-900"
-                        }
-                      >
-                        {money(wallet?.balance || 0)}
-                      </b>
-                    </div>
-                  </>
-                )}
-                {!waitingPayment &&
-                  Number(row.amount_paid_usd || 0) > 0 &&
-                  row.paid_at && (
-                    <div className="flex justify-between gap-3 border-t border-slate-100 pt-2 mt-2">
-                      <span className="text-slate-500">
-                        {tr("Paid on", "បានបង់នៅ")}
-                      </span>
-                      <span>{formatDbTimestamp(row.paid_at)}</span>
-                    </div>
-                  )}
-                {!waitingPayment && row.payment_method && (
-                  <div className="flex justify-between gap-3 py-1">
-                    <span className="text-slate-500">
-                      {tr("Method", "វិធីបង់ប្រាក់")}
-                    </span>
-                    <span>{row.payment_method}</span>
-                  </div>
-                )}
-              </div>
-
-              {waitingPayment && canPayCnOrder && (
-                <>
-                  {!walletCanPay && (
-                    <p className="mt-3 rounded-xl bg-amber-50 text-amber-700 text-xs px-3 py-2.5">
-                      {tr(
-                        `Your wallet balance is not enough. You need ${money(cnOutstanding - Number(wallet?.balance || 0))} more — please top up your wallet with our staff, then come back to pay.`,
-                        `សមតុល្យកាបូបរបស់អ្នកមិនគ្រប់គ្រាន់ទេ។ អ្នកត្រូវការបន្ថែម ${money(cnOutstanding - Number(wallet?.balance || 0))} — សូមបញ្ចូលទឹកប្រាក់ក្នុងកាបូបជាមួយបុគ្គលិក រួចត្រឡប់មកបង់ម្តងទៀត។`,
-                      )}
-                    </p>
-                  )}
-                  {walletPayError && (
-                    <p
-                      role="alert"
-                      className="mt-2 text-xs font-semibold text-red-600"
-                    >
-                      {walletPayError}
-                    </p>
-                  )}
-                </>
-              )}
-              {waitingPayment && !canPayCnOrder && (
-                <p className="mt-3 rounded-xl bg-slate-50 text-slate-600 text-xs px-3 py-2.5">
-                  {tr(
-                    "Wallet payment for Parse Link orders is currently disabled. Please contact staff for assistance.",
-                    "ការបង់ប្រាក់ Parse Link Order ពី Wallet ត្រូវបានបិទ។ សូមទាក់ទងបុគ្គលិកសម្រាប់ជំនួយ។",
-                  )}
-                </p>
-              )}
-
-              {!waitingPayment &&
-                String(row.payment_status || "").toLowerCase() === "paid" && (
-                  <p className="mt-3 rounded-xl bg-green-50 text-green-700 text-sm font-semibold px-3 py-2.5 flex items-center gap-2">
-                    <Check size={16} />
-                    {tr("Paid — payment completed", "បានបង់ប្រាក់រួចរាល់")}
-                  </p>
-                )}
-              {!waitingPayment &&
-                (String(row.payment_status || "").toLowerCase() ===
-                  "refunded" ||
-                  cnNormalizeStatus(row.status) === "Refund Order") && (
-                  <p className="mt-3 rounded-xl bg-red-50 text-red-700 text-sm font-semibold px-3 py-2.5">
-                    {tr(
-                      "This order has been refunded.",
-                      "Order នេះត្រូវបានសងប្រាក់វិញហើយ។",
-                    )}
-                  </p>
-                )}
             </Card>
           )}
         </div>
@@ -64153,7 +64440,7 @@ const CustomerApp = (() => {
             </div>
           )
         )}
-      </div>
+      </>
     );
   }
 
@@ -64173,11 +64460,11 @@ const CustomerApp = (() => {
       "រង់ចាំការបង់ប្រាក់",
       "bg-amber-50 text-amber-700",
     ],
-    Processing: ["Processing", "កំពុងពិនិត្យ", "bg-blue-50 text-blue-700"],
+    Processing: ["Processing", "កំពុងពិនិត្យ", "bg-orange-50 text-orange-700"],
     "Accepted / Preparing Order": [
       "Preparing Order",
       "កំពុងរៀបចំ",
-      "bg-indigo-50 text-indigo-700",
+      "bg-purple-50 text-purple-600",
     ],
     "Ready for Pickup": [
       "Ready for Pickup",
@@ -64189,16 +64476,8 @@ const CustomerApp = (() => {
       "រួចរាល់ រង់ចាំដឹក",
       "bg-teal-50 text-teal-700",
     ],
-    Delivery: [
-      "Out for Delivery",
-      "កំពុងដឹកជូន",
-      "bg-violet-50 text-violet-700",
-    ],
-    "Complete Order": [
-      "Completed",
-      "បានបញ្ចប់",
-      "bg-emerald-50 text-emerald-700",
-    ],
+    Delivery: ["Out for Delivery", "កំពុងដឹកជូន", "bg-blue-50 text-blue-700"],
+    "Complete Order": ["Completed", "បានបញ្ចប់", "bg-green-50 text-green-700"],
     "Rejected & Refunded": [
       "Rejected & Refunded",
       "បដិសេធ និងបានសងប្រាក់",
@@ -64218,13 +64497,7 @@ const CustomerApp = (() => {
       status,
       "bg-slate-100 text-slate-600",
     ];
-    return (
-      <span
-        className={`text-[11px] font-semibold px-2.5 py-1 rounded-full whitespace-nowrap shrink-0 ${s[2]}`}
-      >
-        {tr(s[0], s[1])}
-      </span>
-    );
+    return <span className={`jz-st ${s[2]}`}>{tr(s[0], s[1])}</span>;
   }
   // Friendly, translated messages. Raw database text is never shown.
   function shopCErr(e, tr) {
@@ -67167,7 +67440,7 @@ const CustomerApp = (() => {
     const pk = o.pickup_location;
     return (
       <>
-        <Top title={o.order_no} back />
+        <Top title={tr("Order Detail", "ព័ត៌មានលម្អិត Order")} back />
         {cancelOpen && (
           <CustomerReasonDialog
             title={tr(
@@ -67183,7 +67456,7 @@ const CustomerApp = (() => {
             onSubmit={doCancel}
           />
         )}
-        <div className="px-4 pt-4 space-y-3 pb-4 cb-shop-fade">
+        <div className="jz-detail px-4 pt-3 space-y-3 pb-4 cb-shop-fade">
           {paidFlash && (
             <div
               role="status"
@@ -67208,69 +67481,23 @@ const CustomerApp = (() => {
               )}
             </p>
           )}
-          <Card className="p-4">
-            <div className="flex items-center justify-between">
+          <Card className="jz-dc">
+            <div className="jz-dt">
+              <b className="break-all">{o.order_no}</b>
               <ShopCStatus status={o.status} />
-              <span className="text-[12px] text-slate-500">
-                {tr(
-                  SHOP_C_PAY[o.payment_status]?.[0] || o.payment_status,
-                  SHOP_C_PAY[o.payment_status]?.[1] || o.payment_status,
-                )}
-              </span>
             </div>
-            <p className="text-xs text-slate-400 mt-2">
-              {shopCDate(o.created_at)} ·{" "}
-              {isPickup
-                ? tr("Pickup", "មកយកផ្ទាល់")
-                : tr("Delivery", "ដឹកជូនដល់ផ្ទះ")}
-            </p>
+            <DetailRow
+              label={tr("Order Date", "ថ្ងៃបញ្ជាទិញ")}
+              value={shopCDate(o.created_at)}
+            />
           </Card>
-          {need && (
-            <Card className="p-4 space-y-3 border border-amber-200">
-              <div className="flex justify-between items-baseline">
-                <span className="text-[14px] text-slate-500">
-                  {tr("Amount due", "ចំនួនត្រូវបង់")}
-                </span>
-                <b className="text-2xl">{money(o.total_amount)}</b>
-              </div>
-              <div className="flex justify-between text-[13px]">
-                <span className="text-slate-500">
-                  {tr("Wallet balance", "សមតុល្យកាបូប")}
-                </span>
-                <b
-                  className={bal + 0.005 < o.total_amount ? "text-red-600" : ""}
-                >
-                  {money(bal)}
-                </b>
-              </div>
-              {bal + 0.005 < o.total_amount && (
-                <p className="text-[13px] text-red-600 bg-red-50 rounded-lg px-3 py-2">
-                  {tr(
-                    "Your balance is not enough. Please top up with our staff, then pay.",
-                    "សមតុល្យមិនគ្រប់គ្រាន់។ សូមបញ្ចូលទឹកប្រាក់ជាមួយបុគ្គលិក រួចបង់ប្រាក់។",
-                  )}
-                </p>
-              )}
-              {msg && (
-                <p
-                  role="alert"
-                  className="text-sm font-semibold text-red-600 cb-shop-fade"
-                >
-                  {msg}
-                </p>
-              )}
-              <Btn danger disabled={busy} onClick={cancel}>
-                {tr("Cancel order", "បោះបង់ការបញ្ជាទិញ")}
-              </Btn>
-            </Card>
-          )}
           {!need && msg && (
             <p role="alert" className="text-sm font-semibold text-red-600">
               {msg}
             </p>
           )}
           {o.status === "Processing" && (
-            <p className="rounded-xl bg-blue-50 text-blue-800 text-[13px] px-3 py-2">
+            <p className="rounded-xl bg-blue-50 text-blue-700 text-[13px] px-3 py-2">
               {tr(
                 "Payment received. We are reviewing your order.",
                 "បានទទួលការបង់ប្រាក់។ យើងកំពុងពិនិត្យការបញ្ជាទិញរបស់អ្នក។",
@@ -67278,7 +67505,7 @@ const CustomerApp = (() => {
             </p>
           )}
           {o.status === "Ready for Pickup" && (
-            <p className="rounded-xl bg-teal-50 text-teal-800 text-[13px] px-3 py-2 font-semibold">
+            <p className="rounded-xl bg-teal-50 text-teal-700 text-[13px] px-3 py-2 font-semibold">
               {tr(
                 "Your order is ready. Please come to collect it.",
                 "ការបញ្ជាទិញរបស់អ្នករួចរាល់។ សូមមកយក។",
@@ -67314,13 +67541,17 @@ const CustomerApp = (() => {
             </p>
           )}
           {viewerNode}
-          <Card className="p-4 space-y-3">
+          <DetailCard
+            Card={Card}
+            title={`${tr("Products", "ទំនិញ")} (${o.items.length})`}
+            icon={Icons.ShoppingCart}
+          >
             {o.items.map((i, k) => (
-              <div key={k} className="flex gap-3">
+              <div key={k} className="jz-di">
                 <AirImg
                   src={i.image}
                   alt={i.name}
-                  className="w-14 h-14 rounded-xl"
+                  className="w-16 h-16 rounded-xl"
                   fallbackSize={20}
                   FallbackIcon={Package}
                   onClick={() =>
@@ -67331,94 +67562,156 @@ const CustomerApp = (() => {
                   }
                 />
                 <div className="flex-1 min-w-0">
-                  <p className="text-[14px] font-semibold leading-snug line-clamp-2">
-                    {i.name}
-                  </p>
+                  <p className="jz-di-t line-clamp-2">{i.name}</p>
                   {shopCVariantText(i.variant) && (
                     <p className="text-xs text-slate-500">
                       {shopCVariantText(i.variant)}
                     </p>
                   )}
-                  <p className="text-xs text-slate-400">
+                  <p className="text-[13px] text-slate-500">
                     {i.quantity} × {money(i.unit_price - i.unit_discount)}
                   </p>
                 </div>
-                <b className="text-[14px]">{money(i.line_total)}</b>
+                <b className="text-[15px]">{money(i.line_total)}</b>
               </div>
             ))}
-            <div className="border-t border-slate-100 pt-2 space-y-1 text-[13px]">
-              <div className="flex justify-between">
-                <span className="text-slate-500">
-                  {tr("Subtotal", "សរុបរង")}
-                </span>
-                <span>{money(o.subtotal)}</span>
-              </div>
-              {o.discount_total > 0 && (
-                <div className="flex justify-between">
-                  <span className="text-slate-500">
-                    {tr("Discount", "បញ្ចុះតម្លៃ")}
-                  </span>
-                  <span>−{money(o.discount_total)}</span>
-                </div>
-              )}
-              <div className="flex justify-between">
-                <span className="text-slate-500">
-                  {tr("Delivery fee", "ថ្លៃដឹក")}
-                </span>
-                <span>{money(o.delivery_fee)}</span>
-              </div>
-              <div className="flex justify-between font-bold text-[15px]">
-                <span>{tr("Total", "សរុប")}</span>
-                <span>{money(o.total_amount)}</span>
-              </div>
-            </div>
-          </Card>
-          <Card className="p-4 text-[13px] text-slate-600 space-y-1">
-            <p className="font-bold text-slate-800 text-[14px]">
-              {isPickup
-                ? tr("Pickup location", "ទីតាំងមកយក")
-                : tr("Delivery details", "ព័ត៌មានដឹកជូន")}
-            </p>
-            {isPickup ? (
-              pk ? (
+          </DetailCard>
+          <DetailCard
+            Card={Card}
+            title={tr("Receiving", "ការទទួលទំនិញ")}
+            icon={Icons.MapPin}
+          >
+            <DetailRow
+              label={tr("Method", "របៀបទទួល")}
+              value={
+                isPickup
+                  ? tr("Pickup", "មកយកផ្ទាល់")
+                  : tr("Delivery", "ដឹកជូនដល់ផ្ទះ")
+              }
+            />
+            <div className="jz-dadr">
+              {isPickup ? (
+                pk ? (
+                  <>
+                    <p className="font-semibold">{pk.name}</p>
+                    <p>{pk.address}</p>
+                    {pk.hours && <p className="text-slate-400">{pk.hours}</p>}
+                    {pk.instructions && <p>{pk.instructions}</p>}
+                    <ShopMapLink
+                      pk={pk}
+                      label={tr("Get directions", "មើលផ្លូវទៅហាង")}
+                    />
+                  </>
+                ) : null
+              ) : (
                 <>
-                  <p className="font-semibold">{pk.name}</p>
-                  <p>{pk.address}</p>
-                  {pk.hours && <p className="text-slate-400">{pk.hours}</p>}
-                  {pk.instructions && <p>{pk.instructions}</p>}
-                  <ShopMapLink
-                    pk={pk}
-                    label={tr("Get directions", "មើលផ្លូវទៅហាង")}
-                  />
-                </>
-              ) : null
-            ) : (
-              <>
-                <p className="font-semibold">
-                  {o.recipient_name} · {o.recipient_phone}
-                </p>
-                {addr && (
-                  <p>
-                    {[addr.address, addr.commune, addr.district, addr.province]
-                      .filter(Boolean)
-                      .join(", ")}
+                  <p className="font-semibold">
+                    {o.recipient_name} · {fmtPhone(o.recipient_phone)}
                   </p>
-                )}
+                  {addr && (
+                    <p>
+                      {[
+                        addr.address,
+                        addr.commune,
+                        addr.district,
+                        addr.province,
+                      ]
+                        .filter(Boolean)
+                        .join(", ")}
+                    </p>
+                  )}
+                </>
+              )}
+              {o.customer_note && (
+                <p className="text-slate-400">“{o.customer_note}”</p>
+              )}
+            </div>
+          </DetailCard>
+          <DetailCard
+            Card={Card}
+            title={tr("Payment Information", "ព័ត៌មានបង់ប្រាក់")}
+            icon={Icons.Wallet}
+          >
+            <DetailRow
+              label={tr("Subtotal", "សរុបរង")}
+              value={money(o.subtotal)}
+            />
+            {o.discount_total > 0 && (
+              <DetailRow
+                label={tr("Discount", "បញ្ចុះតម្លៃ")}
+                value={`−${money(o.discount_total)}`}
+              />
+            )}
+            <DetailRow
+              label={tr("Delivery fee", "ថ្លៃដឹក")}
+              value={money(o.delivery_fee)}
+            />
+            <DetailRow
+              strong
+              label={tr("Total", "សរុប")}
+              value={
+                <DetailPay
+                  amount={o.total_amount}
+                  state={
+                    o.payment_status === "Paid"
+                      ? "paid"
+                      : o.payment_status === "Refunded"
+                        ? "refunded"
+                        : need
+                          ? "due"
+                          : "wait"
+                  }
+                  tr={tr}
+                />
+              }
+            />
+            {need && (
+              <>
+                <DetailRow
+                  label={tr("Wallet balance", "សមតុល្យកាបូប")}
+                  value={
+                    <span
+                      className={
+                        bal + 0.005 < o.total_amount ? "text-red-600" : ""
+                      }
+                    >
+                      {money(bal)}
+                    </span>
+                  }
+                />
+                <div className="space-y-3 pb-4">
+                  {bal + 0.005 < o.total_amount && (
+                    <p className="text-[13px] text-red-600 bg-red-50 rounded-lg px-3 py-2">
+                      {tr(
+                        "Your balance is not enough. Please top up with our staff, then pay.",
+                        "សមតុល្យមិនគ្រប់គ្រាន់។ សូមបញ្ចូលទឹកប្រាក់ជាមួយបុគ្គលិក រួចបង់ប្រាក់។",
+                      )}
+                    </p>
+                  )}
+                  {msg && (
+                    <p
+                      role="alert"
+                      className="text-sm font-semibold text-red-600 cb-shop-fade"
+                    >
+                      {msg}
+                    </p>
+                  )}
+                  <Btn danger disabled={busy} onClick={cancel}>
+                    {tr("Cancel order", "បោះបង់ការបញ្ជាទិញ")}
+                  </Btn>
+                </div>
               </>
             )}
-            {o.customer_note && (
-              <p className="text-slate-400">“{o.customer_note}”</p>
-            )}
-          </Card>
+          </DetailCard>
           <Card className="p-4">
             <style>{`
               @keyframes cbStepIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
               @keyframes cbLineGrow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
               @keyframes cbPop{0%{transform:scale(.4);opacity:0}65%{transform:scale(1.15);opacity:1}100%{transform:scale(1);opacity:1}}
-              @keyframes cbPulse{0%{box-shadow:0 0 0 0 rgba(37,99,235,.35)}70%{box-shadow:0 0 0 10px rgba(37,99,235,0)}100%{box-shadow:0 0 0 0 rgba(37,99,235,0)}}
+              @keyframes cbPulse{0%{box-shadow:0 0 0 0 rgba(244,124,32,.4)}70%{box-shadow:0 0 0 10px rgba(244,124,32,0)}100%{box-shadow:0 0 0 0 rgba(244,124,32,0)}}
               @media (prefers-reduced-motion: reduce){.cb-anim{animation:none!important;opacity:1!important;transform:none!important}}
             `}</style>
-            <h2 className="font-bold mb-4">
+            <h2 className="jz-dc-h !min-h-0 mb-4">
               {tr("Order status", "ស្ថានភាពការបញ្ជាទិញ")}
             </h2>
             {o.timeline.map((t, k) => {
@@ -67439,7 +67732,7 @@ const CustomerApp = (() => {
                 >
                   <div className="flex flex-col items-center">
                     <span
-                      className={`cb-anim w-7 h-7 rounded-full grid place-items-center shrink-0 ${bad ? "bg-red-500 text-white" : done ? "bg-green-500 text-white" : "bg-white border-[6px] border-blue-600"}`}
+                      className={`cb-anim w-7 h-7 rounded-full grid place-items-center shrink-0 ${bad ? "bg-red-500 text-white" : done ? "bg-green-500 text-white" : "bg-white border-[6px] border-orange-500"}`}
                       style={{
                         animation: cur
                           ? `cbPop .45s ease-out ${Math.min(k, 8) * 110 + 120}ms both, cbPulse 2.2s ease-out ${Math.min(k, 8) * 110 + 700}ms infinite`
@@ -67464,7 +67757,7 @@ const CustomerApp = (() => {
                   </div>
                   <div className={last ? "" : "pb-5"}>
                     <p
-                      className={`font-semibold text-[15px] ${cur ? "text-blue-700" : bad ? "text-red-600" : "text-slate-900"}`}
+                      className={`font-semibold text-[15px] ${cur ? "text-orange-600" : bad ? "text-red-600" : "text-slate-900"}`}
                     >
                       {SHOP_C_STATUS[t.status]
                         ? tr(
@@ -74744,11 +75037,19 @@ function GlobalConfirmHost() {
 function GlobalToastItem({ t, y, onLeave, onDone, reg }) {
   const ms = t.type === "err" ? 6500 : t.type === "warn" ? 5600 : 4200;
 
+  // The countdown stops while the mouse is on the card, then continues with
+  // the time that was left (at least 1.2s so it never vanishes at once).
+  const [paused, setPaused] = useState(false);
+  const left = useRef(ms);
   useEffect(() => {
-    if (t.leaving) return undefined;
-    const timer = window.setTimeout(() => onLeave(t.id), ms);
-    return () => window.clearTimeout(timer);
-  }, [t.leaving, t.id, ms, onLeave]);
+    if (t.leaving || paused) return undefined;
+    const started = Date.now();
+    const timer = window.setTimeout(() => onLeave(t.id), left.current);
+    return () => {
+      window.clearTimeout(timer);
+      left.current = Math.max(1200, left.current - (Date.now() - started));
+    };
+  }, [t.leaving, t.id, paused, onLeave]);
 
   useEffect(() => {
     if (!t.leaving) return undefined;
@@ -74763,34 +75064,40 @@ function GlobalToastItem({ t, y, onLeave, onDone, reg }) {
       ? {
           bg: "#fef2f2",
           border: "#fecaca",
-          title: "#b91c1c",
-          text: "#dc2626",
+          title: "#7f1d1d",
+          text: "#991b1b",
           dot: "#ef4444",
-          icon: <Icons.X size={13} strokeWidth={3} />,
+          icon: <Icons.X size={11} strokeWidth={3.5} />,
         }
       : t.type === "warn"
         ? {
             bg: "#fffbeb",
             border: "#fde68a",
-            title: "#b45309",
-            text: "#d97706",
+            title: "#78350f",
+            text: "#92400e",
             dot: "#f59e0b",
-            icon: <Icons.Minus size={13} strokeWidth={3} />,
+            icon: <span className="text-[12px] font-bold leading-none">!</span>,
           }
         : {
             bg: "#f0fdf4",
             border: "#bbf7d0",
-            title: "#15803d",
-            text: "#16a34a",
+            title: "#14532d",
+            text: "#166534",
             dot: "#22c55e",
-            icon: <Icons.Check size={13} strokeWidth={3.5} />,
+            icon: <Icons.Check size={11} strokeWidth={4} />,
           };
 
   return (
     <div
       ref={(el) => reg(t.id, el)}
       role={t.type === "err" ? "alert" : "status"}
-      className={`cb-toast-card flex items-start gap-3 rounded-2xl px-4 py-3.5${t.leaving ? " is-leaving" : ""}`}
+      className={`cb-toast-card flex items-center gap-3 rounded-lg px-3.5 py-[11px]${t.leaving ? " is-leaving" : ""}`}
+      onPointerEnter={(e) => e.pointerType === "mouse" && setPaused(true)}
+      onPointerLeave={(e) => e.pointerType === "mouse" && setPaused(false)}
+      onClick={() => {
+        // Phones have no hover: tapping the card closes it.
+        if (window.matchMedia?.("(hover: none)")?.matches) onLeave(t.id);
+      }}
       style={{
         "--y": `${y}px`,
         background: tone.bg,
@@ -74798,23 +75105,20 @@ function GlobalToastItem({ t, y, onLeave, onDone, reg }) {
       }}
     >
       <span
-        className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full text-white"
+        className="grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full text-white"
         style={{ background: tone.dot }}
       >
         {tone.icon}
       </span>
       <div className="min-w-0 flex-1">
         <div
-          className="text-[15px] font-medium leading-6"
+          className="cb-toast-title break-words"
           style={{ color: tone.title }}
         >
           {t.title}
         </div>
         {t.text && (
-          <p
-            className="break-words text-[15px] leading-6"
-            style={{ color: tone.text }}
-          >
+          <p className="cb-toast-text break-words" style={{ color: tone.text }}>
             {t.text}
           </p>
         )}
@@ -74823,8 +75127,8 @@ function GlobalToastItem({ t, y, onLeave, onDone, reg }) {
         type="button"
         aria-label="Dismiss notification"
         onClick={() => onLeave(t.id)}
-        className="grid h-6 w-6 shrink-0 place-items-center rounded-md transition hover:bg-black/5"
-        style={{ color: tone.text, opacity: 0.7 }}
+        className="cb-toast-x grid h-6 w-6 shrink-0 place-items-center rounded-md hover:bg-black/5"
+        style={{ color: tone.text }}
       >
         <Icons.X size={14} />
       </button>
@@ -74913,7 +75217,7 @@ function GlobalToastHost() {
 
   return (
     <div
-      className="pointer-events-none fixed left-1/2 z-[999] w-[min(360px,calc(100vw-1.5rem))] -translate-x-1/2"
+      className="pointer-events-none fixed left-1/2 z-[999] w-[min(400px,calc(100vw-1.5rem))] -translate-x-1/2"
       style={{ top: "calc(env(safe-area-inset-top, 0px) + 12px)" }}
       aria-live={hasErr ? "assertive" : "polite"}
       aria-atomic="false"
@@ -74928,7 +75232,7 @@ function GlobalToastHost() {
           onDone={done}
         />
       ))}
-      <style>{`.cb-toast-card{position:absolute;top:0;left:0;right:0;pointer-events:auto;box-shadow:0 10px 28px -8px rgba(15,23,42,.18),0 2px 6px rgba(15,23,42,.05);opacity:1;transform:translate3d(0,var(--y,0px),0);transition:transform 420ms cubic-bezier(.22,1,.36,1),opacity 300ms ease;animation:cb-toast-in 420ms cubic-bezier(.22,1,.36,1) backwards;will-change:transform,opacity;backface-visibility:hidden}.cb-toast-card.is-leaving{opacity:0;pointer-events:none;transform:translate3d(0,calc(var(--y,0px) - 10px),0) scale(.97);transition:transform 320ms cubic-bezier(.4,0,.2,1),opacity 260ms ease}@keyframes cb-toast-in{from{opacity:0;transform:translate3d(0,calc(var(--y,0px) - 16px),0) scale(.96)}to{opacity:1;transform:translate3d(0,var(--y,0px),0) scale(1)}}@media (prefers-reduced-motion:reduce){.cb-toast-card{transition:none;animation:none}}`}</style>
+      <style>{`.cb-toast-card{position:absolute;top:0;left:0;right:0;pointer-events:auto;box-shadow:0 4px 14px -4px rgba(15,23,42,.16);opacity:1;transform:translate3d(0,var(--y,0px),0);transition:transform 420ms cubic-bezier(.22,1,.36,1),opacity 300ms ease;animation:cb-toast-in 420ms cubic-bezier(.22,1,.36,1) backwards;will-change:transform,opacity;backface-visibility:hidden}.cb-toast-card.is-leaving{opacity:0;pointer-events:none;transform:translate3d(0,calc(var(--y,0px) - 10px),0) scale(.97);transition:transform 320ms cubic-bezier(.4,0,.2,1),opacity 260ms ease}.cb-toast-card .cb-toast-title{font-size:13.5px!important;line-height:19px!important;font-weight:600!important}.cb-toast-card .cb-toast-text{margin-top:2px;font-size:13px!important;line-height:19px!important}.cb-toast-x{opacity:0;transition:opacity 150ms ease}.cb-toast-card:hover .cb-toast-x,.cb-toast-x:focus-visible{opacity:.75}@keyframes cb-toast-in{from{opacity:0;transform:translate3d(0,calc(var(--y,0px) - 16px),0) scale(.96)}to{opacity:1;transform:translate3d(0,var(--y,0px),0) scale(1)}}@media (prefers-reduced-motion:reduce){.cb-toast-card{transition:none;animation:none}}`}</style>
     </div>
   );
 }
@@ -76554,7 +76858,7 @@ function AirOrderCreateModal({ open, onClose, onSaved }) {
                   <span className="text-slate-500"> · {customer.name}</span>
                   {customer.phone && (
                     <span className="block text-xs text-slate-400 mt-0.5">
-                      {customer.phone}
+                      {fmtPhone(customer.phone)}
                     </span>
                   )}
                 </span>
@@ -76603,7 +76907,7 @@ function AirOrderCreateModal({ open, onClose, onSaved }) {
                             </b>
                             {c.phone && (
                               <span className="text-xs text-slate-400">
-                                {c.phone}
+                                {fmtPhone(c.phone)}
                               </span>
                             )}
                           </div>
@@ -78233,7 +78537,7 @@ function CnStatusBadge({ status, partial = false, cancelled = false }) {
   return (
     <span className="inline-flex items-center gap-1.5">
       <span
-        className={`inline-flex items-center rounded-md px-2.5 py-1 text-[13px] font-semibold leading-tight whitespace-nowrap ${cancelled ? "bg-slate-600 text-white" : cnStatusTone(status)}`}
+        className={`jz-st inline-flex items-center rounded-md px-2.5 py-1 text-[13px] font-semibold leading-tight whitespace-nowrap ${cancelled ? "bg-slate-600 text-white" : cnStatusTone(status)}`}
       >
         {cancelled ? "Cancelled" : cnStageLabel(status)}
       </span>
@@ -78678,14 +78982,12 @@ function ShipmentPhotosCard({ tk, tr, Card }) {
     setViewer(true);
   };
   return (
-    <Card className="p-5">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="font-bold">{tr("Product Photos", "រូបភាពទំនិញ")}</h2>
-        <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-bold text-blue-700">
-          {images ? images.length : hint}
-        </span>
-      </div>
-      <div className="mt-3 grid grid-cols-3 gap-2.5">
+    <DetailCard
+      Card={Card}
+      title={`${tr("Product Photos", "រូបភាពទំនិញ")} (${images ? images.length : hint})`}
+      icon={Icons.Image}
+    >
+      <div className="pb-4 grid grid-cols-3 gap-2.5">
         {images === null
           ? Array.from({ length: Math.min(hint, 3) }).map((_, i) => (
               <div
@@ -78718,7 +79020,7 @@ function ShipmentPhotosCard({ tk, tr, Card }) {
           onClose={() => setViewer(false)}
         />
       )}
-    </Card>
+    </DetailCard>
   );
 }
 
@@ -78826,47 +79128,41 @@ function CustomerWarehouseCard({
   const b = (branches || []).find(
     (x) => String(x.code || "").toUpperCase() === c.toUpperCase(),
   );
-  const name = b?.name || c || tr("Not assigned yet", "Not set yet");
+  const name = b?.name || c || tr("Not set yet", "មិនទាន់កំណត់");
   const sub = [b?.district, b?.province].filter(Boolean).join(", ");
   return (
-    <Card className="p-5 relative overflow-hidden">
-      <span className="absolute top-0 right-0 w-14 h-12 rounded-bl-3xl bg-rose-400 text-white grid place-items-center">
-        <Icons.MapPin size={20} />
-      </span>
-      <h2 className="font-bold text-slate-900">
-        {tr("Warehouse Information", "ព័ត៌មានឃ្លាំង")}
-      </h2>
-      <div className="mt-4 pt-3 border-t border-slate-100 flex items-start justify-between gap-3 text-sm">
-        <span className="text-slate-700 shrink-0">
-          {tr("Branch Receiving Goods", "សាខាទទួលទំនិញ")}
-        </span>
-        <span className="text-right font-bold text-slate-900 break-words min-w-0">
-          {name}
-          {sub && (
-            <span className="block text-xs font-normal text-slate-500 mt-0.5">
-              {sub}
-            </span>
-          )}
-        </span>
-      </div>
+    <DetailCard
+      Card={Card}
+      title={tr("Warehouse Information", "ព័ត៌មានឃ្លាំង")}
+      icon={Icons.MapPin}
+    >
+      <DetailRow
+        label={tr("Branch Receiving Goods", "សាខាទទួលទំនិញ")}
+        value={
+          <>
+            {name}
+            {sub && <span className="jz-dr-sub">{sub}</span>}
+          </>
+        }
+      />
       {sm && (
-        <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between gap-3 text-sm">
-          <span className="text-slate-700">
-            {tr("Shipping Method", "វិធីសាស្ត្រដឹកជញ្ជូន")}
-          </span>
-          <span className="flex items-center gap-2 font-bold text-slate-900">
-            <ShipMethodIcon m={sm} size={24} className="text-indigo-700" />
-            {
+        <DetailRow
+          label={tr("Shipping Method", "វិធីសាស្ត្រដឹកជញ្ជូន")}
+          value={
+            <span className="inline-flex items-center gap-2">
+              <ShipMethodIcon m={sm} size={22} />
               {
-                Land: tr("By Land", "ផ្លូវគោក"),
-                Sea: tr("By Sea", "ផ្លូវទឹក"),
-                Air: tr("By Air", "ផ្លូវអាកាស"),
-              }[sm]
-            }
-          </span>
-        </div>
+                {
+                  Land: tr("By Land", "ផ្លូវគោក"),
+                  Sea: tr("By Sea", "ផ្លូវទឹក"),
+                  Air: tr("By Air", "ផ្លូវអាកាស"),
+                }[sm]
+              }
+            </span>
+          }
+        />
       )}
-    </Card>
+    </DetailCard>
   );
 }
 function CnProductInfoCard({ row, images, loading, tr, Card }) {
@@ -78911,30 +79207,18 @@ function CnProductInfoCard({ row, images, loading, tr, Card }) {
     setViewer(true);
   };
   return (
-    <Card className="p-5">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="font-bold">
-          {tr("Product Information", "ព័ត៌មានផលិតផល")}
-        </h2>
-        {itemRows.length > 1 && (
-          <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-bold text-blue-700">
-            {itemRows.length} {tr("items", "មុខទំនិញ")}
-          </span>
-        )}
-      </div>
+    <DetailCard
+      Card={Card}
+      title={`${tr("Product Information", "ព័ត៌មានផលិតផល")}${itemRows.length > 1 ? ` (${itemRows.length})` : ""}`}
+      icon={Icons.ShoppingCart}
+    >
       {(row.shop_name || row.platform) && (
-        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs">
-          <Icons.ShoppingCart size={14} className="text-blue-600" />
-          <span className="text-slate-500">{tr("Shop", "ហាង")}</span>
-          <b className="text-slate-800 break-words">{row.shop_name || "—"}</b>
-          {row.platform && (
-            <span className="rounded-full bg-white px-2 py-0.5 font-semibold text-slate-600 border border-slate-200">
-              {row.platform}
-            </span>
-          )}
-        </div>
+        <DetailRow
+          label={tr("Shop", "ហាង")}
+          value={[row.shop_name, row.platform].filter(Boolean).join(" · ")}
+        />
       )}
-      <div className="mt-3 space-y-3">
+      <div>
         {itemRows.map((item, index) => {
           const { q, unit, line } = priceOf(item);
           const itemImgs = hasAssign
@@ -78946,7 +79230,7 @@ function CnProductInfoCard({ row, images, loading, tr, Card }) {
           return (
             <div
               key={`${row.id || row.order_id}-customer-item-${index}`}
-              className="flex gap-3 rounded-2xl border border-slate-200 p-3"
+              className="jz-di"
             >
               <div className="shrink-0 relative">
                 {loading ? (
@@ -78967,13 +79251,13 @@ function CnProductInfoCard({ row, images, loading, tr, Card }) {
                   </span>
                 )}
                 {itemImgs.length > 1 && (
-                  <span className="absolute -bottom-1.5 -right-1.5 h-5 min-w-5 px-1 rounded-full bg-blue-600 text-white text-[10px] font-bold grid place-items-center">
+                  <span className="absolute -bottom-1.5 -right-1.5 h-5 min-w-5 px-1 rounded-full bg-slate-900 text-white text-[10px] font-bold grid place-items-center">
                     +{itemImgs.length - 1}
                   </span>
                 )}
               </div>
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-bold text-slate-900 leading-snug break-words">
+                <p className="jz-di-t">
                   {item.product_name ||
                     item.product_url ||
                     `${tr("Item", "មុខទំនិញ")} ${index + 1}`}
@@ -79019,7 +79303,7 @@ function CnProductInfoCard({ row, images, loading, tr, Card }) {
         <button
           type="button"
           onClick={() => open(0)}
-          className="mt-3 h-8 px-3 rounded-full bg-blue-600 text-white text-xs font-bold inline-flex items-center gap-1"
+          className="mb-4 h-10 w-full rounded-xl bg-slate-100 text-slate-700 text-sm font-semibold inline-flex items-center justify-center gap-1.5"
         >
           {tr("View all photos", "មើលរូបភាពទាំងអស់")} ({n})
           <Icons.ArrowRight size={13} />
@@ -79032,7 +79316,49 @@ function CnProductInfoCard({ row, images, loading, tr, Card }) {
           onClose={() => setViewer(false)}
         />
       )}
+    </DetailCard>
+  );
+}
+
+// ---- Customer detail pages (Shipment / Parse Link / Shop order) ----
+// One card shape: title, orange corner icon, then "label ... value" rows.
+function DetailCard({ Card, title, icon: I, children }) {
+  return (
+    <Card className="jz-dc">
+      <h2 className="jz-dc-h">{title}</h2>
+      {I && (
+        <span className="jz-dc-tab" aria-hidden="true">
+          <I size={20} strokeWidth={1.8} />
+        </span>
+      )}
+      {children}
     </Card>
+  );
+}
+function DetailRow({ label, value, sub, strong }) {
+  return (
+    <div className={`jz-dr${strong ? " is-strong" : ""}`}>
+      <span className="jz-dr-k">
+        {label}
+        {sub && <span className="jz-dr-sub">{sub}</span>}
+      </span>
+      <span className="jz-dr-v">{value}</span>
+    </div>
+  );
+}
+// Money + Paid / Due pill, the right side of a payment row.
+function DetailPay({ amount, state, tr }) {
+  const [tone, label] = {
+    paid: ["is-ok", tr("Paid", "បានបង់")],
+    due: ["is-bad", tr("Due", "ត្រូវបង់")],
+    refunded: ["is-bad", tr("Refunded", "បានសងវិញ")],
+    wait: ["", tr("Unpaid", "មិនទាន់បង់")],
+  }[state];
+  return (
+    <span className="flex flex-col items-end gap-1">
+      <b>{money(amount)}</b>
+      <span className={`jz-dp ${tone}`}>{label}</span>
+    </span>
   );
 }
 
@@ -79717,7 +80043,7 @@ function CnOrderCreateModal({ open, onClose, onSaved }) {
               <span className="text-slate-500"> · {customer.name}</span>
               {customer.phone && (
                 <span className="block text-xs text-slate-400 mt-0.5">
-                  {customer.phone}
+                  {fmtPhone(customer.phone)}
                 </span>
               )}
             </span>
@@ -79765,7 +80091,7 @@ function CnOrderCreateModal({ open, onClose, onSaved }) {
                         </b>
                         {c.phone && (
                           <span className="text-xs text-slate-400">
-                            {c.phone}
+                            {fmtPhone(c.phone)}
                           </span>
                         )}
                       </div>
@@ -88383,7 +88709,9 @@ function MoveReferralPage() {
   const shown = (custs || []).filter(
     (c) =>
       !term ||
-      `${c.customer_code} ${c.name} ${c.phone}`.toLowerCase().includes(term),
+      `${c.customer_code} ${c.name} ${c.phone} ${fmtPhone(c.phone)}`
+        .toLowerCase()
+        .includes(term),
   );
   const allShownPicked =
     shown.length > 0 && shown.every((c) => picked.has(c.id));
@@ -88578,7 +88906,7 @@ function MoveReferralPage() {
                               </span>
                             </td>
                             <td className="px-2 py-2.5 text-slate-600">
-                              {c.phone || "—"}
+                              {fmtPhone(c.phone) || "—"}
                             </td>
                             <td className="px-2 py-2.5 text-slate-500">
                               {String(c.created_at || "").slice(0, 10)}
@@ -89781,7 +90109,7 @@ function WalletReconcilePage() {
                         </Link>
                         <div className="text-xs text-slate-500">
                           ID {fmtCustomerId(r.customer_code)}
-                          {r.phone ? ` · ${r.phone}` : ""}
+                          {fmtPhone(r.phone) ? ` · ${fmtPhone(r.phone)}` : ""}
                         </div>
                       </td>
                       <td className="px-4 py-3 text-right font-semibold">
@@ -90908,7 +91236,9 @@ function SupportCustomerPick({ label, value, onPick }) {
     const { data } = await supabase
       .from("customers")
       .select("id,customer_code,name,phone,balance,status")
-      .or(`customer_code.ilike.${like},name.ilike.${like},phone.ilike.${like}`)
+      .or(
+        `customer_code.ilike.${like},name.ilike.${like},${phoneSearch(escLike(s))}`,
+      )
       .limit(8);
     setBusy(false);
     setList(data || []);
@@ -90925,8 +91255,8 @@ function SupportCustomerPick({ label, value, onPick }) {
               {value.customer_code} · {value.name}
             </b>
             <div className="text-xs text-slate-500">
-              {value.phone} · ${Number(value.balance || 0).toFixed(2)} ·{" "}
-              {value.status}
+              {fmtPhone(value.phone)} · ${Number(value.balance || 0).toFixed(2)}{" "}
+              · {value.status}
             </div>
           </div>
           <button
@@ -90976,7 +91306,7 @@ function SupportCustomerPick({ label, value, onPick }) {
                     {c.customer_code} · {c.name}
                   </b>{" "}
                   <span className="text-slate-500">
-                    {c.phone} · {c.status}
+                    {fmtPhone(c.phone)} · {c.status}
                   </span>
                 </button>
               ))}
@@ -91903,7 +92233,7 @@ function WalletAdjustmentPage() {
         .from("customers")
         .select("id, name, customer_code, phone, balance")
         .or(
-          `name.ilike.${like},phone.ilike.${like},customer_code.ilike.${like}`,
+          `name.ilike.${like},${phoneSearch(escLike(t))},customer_code.ilike.${like}`,
         )
         .limit(8);
       const list = (data || [])
@@ -92025,7 +92355,8 @@ function WalletAdjustmentPage() {
                     <span>
                       <b className="text-slate-900">{h.name}</b>{" "}
                       <span className="text-slate-500">
-                        {fmtCustomerId(h.customer_code)} · {h.phone || "—"}
+                        {fmtCustomerId(h.customer_code)} ·{" "}
+                        {fmtPhone(h.phone) || "—"}
                       </span>
                     </span>
                     <span className="font-semibold text-slate-700">
@@ -92041,7 +92372,8 @@ function WalletAdjustmentPage() {
             <div>
               <div className="font-bold text-slate-900">{cust.name}</div>
               <div className="text-sm text-slate-500">
-                {fmtCustomerId(cust.customer_code)} · {cust.phone || "—"}
+                {fmtCustomerId(cust.customer_code)} ·{" "}
+                {fmtPhone(cust.phone) || "—"}
               </div>
             </div>
             <div className="flex items-center gap-4">
@@ -96771,17 +97103,33 @@ function SettingsPage() {
     }));
 
   const save = async () => {
+    const pol = settings.company.policy;
+    // Never let an unfinished policy go live.
+    if (pol.published && policyProblem(pol)) {
+      setTab("policy");
+      return notify("Policy is not ready", policyProblem(pol), "err");
+    }
+    const next =
+      tab === "policy"
+        ? {
+            ...settings,
+            company: {
+              ...settings.company,
+              policy: { ...pol, updatedAt: new Date().toISOString() },
+            },
+          }
+        : settings;
     try {
       setSaving(true);
       setRemoteError("");
       if (supabase) {
-        await saveSystemSettingsRemote(settings, user?.id || null);
+        await saveSystemSettingsRemote(next, user?.id || null);
         if (tab === "shipping") {
           await insertShippingPolicyRemote(settings.shipping, user?.id || null);
           setPolicyHistory(await fetchPolicyHistoryRemote());
         }
       } else {
-        saveSystemSettings(settings);
+        saveSystemSettings(next);
         if (tab === "shipping") {
           const history = [
             ...lsRead("cargo_bridge_policy_history_v1", []),
@@ -96797,7 +97145,8 @@ function SettingsPage() {
           lsWrite("cargo_bridge_policy_history_v1", history);
         }
       }
-      saveSystemSettings(settings);
+      saveSystemSettings(next);
+      if (next !== settings) setSettings(next);
       notify(
         "Settings saved",
         tab === "company"
@@ -96806,7 +97155,11 @@ function SettingsPage() {
             ? "Normal and Sensitive shipping policies are synced to Supabase and added to policy history."
             : tab === "support"
               ? "Help & Support contacts are now synced to Supabase."
-              : "Print label settings are now synced to Supabase.",
+              : tab === "policy"
+                ? pol.published
+                  ? "Customers can now read this policy on Shipment Detail."
+                  : "Draft saved. Customers cannot see it yet."
+                : "Print label settings are now synced to Supabase.",
       );
     } catch (err) {
       const msg = err?.message || "Unable to save settings.";
@@ -96899,6 +97252,7 @@ function SettingsPage() {
   const tabs = [
     ["company", "Company Profile", Icons.Building2],
     ["support", "Help & Support", Icons.Headset],
+    ["policy", "Customer Policy", Icons.FileText],
     ["shipping", "Shipping & Pricing", Icons.BadgeDollarSign],
     ["commissions", "Commissions", Icons.PieChart || Icons.BadgeDollarSign],
     ["history", "Policy History", Icons.History],
@@ -97526,6 +97880,9 @@ function SettingsPage() {
           )}
           {tab === "support" && (
             <SupportSettingsPanel settings={settings} update={update} />
+          )}
+          {tab === "policy" && (
+            <PolicySettingsPanel settings={settings} update={update} />
           )}
           {tab === "label" && (
             <>
@@ -102562,7 +102919,7 @@ function CustomerValueModal({ row, rows = [], levels, onClose, onSaved }) {
             rows={[
               ["Customer ID", found?.customer_code ?? "—"],
               ["Name", found?.name || "—"],
-              ["Phone Number", found?.phone || "—"],
+              ["Phone Number", fmtPhone(found?.phone) || "—"],
             ]}
           />
           <div className="mt-5 rounded-2xl border border-slate-200 p-5">
@@ -103040,7 +103397,7 @@ function OrderSaleReportPage({ embedded }) {
             osDay(r.updated_at, true),
             r.customer_code,
             r.customer_name,
-            r.customer_phone,
+            fmtPhone(r.customer_phone),
             r.referral_code,
             r.shipping_method,
             statusLabel(r.status),
@@ -103086,7 +103443,7 @@ function OrderSaleReportPage({ embedded }) {
             osDay(r.updated_at, true),
             r.customer_code,
             r.customer_name,
-            r.customer_phone,
+            fmtPhone(r.customer_phone),
             r.shipping_method,
             r.referral_code,
             statusLabel(r.status),
@@ -103231,9 +103588,9 @@ function OrderSaleReportPage({ embedded }) {
           {r.customer_code}
         </span>
       </div>
-      {r.customer_phone && (
+      {fmtPhone(r.customer_phone) && (
         <div className="text-xs font-normal text-slate-500">
-          {r.customer_phone}
+          {fmtPhone(r.customer_phone)}
         </div>
       )}
     </div>
@@ -103925,7 +104282,7 @@ function ClaimsAdminPage() {
     const s = q.trim().toLowerCase();
     return (
       !s ||
-      `${c.claim_no} ${c.tk} ${c.customer_name || ""} ${c.customer_code || ""} ${c.customer_phone || ""}`
+      `${c.claim_no} ${c.tk} ${c.customer_name || ""} ${c.customer_code || ""} ${c.customer_phone || ""} ${fmtPhone(c.customer_phone)}`
         .toLowerCase()
         .includes(s)
     );
@@ -104148,9 +104505,9 @@ function ClaimsAdminPage() {
                           {c.customer_code}
                         </span>
                       </div>
-                      {c.customer_phone && (
+                      {fmtPhone(c.customer_phone) && (
                         <div className="text-xs text-slate-500">
-                          {c.customer_phone}
+                          {fmtPhone(c.customer_phone)}
                         </div>
                       )}
                     </td>
@@ -104265,7 +104622,6 @@ function InsuranceModal({
   const [err, setErr] = useState("");
   const [confirm, setConfirm] = useState(""); // "", "approve", "reject"
   const open = req.status === "Pending";
-  const navigate = useNavigate();
   const [thumbs, setThumbs] = useState([]);
   useEffect(() => {
     let alive = true;
@@ -104435,9 +104791,9 @@ function InsuranceModal({
                 </div>
               </div>
             </div>
-            {req.customer_phone && (
+            {fmtPhone(req.customer_phone) && (
               <div className="mt-2 text-sm text-slate-700">
-                {req.customer_phone}
+                {fmtPhone(req.customer_phone)}
               </div>
             )}
           </div>
@@ -104553,10 +104909,9 @@ function InsuranceModal({
             <div className="min-w-0 flex-1">
               <button
                 type="button"
-                onClick={() => {
-                  onClose();
-                  navigate(`/packages/${encodeURIComponent(req.tk)}`);
-                }}
+                onClick={() =>
+                  openInTab(`/packages/${encodeURIComponent(req.tk)}`)
+                }
                 className="inline-flex items-center gap-1.5 font-mono text-sm font-bold text-slate-900 hover:text-blue-700 hover:underline"
                 title="Open order detail"
               >
@@ -105177,7 +105532,6 @@ function InsuranceAdminPage() {
     setRefreshing(true);
     await Promise.all([load(), new Promise((r) => setTimeout(r, 500))]);
     setRefreshing(false);
-    emitCBToast("ok", "Shipment Insurance", "List refreshed");
   };
   const load = async () => {
     if (!_insCache.rows) setLoading(true);
@@ -105224,7 +105578,7 @@ function InsuranceAdminPage() {
     const s = q.trim().toLowerCase();
     return (
       !s ||
-      `${r.ins_no} ${r.tk} ${r.customer_name || ""} ${r.customer_code || ""} ${r.customer_phone || ""}`
+      `${r.ins_no} ${r.tk} ${r.customer_name || ""} ${r.customer_code || ""} ${r.customer_phone || ""} ${fmtPhone(r.customer_phone)}`
         .toLowerCase()
         .includes(s)
     );
@@ -105454,7 +105808,15 @@ function InsuranceAdminPage() {
                     <td className="px-4 py-3 font-mono text-[13px] font-semibold text-slate-900">
                       <span onClick={(e) => e.stopPropagation()}>
                         <HoverCopy value={r.tk} label="Copy tracking number">
-                          {r.tk}
+                          <Link
+                            to={`/packages/${encodeURIComponent(r.tk)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="Open order detail"
+                            className="hover:underline"
+                          >
+                            {r.tk}
+                          </Link>
                         </HoverCopy>
                       </span>
                     </td>
@@ -105465,9 +105827,9 @@ function InsuranceAdminPage() {
                           {r.customer_code}
                         </span>
                       </div>
-                      {r.customer_phone && (
+                      {fmtPhone(r.customer_phone) && (
                         <div className="text-xs text-slate-500">
-                          {r.customer_phone}
+                          {fmtPhone(r.customer_phone)}
                         </div>
                       )}
                     </td>
@@ -108578,7 +108940,7 @@ function TopUpModal({ customer, onClose, onDone }) {
               </div>
               {customer.phone && (
                 <div className="text-xs font-medium text-slate-500">
-                  {customer.phone}
+                  {fmtPhone(customer.phone)}
                 </div>
               )}
             </div>
@@ -108791,7 +109153,7 @@ td{padding:10px 8px;border-bottom:1px solid #e2e8f0;vertical-align:middle;overfl
 </style></head><body>
 <div class="hd"><div class="brand">${logo ? `<img src="${e(logo)}" alt="">` : ""}<div><div class="nm">${e(company?.name || "")}</div><div class="ct">${contact.map(e).join("<br>")}</div></div></div>
 <div class="doc"><h1>${e(title)}</h1>${sub ? `<div class="sb">${e(sub)}</div>` : ""}<div class="dt"><div><b>Date:</b> ${e(when)}</div><div><b>Issued by:</b> ${e(issuedBy)}</div></div></div></div>
-<div class="cards"><div class="card"><div class="cap">Bill to</div><div class="nm">${e(customer.name)}</div><div class="ln">Customer ID: <b>${e(customer.codeText ?? customer.code)}</b><br>Phone: ${e(customer.phone)}</div></div>
+<div class="cards"><div class="card"><div class="cap">Bill to</div><div class="nm">${e(customer.name)}</div><div class="ln">Customer ID: <b>${e(customer.codeText ?? customer.code)}</b><br>Phone: ${e(fmtPhone(customer.phone))}</div></div>
 ${count != null ? `<div class="card sum"><div class="cap">${e(countLabel)}</div><div class="big">${count}</div></div>` : ""}</div>
 <table><tr>${th}</tr>${tr}</table>
 <div class="totals">${tot}</div>
@@ -108988,7 +109350,7 @@ async function buildShipmentInvoiceHtml({ pkg, fee, user, company }) {
   const customer = {
     code: cust?.customer_code || pkg.customer_code || "—",
     name: cust?.name || pkg.customer_name || "—",
-    phone: cust?.phone || "—",
+    phone: fmtPhone(cust?.phone) || "—",
   };
   return shipmentInvoiceHtml({
     company,
@@ -109021,7 +109383,7 @@ async function printShippingInvoice({ pkg, fee, user, company }) {
   const customer = {
     code: cust?.customer_code || pkg.customer_code || "—",
     name: cust?.name || pkg.customer_name || "—",
-    phone: cust?.phone || "—",
+    phone: fmtPhone(cust?.phone) || "—",
   };
   printInvoiceHtml(
     invoiceHtml({
@@ -109102,7 +109464,7 @@ async function buildAirInvoiceHtml({ orders, user, company }) {
   const customer = {
     code: cust?.customer_code || labelCode || "—",
     name: cust?.name || rest.join(" · ") || "—",
-    phone: cust?.phone || "—",
+    phone: fmtPhone(cust?.phone) || "—",
   };
   return airInvoiceHtml({
     company,
@@ -109583,7 +109945,7 @@ function CnInvoiceModal({ row, onClose }) {
       const customer = {
         code: record?.customer_code || codeMaybe || "—",
         name: record?.name || nameParts.join(" · ") || first.customer || "—",
-        phone: record?.phone || "—",
+        phone: fmtPhone(record?.phone) || "—",
       };
       // TKs linked to the chosen orders (shown next to each product line).
       const tksByOrder = {};
@@ -109894,7 +110256,7 @@ function RequestShipPayModal({
             pkg.customer || "—"
           ),
         )}
-        {row("Phone Number", cust?.phone || "—")}
+        {row("Phone Number", fmtPhone(cust?.phone) || "—")}
       </div>
       <h4 className="font-display font-bold text-sm text-ink-900 mb-2">
         Payment Options
@@ -110288,7 +110650,7 @@ function ShipmentInvoiceModal({ pkg, onClose }) {
       const customer = {
         code: cust?.customer_code || pkg.customer_code || "—",
         name: cust?.name || pkg.customer_name || "—",
-        phone: cust?.phone || "—",
+        phone: fmtPhone(cust?.phone) || "—",
       };
       setPreviewHtml(
         shipmentInvoiceHtml({
@@ -110677,7 +111039,6 @@ function CdTable({
   filterLabel = "All Status",
   filterIcon: FilterIcon = Icons.CircleDot,
 }) {
-  const navigateRow = useNavigate();
   const [q, setQ] = useState("");
   const [qDraft, setQDraft] = useState("");
   const [pageSize, setPageSize] = useState(15);
@@ -110961,10 +111322,7 @@ function CdTable({
                   onClick={
                     getRowPath
                       ? (e) => {
-                          // Links / buttons inside the row handle themselves.
-                          if (e.target.closest("a,button")) return;
-                          const path = getRowPath(r);
-                          if (path) navigateRow(path);
+                          openRowInTab(getRowPath(r), e);
                         }
                       : undefined
                   }
@@ -112335,7 +112693,6 @@ function StaffDetailPage() {
 // balance, contact, address and recent orders without leaving the list.
 // "Open full details" goes to the full customer page.
 function CustomerQuickView({ row, onClose }) {
-  const navigate = useNavigate();
   const { user } = useAuth();
   const canViewCn = hasPermission(user, "cn_order.view");
   const [data, setData] = useState({
@@ -112516,10 +112873,12 @@ function CustomerQuickView({ row, onClose }) {
               <div className="flex items-center gap-3 px-4 py-3">
                 <Icons.Phone size={15} className="shrink-0 text-slate-400" />
                 <HoverCopy
-                  value={cust?.phone || row.phone || ""}
+                  value={fmtPhone(cust?.phone) || fmtPhone(row.phone) || ""}
                   label="Copy phone number"
                 >
-                  <span>{cust?.phone || row.phone || "—"}</span>
+                  <span>
+                    {fmtPhone(cust?.phone) || fmtPhone(row.phone) || "—"}
+                  </span>
                 </HoverCopy>
               </div>
               <div className="flex items-center gap-3 px-4 py-3">
@@ -112551,6 +112910,8 @@ function CustomerQuickView({ row, onClose }) {
                 </h3>
                 <Link
                   to={fullHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="text-xs font-semibold text-blue-600 hover:underline"
                 >
                   View All
@@ -112610,8 +112971,7 @@ function CustomerQuickView({ row, onClose }) {
           <button
             type="button"
             onClick={() => {
-              onClose();
-              navigate(fullHref);
+              openInTab(fullHref);
             }}
             className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-blue-600 px-4 text-sm font-bold text-white hover:bg-blue-700"
           >
@@ -112956,6 +113316,8 @@ function CustomerDetailPage() {
       render: (r) => (
         <Link
           to={`/packages/${encodeURIComponent(r.tk)}`}
+          target="_blank"
+          rel="noopener noreferrer"
           className="font-semibold text-blue-700 hover:underline"
         >
           {r.tk}
@@ -113010,6 +113372,8 @@ function CustomerDetailPage() {
       render: (r) => (
         <Link
           to={`/cn-orders/${encodeURIComponent(r.order_id)}`}
+          target="_blank"
+          rel="noopener noreferrer"
           className="font-bold text-blue-700 hover:underline"
         >
           {r.order_id || "—"}
@@ -113282,6 +113646,8 @@ function CustomerDetailPage() {
             {path ? (
               <Link
                 to={path}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="font-semibold text-blue-700 hover:underline"
               >
                 {label}
@@ -113571,6 +113937,8 @@ function CustomerDetailPage() {
           <div className="group/oid flex items-center gap-1.5">
             <Link
               to={orderPathOf(r) || "#"}
+              target="_blank"
+              rel="noopener noreferrer"
               className="font-medium text-slate-900 hover:underline"
             >
               {v}
@@ -113997,7 +114365,7 @@ function CustomerDetailPage() {
                 {cust.phone && (
                   <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs text-slate-600">
                     <Icons.Phone size={12} className="text-slate-400" />
-                    {cust.phone}
+                    {fmtPhone(cust.phone)}
                   </span>
                 )}
                 {cust.default_kh_branch && (
@@ -114252,9 +114620,12 @@ function CustomerDetailPage() {
               <div className="space-y-1.5 text-[13px] text-slate-800">
                 <div className="flex items-center gap-2.5">
                   <Icons.Phone size={14} className="shrink-0 text-slate-400" />
-                  <HoverCopy value={cust.phone || ""} label="Copy phone number">
+                  <HoverCopy
+                    value={fmtPhone(cust.phone) || ""}
+                    label="Copy phone number"
+                  >
                     <span className="truncate font-semibold">
-                      {cust.phone || "—"}
+                      {fmtPhone(cust.phone) || "—"}
                     </span>
                   </HoverCopy>
                 </div>
@@ -114444,7 +114815,7 @@ function WalletTopUpCreateModal({ onClose, onDone, initialCustomer = null }) {
       if (searchType === "id")
         query = query.ilike("customer_code", `%${safe}%`);
       else if (searchType === "name") query = query.ilike("name", `%${safe}%`);
-      else query = query.ilike("phone", `%${safe}%`);
+      else query = query.or(phoneSearch(safe));
       const { data, error } = await query.limit(8);
       if (my !== reqId.current) return;
       setResults(error ? [] : data || []);
@@ -114517,7 +114888,7 @@ function WalletTopUpCreateModal({ onClose, onDone, initialCustomer = null }) {
                   {fmtCustomerId(customer.customer_code)} · {customer.name}
                 </div>
                 <div className="text-xs font-medium text-slate-500">
-                  {customer.phone || "No phone"} · Balance{" "}
+                  {fmtPhone(customer.phone) || "No phone"} · Balance{" "}
                   <b className="text-slate-800">
                     {moneyS(customer.balance || 0)}
                   </b>
@@ -114606,7 +114977,7 @@ function WalletTopUpCreateModal({ onClose, onDone, initialCustomer = null }) {
                           {fmtCustomerId(c.customer_code)} · {c.name}
                         </span>
                         <span className="block text-xs font-medium text-slate-400">
-                          {c.phone || "No phone"}
+                          {fmtPhone(c.phone) || "No phone"}
                         </span>
                       </span>
                       <span className="ml-3 text-xs font-bold text-slate-600">
@@ -115407,7 +115778,7 @@ function LoyaltyAdjustModal({ initialCustomer = null, onClose, onDone }) {
         .from("customers")
         .select("id, customer_code, name, phone")
         .or(
-          `customer_code.ilike.%${safe}%,name.ilike.%${safe}%,phone.ilike.%${safe}%`,
+          `customer_code.ilike.%${safe}%,name.ilike.%${safe}%,${phoneSearch(safe)}`,
         )
         .limit(8);
       if (my !== reqId.current) return;
@@ -115498,7 +115869,7 @@ function LoyaltyAdjustModal({ initialCustomer = null, onClose, onDone }) {
                       {fmtCustomerId(c.customer_code)} · {c.name}
                     </span>
                     <span className="block text-xs font-medium normal-case text-slate-400">
-                      {c.phone || "No phone"}
+                      {fmtPhone(c.phone) || "No phone"}
                     </span>
                   </button>
                 ))}
@@ -115639,7 +116010,7 @@ function LoyaltyPage() {
   const q = search.trim().toLowerCase();
   const match = (c, ...extra) =>
     !q ||
-    [c?.customer_code, c?.name, c?.phone, ...extra]
+    [c?.customer_code, c?.name, c?.phone, fmtPhone(c?.phone), ...extra]
       .filter(Boolean)
       .some((v) => String(v).toLowerCase().includes(q));
 
@@ -116315,7 +116686,7 @@ async function payResolveSearch(raw, field = "all") {
             .or(
               field === "id"
                 ? `customer_code.eq.${digitsOnly},customer_code.eq.KH-${digitsOnly.padStart(6, "0")}`
-                : `customer_code.ilike.${like},name.ilike.${like},phone.ilike.${like}`,
+                : `customer_code.ilike.${like},name.ilike.${like},${phoneSearch(s, like)}`,
             )
             .limit(200),
         )
@@ -117695,7 +118066,7 @@ function DevicesPage() {
           ? [r.ip_address]
           : field === "model"
             ? [r.model]
-            : [c.customer_code, c.name, c.phone];
+            : [c.customer_code, c.name, c.phone, fmtPhone(c.phone)];
       return hay.some((v) =>
         String(v || "")
           .toLowerCase()
@@ -119357,7 +119728,7 @@ function PaymentGatewayDetailPage() {
               ),
             ),
             row("Name", c?.name || "—"),
-            row("Phone", c?.phone || "—"),
+            row("Phone", fmtPhone(c?.phone) || "—"),
             row("Current wallet balance", c ? moneyS(c.balance) : "—"),
           ])}
           {card("Wallet Information", [
@@ -120001,7 +120372,7 @@ function PaymentsPage() {
             <div className="text-xs font-semibold text-emerald-700">
               Customer
             </div>
-            <div className="text-slate-700">{r._c?.phone || "—"}</div>
+            <div className="text-slate-700">{fmtPhone(r._c?.phone) || "—"}</div>
           </div>
         ) : r._by.kind === "admin" ? (
           <div>
@@ -120411,7 +120782,7 @@ function ServiceChargePage() {
       return [
         r._c?.customer_code,
         r._c?.name,
-        r._c?.phone,
+        fmtPhone(r._c?.phone),
         r.tracking_number,
         r.service_type,
       ]
@@ -120805,7 +121176,7 @@ function ServiceChargeRequestModal({ onClose, onDone }) {
       if (searchType === "id")
         query = query.ilike("customer_code", `%${safe}%`);
       else if (searchType === "name") query = query.ilike("name", `%${safe}%`);
-      else query = query.ilike("phone", `%${safe}%`);
+      else query = query.or(phoneSearch(safe));
       const { data, error } = await query.limit(8);
       if (my !== reqId.current) return;
       setResults(error ? [] : data || []);
@@ -120867,7 +121238,7 @@ function ServiceChargeRequestModal({ onClose, onDone }) {
                   {fmtCustomerId(customer.customer_code)} · {customer.name}
                 </div>
                 <div className="text-xs font-medium text-slate-500">
-                  {customer.phone || "No phone"} · Balance{" "}
+                  {fmtPhone(customer.phone) || "No phone"} · Balance{" "}
                   <b className="text-slate-800">
                     {moneyS(customer.balance || 0)}
                   </b>
@@ -120956,7 +121327,7 @@ function ServiceChargeRequestModal({ onClose, onDone }) {
                           {fmtCustomerId(c.customer_code)} · {c.name}
                         </span>
                         <span className="block text-xs font-medium text-slate-400">
-                          {c.phone || "No phone"}
+                          {fmtPhone(c.phone) || "No phone"}
                         </span>
                       </span>
                       <span className="ml-3 text-xs font-bold text-slate-600">
@@ -121184,7 +121555,7 @@ function ServiceChargeDetailPage({ byTx = false }) {
           <h2 className="mb-1 border-b border-slate-200 pb-2 text-sm font-bold text-blue-700">
             Service Charge Details
           </h2>
-          {line("Phone Number", row._c?.phone)}
+          {line("Phone Number", fmtPhone(row._c?.phone))}
           {line("Total Amount", money(row.amount))}
           {line("Service Type", row.service_type)}
           {line("Status", <ScStatusBadge status={row.status} />)}
@@ -121398,7 +121769,7 @@ function WithdrawalDetailPage() {
       customer: {
         code: c.customer_code || String(row.customer_id),
         name: c.name || "—",
-        phone: c.phone || "—",
+        phone: fmtPhone(c.phone) || "—",
       },
       rows: [
         {
@@ -121646,7 +122017,9 @@ function WithdrawalDetailPage() {
                 <span className="font-mono">
                   ID {c.customer_code ? fmtCustomerId(c.customer_code) : "—"}
                 </span>
-                {c.phone && <span className="font-mono">{c.phone}</span>}
+                {fmtPhone(c.phone) && (
+                  <span className="font-mono">{fmtPhone(c.phone)}</span>
+                )}
               </div>
             </div>
             <div className="ml-auto text-right">
@@ -122041,7 +122414,7 @@ function WithdrawCreateModal({ onClose, onDone }) {
       if (searchType === "id")
         query = query.ilike("customer_code", `%${safe}%`);
       else if (searchType === "name") query = query.ilike("name", `%${safe}%`);
-      else query = query.ilike("phone", `%${safe}%`);
+      else query = query.or(phoneSearch(safe));
       const { data, error } = await query.limit(8);
       if (my !== reqId.current) return;
       setResults(error ? [] : data || []);
@@ -122123,7 +122496,7 @@ function WithdrawCreateModal({ onClose, onDone }) {
                   {fmtCustomerId(customer.customer_code)} · {customer.name}
                 </div>
                 <div className="text-xs font-medium text-slate-500">
-                  {customer.phone || "No phone"} · Balance{" "}
+                  {fmtPhone(customer.phone) || "No phone"} · Balance{" "}
                   <b className="text-slate-800">
                     {moneyS(customer.balance || 0)}
                   </b>
@@ -122212,7 +122585,7 @@ function WithdrawCreateModal({ onClose, onDone }) {
                           {fmtCustomerId(c.customer_code)} · {c.name}
                         </span>
                         <span className="block text-xs font-medium text-slate-400">
-                          {c.phone || "No phone"}
+                          {fmtPhone(c.phone) || "No phone"}
                         </span>
                       </span>
                       <span className="ml-3 text-xs font-bold text-slate-600">
@@ -122452,6 +122825,7 @@ function WithdrawalsPage() {
       c.customer_code,
       c.name,
       c.phone,
+      fmtPhone(c.phone),
       r.account_name,
       r.account_number,
       r.bank_name,
@@ -122714,7 +123088,7 @@ function WalletTopUpPage() {
         cc.push(`name.ilike.%${safe}%`);
       } else {
         if (!digits) return [];
-        cc.push(`phone.ilike.%${digits}%`);
+        cc.push(phoneSearch(digits));
         const nz = digits.replace(/^0+/, "");
         if (nz && nz !== digits) cc.push(`phone.ilike.%${nz}%`);
       }
@@ -122960,7 +123334,7 @@ function WalletTopUpPage() {
                 </Link>
                 <span className="min-w-0 flex-1 truncate text-slate-700">
                   {c.name}
-                  {c.phone ? ` · ${c.phone}` : ""}
+                  {fmtPhone(c.phone) ? ` · ${fmtPhone(c.phone)}` : ""}
                 </span>
                 <b className="text-red-600">
                   Owes {money(Math.abs(c.balance))}
@@ -123493,7 +123867,7 @@ function WalletTopUpDetailPage() {
         customer: {
           code: cust?.customer_code || String(tx.customer_id),
           name: cust?.name || "—",
-          phone: cust?.phone || "—",
+          phone: fmtPhone(cust?.phone) || "—",
         },
         rows: [
           {
@@ -123604,7 +123978,9 @@ function WalletTopUpDetailPage() {
               <span className="font-mono">
                 ID {fmtCustomerId(cust?.customer_code) || tx.customer_id}
               </span>
-              {cust?.phone && <span className="font-mono">{cust.phone}</span>}
+              {fmtPhone(cust?.phone) && (
+                <span className="font-mono">{fmtPhone(cust.phone)}</span>
+              )}
             </div>
           </div>
           <div className="ml-auto text-right">
@@ -123709,7 +124085,10 @@ function WalletTopUpDetailPage() {
                       "—"
                     ),
                   )}
-                  {row("Requested by", cust?.phone || tx.created_by || "—")}
+                  {row(
+                    "Requested by",
+                    fmtPhone(cust?.phone) || tx.created_by || "—",
+                  )}
                   {row("Status", statusPill)}
                   {row(
                     "Balance after",
@@ -124303,7 +124682,7 @@ async function findCustomerForDelivery(raw) {
   const isCode = /[a-z]/i.test(q) || q.includes("-");
   let req = supabase.from("customers").select("id, customer_code, name, phone");
   if (isCode) req = req.ilike("customer_code", q);
-  else if (digits.length >= 6) req = req.ilike("phone", `%${digits}%`);
+  else if (digits.length >= 6) req = req.or(phoneSearch(digits));
   else {
     const n = String(Number(digits));
     req = req.or(
@@ -124556,7 +124935,7 @@ function RequestDeliveryDrawer({ open, onClose, activeTks, onSubmit }) {
                 </div>
                 <div className="mt-0.5 text-[15px] font-medium text-slate-600">
                   {fmtCustomerId(found.customer.customer_code)} ·{" "}
-                  {found.customer.phone || "—"}
+                  {fmtPhone(found.customer.phone) || "—"}
                 </div>
               </div>
 
@@ -124602,7 +124981,7 @@ function RequestDeliveryDrawer({ open, onClose, activeTks, onSubmit }) {
                             )}
                           </div>
                           <div className="mt-0.5 font-medium text-slate-700">
-                            {a.recipient_name} · {a.phone}
+                            {a.recipient_name} · {fmtPhone(a.phone)}
                           </div>
                           <div className="text-sm text-slate-600">
                             {deliveryAddressText(a) || "—"}
@@ -125050,7 +125429,7 @@ function DeliveryEditModal({ row, rows, onClose, onSave }) {
               </div>
               <div className="text-sm text-slate-600">
                 Order ID {fmtCustomerId(row.customer_code)} ·{" "}
-                {row.customer_phone || "—"}
+                {fmtPhone(row.customer_phone) || "—"}
               </div>
             </div>
             {row.customer_code && row.customer_code !== "—" ? (
@@ -125113,7 +125492,7 @@ function DeliveryEditModal({ row, rows, onClose, onSave }) {
                       ) : null}
                     </div>
                     <div className="text-slate-600">
-                      {a.recipient_name} · {a.phone}
+                      {a.recipient_name} · {fmtPhone(a.phone)}
                     </div>
                     <div className="text-xs text-slate-500">
                       {deliveryAddressText(a) || "—"}
@@ -125253,7 +125632,7 @@ function DeliveryDetailView({
     }
   };
   const mapsHref = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(row.address_text || "")}`;
-  const phone = row.receiver_phone || row.customer_phone || "";
+  const phone = fmtPhone(row.receiver_phone || row.customer_phone);
 
   // Status stepper: Pending -> In Delivery -> Delivered
   const steps = [
@@ -125419,7 +125798,7 @@ function DeliveryDetailView({
               {row.customer_name}
             </div>
             <div className="mt-1 text-sm text-slate-600">
-              {row.customer_phone || "—"} · Order ID{" "}
+              {fmtPhone(row.customer_phone) || "—"} · Order ID{" "}
               {fmtCustomerId(row.customer_code)}
             </div>
             <CustomerReferralLine code={row.customer_code} />
@@ -126168,7 +126547,10 @@ function DeliveryManifestModal({ open, couriers, onClose }) {
         d.customer_name || d.customer || "",
         d.customer_code || "",
         d.receiver_name || "",
-        d.receiver_phone || d.customer_phone || d.phone || "",
+        fmtPhone(d.receiver_phone) ||
+          fmtPhone(d.customer_phone) ||
+          fmtPhone(d.phone) ||
+          "",
         d.address_text || d.address || "",
         (d.delivery_items || []).map((x) => x.tk).join(", "),
         (d.delivery_items || []).length,
@@ -127755,7 +128137,8 @@ function deliveryMatches(r, field, raw) {
     const qd = q.replace(/\D/g, "");
     if (!qd) return false;
     const pd = String(r.receiver_phone ?? "").replace(/\D/g, "");
-    return pd.includes(qd) || (qd.startsWith("0") && pd.includes(qd.slice(1)));
+    const core = qd.replace(/^855(?=\d)/, "").replace(/^0+/, "");
+    return pd.includes(qd) || (!!core && pd.includes(core));
   };
   const tkHit = () => (r.items || []).some((i) => has(i.tk));
   switch (field) {
@@ -128327,7 +128710,7 @@ function DeliveryPage() {
         d.status,
         d.customer_code || "",
         d.customer_name || d.customer || "",
-        d.customer_phone || d.phone || "",
+        fmtPhone(d.customer_phone) || fmtPhone(d.phone) || "",
         d.receiver_name || "",
         d.address_text || d.address || "",
         (d.delivery_items || []).map((x) => x.tk).join(", "),
@@ -129196,6 +129579,32 @@ function crNormalizePhone(raw) {
   return d;
 }
 
+// 069 245 537 / 69245537 / +85569245537 -> "69245537" (the part after the
+// country code). Numbers from other countries come back as plain digits.
+function phoneCore(raw) {
+  const n = crNormalizePhone(raw);
+  return n.startsWith("855") ? n.slice(3) : n;
+}
+// Every screen shows a Cambodian number as +855XXXXXXXX, however it was typed
+// or stored. Anything else (foreign, landline, "—") is shown as it is.
+function fmtPhone(raw) {
+  const v = String(raw ?? "").trim();
+  if (!v) return "";
+  if (/[^\d\s+().-]/.test(v)) return v;
+  const n = crNormalizePhone(v);
+  return /^855\d{8,9}$/.test(n) ? `+${n}` : v;
+}
+// PostgREST "or" terms that find a phone typed as 069…, 69… or +855 69….
+function phoneSearch(q, like) {
+  const t = String(q || "").trim();
+  const base = `phone.ilike.${like || `%${t}%`}`;
+  let d = t.replace(/[\s+().-]/g, "");
+  if (!/^\d+$/.test(d)) return base;
+  if (/^855\d/.test(d)) d = d.slice(3);
+  d = d.replace(/^0+/, "");
+  return d ? `${base},phone_normalized.ilike.%${d}%` : base;
+}
+
 function CustomerRecoveryPage() {
   const { user } = useAuth();
   const canView = hasPermission(user, "customer.recovery.view");
@@ -129267,7 +129676,7 @@ function CustomerRecoveryPage() {
           `name.ilike.%${safe}%`,
           `customer_code.ilike.%${safe}%`,
           `email.ilike.%${safe}%`,
-          `phone.ilike.%${safe}%`,
+          phoneSearch(safe),
         ];
         const norm = crNormalizePhone(safe);
         if (safe.replace(/\D/g, "").length >= 6 && norm)
@@ -129415,7 +129824,7 @@ function CustomerRecoveryPage() {
                     <td className="px-4 py-3">
                       {fmtCustomerId(r.customer_code) || "—"}
                     </td>
-                    <td className="px-4 py-3">{r.phone || "—"}</td>
+                    <td className="px-4 py-3">{fmtPhone(r.phone) || "—"}</td>
                     <td className="px-4 py-3">
                       <span
                         className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${statusTone(r.status)}`}
@@ -129630,7 +130039,7 @@ function CustomerRecoveryDetail({ row, user, onClose, onChanged }) {
                   {fmtCustomerId(row.customer_code)}
                 </Field>
                 <Field label="Status">{row.status}</Field>
-                <Field label="Phone">{row.phone}</Field>
+                <Field label="Phone">{fmtPhone(row.phone)}</Field>
                 <Field label="Email">{row.email}</Field>
                 <Field label="Archived on">{cdDate(row.archived_at)}</Field>
                 <Field label="Archived by">{row.archived_by_name}</Field>
@@ -130042,7 +130451,9 @@ function CustomerPhoneChangeModal({ row, onClose, onDone, isSuper = false }) {
     <>
       <div className="text-[15px] text-slate-600">
         Current number:{" "}
-        <b className="font-semibold text-slate-900">{row.phone || "—"}</b>
+        <b className="font-semibold text-slate-900">
+          {fmtPhone(row.phone) || "—"}
+        </b>
       </div>
       <div>
         <label className={CR_LABEL} htmlFor="cr-new-phone">
@@ -135009,7 +135420,7 @@ function shopOrdersInvoiceHtml({ company, orders, issuedBy, when }) {
       code: cust.customer_code,
       codeText: fmtCustomerId(cust.customer_code) || "—",
       name: cust.name || "—",
-      phone: cust.phone || "—",
+      phone: fmtPhone(cust.phone) || "—",
     },
     count: orders.length,
     cols: [
@@ -135995,7 +136406,9 @@ function ShopOrderDetailPage() {
                   </div>
                   <div className="text-xs text-slate-500">
                     {fmtCustomerId(o.customers?.customer_code)}{" "}
-                    {o.customers?.phone ? `· ${o.customers.phone}` : ""}
+                    {fmtPhone(o.customers?.phone)
+                      ? `· ${fmtPhone(o.customers.phone)}`
+                      : ""}
                   </div>
                   <CustomerReferralLine
                     code={o.customers?.customer_code}
@@ -136033,7 +136446,7 @@ function ShopOrderDetailPage() {
                       <div className="font-semibold text-slate-800">
                         {o.recipient_name}
                       </div>
-                      <div>{o.recipient_phone}</div>
+                      <div>{fmtPhone(o.recipient_phone)}</div>
                       {addr && (
                         <div className="mt-1">
                           {[
@@ -139583,7 +139996,7 @@ async function mobServerSearch(raw, fieldKey) {
         );
       } else req = req.ilike("customer_code", `%${qa}%`);
     } else if (field === "phone") {
-      req = req.ilike("phone", `%${qa.replace(/^\+?855/, "")}%`);
+      req = req.or(phoneSearch(qa));
     } else req = req.ilike("name", `%${qa}%`);
     const { data, error } = await req.limit(50);
     if (error) throw error;
@@ -139764,7 +140177,7 @@ function MobSearch() {
                     style={{ borderRadius: 999 }}
                   >
                     {fmtCustomerId(c.customer_code)} · {c.name}
-                    {c.phone ? ` · ${c.phone}` : ""}
+                    {fmtPhone(c.phone) ? ` · ${fmtPhone(c.phone)}` : ""}
                   </button>
                 ))}
               </div>
@@ -139862,6 +140275,7 @@ function MobDelivery() {
       r.delivery_no,
       r.customer_name,
       r.customer_phone,
+      fmtPhone(r.customer_phone),
       r.customer_code,
       ...(r.items || []).map((i) => i.tk),
     ].some((v) =>
@@ -139971,7 +140385,7 @@ function MobDelivery() {
                     onClick={(e) => e.stopPropagation()}
                     className="rounded-full bg-slate-100 text-slate-700 text-sm font-bold px-3 py-1 flex items-center gap-1.5"
                   >
-                    <Icons.Phone size={14} /> {r.customer_phone}
+                    <Icons.Phone size={14} /> {fmtPhone(r.customer_phone)}
                   </a>
                 )}
               </div>
@@ -140165,7 +140579,7 @@ function MobDeliveryDetail() {
               href={`tel:${row.customer_phone}`}
               className="mob-press h-14 rounded-full border-2 border-slate-200 flex items-center justify-center gap-2 text-[18px] font-extrabold"
             >
-              <Icons.Phone size={20} /> {row.customer_phone}
+              <Icons.Phone size={20} /> {fmtPhone(row.customer_phone)}
             </a>
           ) : (
             <div />
@@ -142034,6 +142448,59 @@ html:has(.jz-customer.cb-cust-dark),body:has(.jz-customer.cb-cust-dark){backgrou
 
 .jz-customer .jz-menu-row:active{background:rgba(100,116,139,.08);}
 .jz-customer.cb-cust-dark .jz-menu-row:active{background:rgba(255,255,255,.05);}
+/* ===== Clean customer look: neutral page, flat cards, two text weights ===== */
+.jz-customer:not(.cb-cust-dark){--jz-c-page:#f5f5f6;--jz-c-text:#15181e;--jz-c-border:#ececef;}
+.jz-customer .bg-white.rounded-2xl{border-radius:16px;}
+.jz-customer:not(.cb-cust-dark) .bg-white.rounded-2xl{box-shadow:none;}
+.jz-customer .font-bold,.jz-customer :is(b,strong){font-weight:600;}
+.jz-customer .font-extrabold{font-weight:700;}
+.jz-customer:not(.cb-cust-dark) header.bg-blue-600{background:var(--jz-c-page);box-shadow:none;color:#15181e;}
+.jz-customer:not(.cb-cust-dark) header.bg-blue-600 h1,.jz-customer.cb-cust-dark header.bg-blue-600 h1{font-weight:600;}
+.jz-customer:not(.cb-cust-dark) header.bg-blue-600 h1{color:#15181e;}
+.jz-customer:not(.cb-cust-dark) header.bg-blue-600 .bg-white\\/15,.jz-customer:not(.cb-cust-dark) header.bg-blue-600 .bg-white\\/30{background:#fff;color:#15181e;box-shadow:0 1px 3px rgba(15,20,30,.09);}
+.jz-customer .jz-detail{padding-inline:12px;font-size:15px;line-height:1.5;}
+.jz-customer .jz-dc{position:relative;overflow:hidden;padding:0 16px;}
+.jz-customer .jz-dc-h{display:flex;align-items:center;min-height:56px;padding-right:44px;font-size:16.5px;font-weight:600;line-height:1.45;color:var(--jz-c-text);}
+.jz-customer .jz-dc-tab{position:absolute;top:0;right:0;width:46px;height:42px;display:grid;place-items:center;border-radius:0 0 0 20px;background:var(--jz-c-brand);color:#fff;}
+.jz-customer .jz-dr{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:50px;padding:10px 0;border-top:1px solid var(--jz-c-border);}
+.jz-customer .jz-dr-k{flex:none;max-width:56%;color:#4b5160;}
+.jz-customer .jz-dr-v{min-width:0;text-align:right;font-weight:500;color:var(--jz-c-text);overflow-wrap:anywhere;}
+.jz-customer .jz-dr-sub{display:block;margin-top:1px;font-size:13px;font-weight:400;color:#737987;overflow-wrap:anywhere;}
+.jz-customer .jz-dr.is-strong :is(.jz-dr-k,.jz-dr-v){font-weight:600;color:var(--jz-c-text);}
+.jz-customer .jz-dp{display:inline-flex;align-items:center;border-radius:9px;padding:3px 10px;font-size:13px;font-weight:600;line-height:1.5;white-space:nowrap;background:#f0f1f3;color:#4b5160;}
+.jz-customer .jz-dp.is-ok{background:#e8f8ef;color:#177a46;}
+.jz-customer .jz-dp.is-now{background:#fff1e6;color:#b8500a;}
+.jz-customer .jz-dp.is-bad{background:#fdecec;color:#c22a2a;}
+/* Status pill: one shape everywhere, the colour tells the stage. */
+.jz-customer .jz-st{display:inline-flex;align-items:center;flex:none;border:0;border-radius:9px;padding:3px 10px;font-size:12.5px;font-weight:600;line-height:1.5;white-space:nowrap;}
+.jz-customer.cb-cust-dark .jz-st{background-color:rgba(255,255,255,.1);}
+.jz-customer.cb-cust-dark .jz-st.bg-orange-50{background-color:rgba(255,143,58,.18);color:#ff9d52;}
+.jz-customer.cb-cust-dark .jz-st.bg-purple-50{background-color:rgba(168,85,247,.18);color:#c99bff;}
+.jz-customer.cb-cust-dark .jz-st.bg-amber-50{background-color:rgba(245,158,11,.18);color:#fbbf24;}
+.jz-customer.cb-cust-dark .jz-st.bg-rose-50{background-color:rgba(244,63,94,.18);color:#fb8a9b;}
+.jz-customer.cb-cust-dark .jz-st.bg-blue-50{background-color:rgba(59,130,246,.18);color:#7fb2ff;}
+.jz-customer.cb-cust-dark .jz-st.bg-green-50{background-color:rgba(34,197,94,.18);color:#4ade80;}
+.jz-customer.cb-cust-dark .jz-st.bg-teal-50{background-color:rgba(20,184,166,.18);color:#4fd1c1;}
+.jz-customer.cb-cust-dark .jz-st.bg-red-50{background-color:rgba(239,68,68,.18);color:#f87171;}
+.jz-customer .jz-dt{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:58px;padding:10px 0;font-size:16.5px;}
+.jz-customer .jz-dt>.jz-dp{flex:none;}
+.jz-customer .jz-da{display:flex;gap:10px;padding:14px 0 16px;}
+.jz-customer .jz-da button{flex:1;min-width:0;min-height:44px;padding:8px 10px;display:flex;align-items:center;justify-content:center;gap:7px;border-radius:12px;background:#f3f4f6;color:var(--jz-c-text);font-size:14.5px;font-weight:600;line-height:1.35;}
+.jz-customer .jz-da button svg{flex:none;}
+.jz-customer .jz-dx:not(:empty){padding-bottom:14px;}
+.jz-customer .jz-dn{padding-bottom:14px;font-size:13px;color:#737987;}
+.jz-customer .jz-dn.is-top{padding-top:12px;border-top:1px solid var(--jz-c-border);}
+.jz-customer .jz-di{display:flex;gap:12px;padding:14px 0;border-top:1px solid var(--jz-c-border);}
+.jz-customer .jz-di-t{font-size:15px;font-weight:500;line-height:1.45;color:var(--jz-c-text);overflow-wrap:anywhere;}
+.jz-customer .jz-dadr{padding:12px 0 16px;border-top:1px solid var(--jz-c-border);font-size:14.5px;line-height:1.6;color:#4b5160;}
+.jz-customer .jz-dadr .font-semibold{color:var(--jz-c-text);}
+.jz-customer.cb-cust-dark :is(.jz-dr-k,.jz-dadr){color:#b5b5b5;}
+.jz-customer.cb-cust-dark :is(.jz-dr-sub,.jz-dn){color:#9a9a9a;}
+.jz-customer.cb-cust-dark .jz-da button{background:#2a2a2a;}
+.jz-customer.cb-cust-dark .jz-dp{background:#2c2c2c;color:#c8c8c8;}
+.jz-customer.cb-cust-dark .jz-dp.is-ok{background:rgba(34,197,94,.16);color:#4ade80;}
+.jz-customer.cb-cust-dark .jz-dp.is-now{background:rgba(255,143,58,.16);color:#ff9d52;}
+.jz-customer.cb-cust-dark .jz-dp.is-bad{background:rgba(239,68,68,.17);color:#f87171;}
 /* Language pill follows the colour theme (light / dark / device) */
 .jz-lang-pill{background:#eef2fa;color:#14284b;}
 .jz-lang-pill:active{background:#e2e8f5;}
