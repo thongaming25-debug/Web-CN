@@ -3965,7 +3965,7 @@ const PERMISSION_GROUPS = [
       ["customer.phone_change", "Change Customer Phone Number"],
       [
         "referral.own_only",
-        "Sale: see ONLY customers (and their orders / reports) under own Referral",
+        "Sale: see ONLY customers (and their orders / reports) under own Referral — open single pages to all customers in Page access",
       ],
       ["customer.purge", "Permanently Remove Archived Customer"],
       ["customer_value.view", "View Customer Value (levels, spend, pricing)"],
@@ -4218,9 +4218,298 @@ const PERMISSION_GROUPS = [
   },
 ];
 
-const PERMISSION_LABEL = Object.fromEntries(
-  PERMISSION_GROUPS.flatMap((g) => g.perms),
+// ---- Page access (Role Management → Page access) -------------------------
+// Per page: whose customers a referral-limited role sees, and which parts of
+// the page are shown. "all_customers" is enforced by the database
+// (is_page_referral_restricted); the hide_* keys only affect the screen.
+// Absent key = today's behaviour, so existing roles keep what they had.
+// `parts` = what that page really has.
+const PAGE_ACCESS = [
+  {
+    key: "tk",
+    path: "/packages",
+    label: "Packages / Tracking Number",
+    view: "tk.view",
+    parts: ["kpi", "fee", "phone", "export"],
+  },
+  {
+    key: "inbound",
+    path: "/inbound-origin",
+    label: "Inbound Origin",
+    view: "inbound.view",
+    parts: ["kpi", "fee", "phone", "export"],
+  },
+  {
+    key: "outbound",
+    path: "/outbound-origin",
+    label: "Outbound Origin",
+    view: "outbound.view",
+    parts: ["kpi", "fee", "phone", "export"],
+  },
+  {
+    key: "cn_order",
+    path: "/cn-orders",
+    label: "Parse Link Orders",
+    view: "cn_order.view",
+    parts: ["kpi", "fee", "phone", "export"],
+  },
+  {
+    key: "lookup",
+    path: "/shipment-lookup",
+    label: "Shipment Lookup",
+    view: "lookup.view",
+    parts: ["kpi", "fee", "phone", "export"],
+  },
+  {
+    key: "wh_arrived",
+    path: "/wh-arrived",
+    label: "W.H Arrived (Destination)",
+    view: "wh_arrived.view",
+    parts: ["kpi", "fee", "phone"],
+  },
+  {
+    key: "ship_branch",
+    path: "/shipping-to-branch",
+    label: "Shipping To Branch",
+    view: "ship_branch.view",
+    parts: ["kpi", "fee", "phone"],
+  },
+  {
+    key: "wh_received",
+    path: "/wh-received",
+    label: "W.H Received (DT)",
+    view: "wh_received.view",
+    parts: ["fee", "phone", "export"],
+  },
+  {
+    key: "delivery",
+    path: "/delivery",
+    label: "Delivery",
+    view: "delivery.view",
+    parts: ["kpi", "fee", "phone", "export"],
+  },
+];
+const PAGE_PARTS = [
+  ["kpi", "Summary cards"],
+  ["fee", "Shipping fee"],
+  ["phone", "Phone number"],
+  ["export", "Export"],
+];
+const PAGE_ACCESS_LABEL = Object.fromEntries(
+  PAGE_ACCESS.flatMap((p) => [
+    [`page.${p.key}.all_customers`, `${p.label}: see all customers`],
+    ...PAGE_PARTS.map(([k, l]) => [
+      `page.${p.key}.hide_${k}`,
+      `${p.label}: hide ${l}`,
+    ]),
+  ]),
 );
+// ---- Report access (Role Management → Page access → Reports) -------------
+// scope "company": always the whole company. A role limited to own Referral
+//   also needs rep.<key>.all_customers (the database checks it too).
+// scope "both": own Referral or everyone, as set here.
+// scope "own": a limited role always sees only its own customers.
+const REPORT_ACCESS = [
+  {
+    key: "os_ship",
+    group: "Financial",
+    label: "Order Sale — Shipment",
+    perm: "report.order_sale",
+    twin: "os_pl",
+    scope: "both",
+    exp: true,
+  },
+  {
+    key: "os_pl",
+    group: "Financial",
+    label: "Order Sale — Parse Link",
+    perm: "report.order_sale",
+    twin: "os_ship",
+    scope: "both",
+    exp: true,
+  },
+  {
+    key: "finance",
+    group: "Financial",
+    label: "Finance",
+    perm: "report.finance",
+    scope: "company",
+  },
+  {
+    key: "orders",
+    group: "Financial",
+    label: "Order Completed",
+    perm: "order_completed.view",
+    scope: "company",
+    exp: true,
+  },
+  {
+    key: "unpaid",
+    group: "Financial",
+    label: "Unpaid Shipping Fees",
+    perm: "report.unpaid",
+    scope: "company",
+    exp: true,
+  },
+  {
+    key: "profit",
+    group: "Financial",
+    label: "Profit",
+    perm: "report.profit",
+    scope: "company",
+    exp: true,
+  },
+  {
+    key: "withdrawals",
+    group: "Financial",
+    label: "Withdrawals",
+    perm: "report.withdrawals",
+    scope: "company",
+    exp: true,
+  },
+  {
+    key: "cash",
+    group: "Financial",
+    label: "Cash on Hand",
+    perm: "report.cash",
+    scope: "company",
+    exp: true,
+  },
+  {
+    key: "shop",
+    group: "Financial",
+    label: "Shop Sales",
+    perm: "report.shop",
+    scope: "company",
+    exp: true,
+  },
+  {
+    key: "wallet",
+    group: "Financial",
+    label: "Wallet Transactions",
+    perm: "report.wallet",
+    scope: "company",
+    exp: true,
+  },
+  {
+    key: "operations",
+    group: "Operations",
+    label: "Operations",
+    perm: "report.operations",
+    scope: "company",
+  },
+  {
+    key: "delivery",
+    group: "Operations",
+    label: "Delivery Performance",
+    perm: "report.delivery",
+    scope: "company",
+    exp: true,
+  },
+  {
+    key: "methods",
+    group: "Operations",
+    label: "Shipping Method Mix",
+    perm: "report.methods",
+    scope: "company",
+    exp: true,
+  },
+  {
+    key: "throughput",
+    group: "Operations",
+    label: "Warehouse Throughput",
+    perm: "report.throughput",
+    scope: "company",
+    exp: true,
+  },
+  {
+    key: "late",
+    group: "Operations",
+    label: "Late Orders",
+    perm: "order_audit.view",
+    scope: "own",
+  },
+  {
+    key: "aging",
+    group: "Operations",
+    label: "Aging Parcels",
+    perm: "report.aging",
+    scope: "both",
+  },
+  {
+    key: "stock",
+    group: "Operations",
+    label: "Warehouse Stock",
+    perm: "report.stock",
+    scope: "company",
+    exp: true,
+  },
+  {
+    key: "customers",
+    group: "People",
+    label: "Customers",
+    perm: "report.customers",
+    scope: "company",
+  },
+  {
+    key: "retention",
+    group: "People",
+    label: "Customer Retention",
+    perm: "report.retention",
+    scope: "company",
+    exp: true,
+  },
+  {
+    key: "announcements",
+    group: "People",
+    label: "Announcement Performance",
+    perm: "report.announcements",
+    scope: "company",
+    exp: true,
+  },
+  {
+    key: "commissions",
+    group: "People",
+    label: "Sale Commissions",
+    perm: "commission.view",
+    scope: "own",
+  },
+  {
+    key: "top",
+    group: "People",
+    label: "Top Customers",
+    perm: "report.top",
+    scope: "company",
+    exp: true,
+  },
+  {
+    key: "staff",
+    group: "People",
+    label: "Staff Activity",
+    perm: "report.staff",
+    scope: "company",
+  },
+];
+const COMPANY_REPORT = Object.fromEntries(
+  REPORT_ACCESS.filter((x) => x.scope === "company").map((x) => [
+    x.perm,
+    x.key,
+  ]),
+);
+const REPORT_ACCESS_LABEL = Object.fromEntries(
+  REPORT_ACCESS.flatMap((x) => [
+    [`rep.${x.key}.all_customers`, `${x.label}: see all customers`],
+    [`rep.${x.key}.hide_export`, `${x.label}: hide Export`],
+    ...(x.twin ? [[`rep.${x.key}.hide`, `${x.label}: hidden`]] : []),
+  ]),
+);
+// Keys kept out of the matrix and its counters: they belong to Page access.
+const isAccessKey = (k) => !!(PAGE_ACCESS_LABEL[k] || REPORT_ACCESS_LABEL[k]);
+const PERMISSION_LABEL = {
+  ...Object.fromEntries(PERMISSION_GROUPS.flatMap((g) => g.perms)),
+  ...PAGE_ACCESS_LABEL,
+  ...REPORT_ACCESS_LABEL,
+};
 // "role.manage" (edit roles) is Super Admin only — never a matrix row.
 const SUPER_ONLY = new Set(["role.manage"]);
 const ALL_PERMISSION_KEYS = PERMISSION_GROUPS.flatMap((g) =>
@@ -4265,7 +4554,7 @@ const PATH_VIEW = {
   "/payments": "payment.view",
   "/cash-handover": "cash.handover",
   "/deleted-shipments": "deleted_shipment.view",
-  "/aging-parcels": "shipment.view",
+  "/aging-parcels": "report.aging",
   "/claims": "claim.view",
   "/shipment-insurance": "insurance.view",
   "/customer-value": "customer_value.view",
@@ -4715,8 +5004,77 @@ function hasPermission(user, key) {
   if (user.role === SUPER_ADMIN) return true; // Super Admin is never restricted
   if (!key || SUPER_ONLY.has(key)) return false;
   const role = findRole(user.role);
-  return !!role && role.status === "Active" && role.permissions.includes(key);
+  if (!role || role.status !== "Active" || !role.permissions.includes(key))
+    return false;
+  // Same rule as has_permission() in the database (see REPORT_ACCESS).
+  const company = COMPANY_REPORT[key];
+  return (
+    !company ||
+    !role.permissions.includes("referral.own_only") ||
+    role.permissions.includes(`rep.${company}.all_customers`)
+  );
 }
+
+// What the page on screen may show. Set by <Layout> before its page renders.
+// scope: "" = role is not limited, "own" / "all" = limited role on this page.
+const PAGE_STATE = { hide: {}, scope: "" };
+const NO_HIDE = {};
+const pageHidden = (part) => PAGE_STATE.hide[part] === true;
+// Table columns without the shipping fee when this role may not see it here.
+const pageCols = (cols) =>
+  Array.isArray(cols) && pageHidden("fee")
+    ? cols.filter((c) => c && c.key !== "shipping_fee")
+    : cols;
+// Tells the database which page is asking (it checks the role itself). Sent
+// inside X-Client-Info, a header Supabase already accepts from browsers.
+function setPageHeader(page) {
+  const h = supabase?.rest?.headers;
+  if (!h) return;
+  const clean = (v) =>
+    String(v || "supabase-js-web").replace(/;\s*cb-page=[a-z_]*/g, "");
+  const add = page ? `; cb-page=${page}` : "";
+  if (typeof h.set === "function") {
+    const cur = h.get("X-Client-Info");
+    if (cur || page) h.set("X-Client-Info", clean(cur) + add);
+    return;
+  }
+  const k =
+    Object.keys(h).find((x) => x.toLowerCase() === "x-client-info") ||
+    "X-Client-Info";
+  if (h[k] || page) h[k] = clean(h[k]) + add;
+}
+function applyPageAccess(user, pathname) {
+  const page = PAGE_ACCESS.find(
+    (p) => pathname === p.path || pathname.startsWith(`${p.path}/`),
+  );
+  const isSuper = user?.role === SUPER_ADMIN;
+  const limited = !isSuper && hasPermission(user, "referral.own_only");
+  const canAll = (p) =>
+    hasPermission(user, `page.${p.key}.all_customers`) &&
+    hasPermission(user, p.view);
+  let open = null;
+  if (limited && page) {
+    if (canAll(page)) open = page;
+    // An order opened from a page that shows everyone must open too.
+    else if (pathname !== page.path) open = PAGE_ACCESS.find(canAll) || null;
+  }
+  setPageHeader(open?.key || "");
+  PAGE_STATE.scope = limited ? (open ? "all" : "own") : "";
+  PAGE_STATE.hide =
+    isSuper || !page
+      ? NO_HIDE
+      : Object.fromEntries(
+          PAGE_PARTS.map(([k]) => [
+            k,
+            hasPermission(user, `page.${page.key}.hide_${k}`),
+          ]),
+        );
+  return PAGE_STATE.scope;
+}
+
+// A hide_* / hide key of a report. Super Admin never has anything hidden.
+const reportHidden = (user, key) =>
+  user?.role !== SUPER_ADMIN && hasPermission(user, `rep.${key}`);
 
 function requirePermission(user, key, message) {
   if (!hasPermission(user, key)) throw new Error(message || NO_PERM_MSG);
@@ -6010,6 +6368,8 @@ const visInterval = (fn, ms) =>
 //  1.59.1 (2026-12-29) Customer app: status pills use the same stage colour and shape in lists and details (Shipment, Parse Link, Shop); Shop tracking timeline uses the brand orange like the others
 //  1.60.0 (2026-12-29) Phone numbers: customer login and sign up show the Cambodian flag with +855 and accept the number with or without the leading 0; every screen shows +855XXXXXXXX; phone search finds 069…, 69… and +855 69…
 //  1.60.1 (2026-12-29) Closing a sheet or dialog no longer replays its opening animation (Policy looked like it reloaded); Policy slides down when closed
+//  1.61.0 (2026-12-29) Role Management: new Page access table (open page, own Referral / all customers per page, show or hide summary cards, shipping fee, phone number, export); own / all is enforced by the database; Shipment Lookup finds phones typed as 069…, 69… or +855
+//  1.62.0 (2026-12-29) Role Management: Report access for Business Overview (open and Export per report; Order Sale Shipment / Parse Link and Aging can each show own Referral or all customers); company-wide reports stay closed for own-Referral roles unless switched on here
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -6081,7 +6441,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.60.1";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.62.0";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -7012,6 +7372,7 @@ function shippingFeeText(p) {
 }
 
 function ShippingFeeCell({ row }) {
+  if (pageHidden("fee")) return <span className="text-ink-600/40">—</span>;
   const f = shippingFeeOf(row);
   if (f.state === "none")
     return (
@@ -9709,14 +10070,38 @@ function PackageTrackingProvider({ children }) {
     setDbHistory((prev) => ({ ...prev, [k]: data || [] }));
   }, []);
 
+  const pkgScope = useRef(null);
+  if (pkgScope.current === null) {
+    try {
+      pkgScope.current = localStorage.getItem("cb_pkg_scope") || "";
+    } catch {
+      pkgScope.current = "";
+    }
+  }
   const refetch = React.useCallback(async () => {
     if (!supabase || !scopeUser) return; // not signed in (e.g. /login) → RLS would 401
+    // A referral-limited role sees all customers on some pages only: never
+    // carry the rows of one kind of page over to the other.
+    const scope = PAGE_STATE.scope;
+    if (pkgScope.current !== scope) {
+      pkgScope.current = scope;
+      try {
+        localStorage.setItem("cb_pkg_scope", scope);
+      } catch {
+        /* storage unavailable */
+      }
+      setPackages([]);
+      setReady(false);
+      for (const [k, v] of CUSTOMER_PHONE_CACHE)
+        if (!v) CUSTOMER_PHONE_CACHE.delete(k);
+    }
     setLoading(true);
     const { data, error } = await supabase
       .from("packages")
       .select("*")
       .order("created_at", { ascending: false })
       .limit(1000);
+    if (PAGE_STATE.scope !== scope) return; // moved on: a newer load is running
     // Which TKs belong to a Parse Link Order → show "CN000001" in lists.
     if (!error && data) {
       const ids = [
@@ -9733,6 +10118,7 @@ function PackageTrackingProvider({ children }) {
         });
       }
     }
+    if (PAGE_STATE.scope !== scope) return;
     if (!error && data) setPackages(data);
     setLoading(false);
     setReady(true);
@@ -9762,6 +10148,8 @@ function PackageTrackingProvider({ children }) {
 
   useEffect(() => {
     refetch();
+    window.addEventListener("cb-page-scope", refetch);
+    return () => window.removeEventListener("cb-page-scope", refetch);
   }, [refetch]);
 
   // Keep every open role/session in sync when another user changes a package.
@@ -14910,16 +15298,18 @@ function BranchSummaryStrip({ rows }) {
   const subCls = "mt-3 text-xs text-ink-600/70";
   return (
     <div className="cbx-kpi-strip cbx-kpi-pro">
-      <div className="cbx-kpi-cell">
-        <div className={labelCls}>Fee to collect</div>
-        <div className={valueCls}>{usd(fee)}</div>
-        <div className={subCls}>
-          Avg per order{" "}
-          <b className="text-ink-900 tabular-nums">
-            {usd(orders.size ? fee / orders.size : 0)}
-          </b>
+      {!pageHidden("fee") && (
+        <div className="cbx-kpi-cell">
+          <div className={labelCls}>Fee to collect</div>
+          <div className={valueCls}>{usd(fee)}</div>
+          <div className={subCls}>
+            Avg per order{" "}
+            <b className="text-ink-900 tabular-nums">
+              {usd(orders.size ? fee / orders.size : 0)}
+            </b>
+          </div>
         </div>
-      </div>
+      )}
       <div className="cbx-kpi-cell">
         <div className={labelCls}>On the way</div>
         <div className={valueCls}>{rows.length}</div>
@@ -15018,12 +15408,14 @@ function ArrivedSummaryStrip({ rows, arrivedStatus }) {
   );
   return (
     <div className="cbx-kpi-strip cbx-kpi-pro">
-      <div className="cbx-kpi-cell">
-        <div className={labelCls}>Shipping fee</div>
-        <div className={valueCls}>{usd(fee)}</div>
-        <Bar p={pct(feeArr, fee)} />
-        <Legend a={usd(feeArr)} b={usd(feeBr)} />
-      </div>
+      {!pageHidden("fee") && (
+        <div className="cbx-kpi-cell">
+          <div className={labelCls}>Shipping fee</div>
+          <div className={valueCls}>{usd(fee)}</div>
+          <Bar p={pct(feeArr, fee)} />
+          <Legend a={usd(feeArr)} b={usd(feeBr)} />
+        </div>
+      )}
       <div className="cbx-kpi-cell">
         <div className={labelCls}>Orders</div>
         <div className={valueCls}>{orders.all.size}</div>
@@ -15220,11 +15612,11 @@ function WHArrivedListing({
         </button>
       ),
     },
-  ].filter(Boolean);
+  ].filter((c) => c && !(c.key === "shipping_fee" && pageHidden("fee")));
 
   return (
     <div className="space-y-4">
-      {loading || spin ? (
+      {pageHidden("kpi") ? null : loading || spin ? (
         <ArrivedListingSkeleton />
       ) : (
         <>
@@ -18208,7 +18600,9 @@ function WHReceivedPage() {
         r.tk,
         fmtCustomerId(c.id),
         c.name,
-        f.state === "none" ? "" : Number(f.state === "paid" ? f.total : f.due),
+        f.state === "none" || pageHidden("fee")
+          ? ""
+          : Number(f.state === "paid" ? f.total : f.due),
         r.status,
         fmtIsoDayTime(r.updated_at || r.created_at),
       ];
@@ -18316,7 +18710,7 @@ function WHReceivedPage() {
         );
       },
     },
-    SHIPPING_FEE_COL,
+    ...(pageHidden("fee") ? [] : [SHIPPING_FEE_COL]),
     { key: "status", label: "Status", status: true },
     {
       key: "inbound_wh_at",
@@ -18437,16 +18831,18 @@ function WHReceivedPage() {
               options={refData.options}
             />
             <div className="ml-auto flex items-center gap-2">
-              <button
-                type="button"
-                onClick={exportCsv}
-                disabled={!filtered.length}
-                className="h-10 w-10 flex items-center justify-center rounded-md border border-mist-200 hover:bg-mist-50 disabled:opacity-40"
-                aria-label="Export Excel"
-                title="Export Excel"
-              >
-                <Icons.Download size={16} />
-              </button>
+              {!pageHidden("export") && (
+                <button
+                  type="button"
+                  onClick={exportCsv}
+                  disabled={!filtered.length}
+                  className="h-10 w-10 flex items-center justify-center rounded-md border border-mist-200 hover:bg-mist-50 disabled:opacity-40"
+                  aria-label="Export Excel"
+                  title="Export Excel"
+                >
+                  <Icons.Download size={16} />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={async () => {
@@ -24567,6 +24963,22 @@ function useCurrentTitle() {
 
 function Layout() {
   const { pathname } = useLocation();
+  const { user } = useAuth();
+  useRoles(); // a role change applies at once
+  const pageScope = applyPageAccess(user, pathname);
+  const lastScope = useRef(pageScope);
+  useEffect(() => {
+    if (lastScope.current === pageScope) return;
+    lastScope.current = pageScope;
+    window.dispatchEvent(new Event("cb-page-scope"));
+  }, [pageScope]);
+  useEffect(
+    () => () => {
+      setPageHeader("");
+      PAGE_STATE.hide = NO_HIDE;
+    },
+    [],
+  );
   // Safety net: the shell must never be scrolled sideways (focus/scrollIntoView
   // on an off-screen element can do it even with overflow hidden).
   useEffect(() => {
@@ -27561,64 +27973,74 @@ function OutboundFeeStrip({ rows, lead }) {
           <div className={valueCls}>{lead.value}</div>
         </div>
       )}
-      <div className="cbx-kpi-cell">
-        <div className={labelCls}>Shipping fee</div>
-        <div className={valueCls}>{fmt(total)}</div>
-        <div className="mt-2 flex items-center gap-3">
-          <div
-            className="h-1.5 flex-1 overflow-hidden rounded-full"
-            style={{ background: "#fef3c7" }}
-          >
-            <div
-              className="h-full rounded-full"
-              style={{
-                width: `${pct}%`,
-                minWidth: pct > 0 ? 6 : 0,
-                background: GREEN,
-              }}
-            />
+      {!pageHidden("fee") && (
+        <>
+          <div className="cbx-kpi-cell">
+            <div className={labelCls}>Shipping fee</div>
+            <div className={valueCls}>{fmt(total)}</div>
+            <div className="mt-2 flex items-center gap-3">
+              <div
+                className="h-1.5 flex-1 overflow-hidden rounded-full"
+                style={{ background: "#fef3c7" }}
+              >
+                <div
+                  className="h-full rounded-full"
+                  style={{
+                    width: `${pct}%`,
+                    minWidth: pct > 0 ? 6 : 0,
+                    background: GREEN,
+                  }}
+                />
+              </div>
+              <span
+                className="text-xs font-semibold"
+                style={{ color: "#15803d" }}
+              >
+                {pct.toFixed(1)}% Paid
+              </span>
+            </div>
+            <div className="mt-2 flex items-center justify-between gap-3 text-xs">
+              <span className="inline-flex items-center gap-1.5 text-ink-600/70">
+                <i
+                  className="inline-block h-2 w-2 rounded-full"
+                  style={{ background: GREEN }}
+                />
+                Paid{" "}
+                <b className="text-ink-900 tabular-nums">{fmt(collected)}</b>
+              </span>
+              <span
+                className="inline-flex items-center gap-1.5"
+                style={{ color: "#b45309" }}
+              >
+                <i
+                  className="inline-block h-2 w-2 rounded-full"
+                  style={{ background: AMBER }}
+                />
+                Outstanding <b className="tabular-nums">{fmt(outstanding)}</b>
+              </span>
+            </div>
           </div>
-          <span className="text-xs font-semibold" style={{ color: "#15803d" }}>
-            {pct.toFixed(1)}% Paid
-          </span>
-        </div>
-        <div className="mt-2 flex items-center justify-between gap-3 text-xs">
-          <span className="inline-flex items-center gap-1.5 text-ink-600/70">
-            <i
-              className="inline-block h-2 w-2 rounded-full"
-              style={{ background: GREEN }}
-            />
-            Paid <b className="text-ink-900 tabular-nums">{fmt(collected)}</b>
-          </span>
-          <span
-            className="inline-flex items-center gap-1.5"
-            style={{ color: "#b45309" }}
-          >
-            <i
-              className="inline-block h-2 w-2 rounded-full"
-              style={{ background: AMBER }}
-            />
-            Outstanding <b className="tabular-nums">{fmt(outstanding)}</b>
-          </span>
-        </div>
-      </div>
-      <div className="cbx-kpi-cell">
-        <div className={labelCls}>Collected</div>
-        <div className={valueCls}>{fmt(collected)}</div>
-        <div className="mt-3 text-xs text-ink-600/70">
-          Paid Tracking Numbers{" "}
-          <b className="text-ink-900 tabular-nums">
-            {paidTks} / {feeTks}
-          </b>
-        </div>
-      </div>
+          <div className="cbx-kpi-cell">
+            <div className={labelCls}>Collected</div>
+            <div className={valueCls}>{fmt(collected)}</div>
+            <div className="mt-3 text-xs text-ink-600/70">
+              Paid Tracking Numbers{" "}
+              <b className="text-ink-900 tabular-nums">
+                {paidTks} / {feeTks}
+              </b>
+            </div>
+          </div>
+        </>
+      )}
       <div className="cbx-kpi-cell">
         <div className={labelCls}>Customers</div>
         <div className={valueCls}>{customers.size.toLocaleString("en-US")}</div>
-        <div className="mt-3 text-xs text-ink-600/70">
-          Avg fee per customer{" "}
-          <b className="text-ink-900 tabular-nums">{fmt(avg)}</b>
-        </div>
+        {!pageHidden("fee") && (
+          <div className="mt-3 text-xs text-ink-600/70">
+            Avg fee per customer{" "}
+            <b className="text-ink-900 tabular-nums">{fmt(avg)}</b>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -28408,6 +28830,8 @@ function ListPage({
   primaryAction,
   path,
 }) {
+  columns = pageCols(columns);
+  tableColumns = pageCols(tableColumns);
   const isLinkedTk = LINKED_TK_PATHS.includes(path);
   const { t } = useAdminPrefs();
   const { user } = useAuth();
@@ -29254,6 +29678,7 @@ function ListPage({
       </div>
 
       {liveStats.length > 0 &&
+        !pageHidden("kpi") &&
         (listLoading || (pkgServerMode && !packagesReady) ? (
           <StatCardsSkeleton
             count={
@@ -29670,7 +30095,9 @@ function ListPage({
                   ]}
                 />
                 {EXTRA_FILTERS.filter(
-                  (f) => extra.includes(f.key) || f.active(adv),
+                  (f) =>
+                    (extra.includes(f.key) || f.active(adv)) &&
+                    !(f.key === "fee" && pageHidden("fee")),
                 ).map((f) =>
                   f.key === "fee" ? (
                     <FeeRangeFilter
@@ -29723,7 +30150,10 @@ function ListPage({
                       Add filter
                     </div>
                     {EXTRA_FILTERS.filter(
-                      (f) => !extra.includes(f.key) && !f.active(adv),
+                      (f) =>
+                        !extra.includes(f.key) &&
+                        !f.active(adv) &&
+                        !(f.key === "fee" && pageHidden("fee")),
                     ).map((f) => {
                       const Ic = Icons[f.icon];
                       return (
@@ -29755,42 +30185,48 @@ function ListPage({
               </div>
             )}
             <div className="flex-1" />
-            <button
-              onClick={async () => {
-                if (!pkgServerMode) {
-                  exportRowsToCSV(`${title}.csv`, columns, filteredRows);
-                  return;
-                }
-                // Only one page is in memory: fetch every package for the file.
-                const all = await fetchAllRows(
-                  ({ count, stable }) => {
-                    let qb = supabase
-                      .from("packages")
-                      .select("*", count ? { count: "exact" } : undefined);
-                    if (stageForThisPage)
-                      qb = qb.eq("status", stageForThisPage);
-                    qb = qb.order("created_at", { ascending: false });
-                    return stable ? qb.order("id", { ascending: false }) : qb;
-                  },
-                  { cap: FETCH_ALL_CAP },
-                );
-                if (all.error) {
-                  emitCBToast("err", "Export failed", all.error.message || "");
-                  return;
-                }
-                exportRowsToCSV(
-                  `${title}.csv`,
-                  columns,
-                  (all.data || []).map(decoratePackageRow),
-                );
-              }}
-              className="cbx-chip"
-              title={t("Export")}
-              aria-label={t("Export")}
-            >
-              <Download size={16} />
-              {!isLinkedTk && t("Export")}
-            </button>
+            {!pageHidden("export") && (
+              <button
+                onClick={async () => {
+                  if (!pkgServerMode) {
+                    exportRowsToCSV(`${title}.csv`, columns, filteredRows);
+                    return;
+                  }
+                  // Only one page is in memory: fetch every package for the file.
+                  const all = await fetchAllRows(
+                    ({ count, stable }) => {
+                      let qb = supabase
+                        .from("packages")
+                        .select("*", count ? { count: "exact" } : undefined);
+                      if (stageForThisPage)
+                        qb = qb.eq("status", stageForThisPage);
+                      qb = qb.order("created_at", { ascending: false });
+                      return stable ? qb.order("id", { ascending: false }) : qb;
+                    },
+                    { cap: FETCH_ALL_CAP },
+                  );
+                  if (all.error) {
+                    emitCBToast(
+                      "err",
+                      "Export failed",
+                      all.error.message || "",
+                    );
+                    return;
+                  }
+                  exportRowsToCSV(
+                    `${title}.csv`,
+                    columns,
+                    (all.data || []).map(decoratePackageRow),
+                  );
+                }}
+                className="cbx-chip"
+                title={t("Export")}
+                aria-label={t("Export")}
+              >
+                <Download size={16} />
+                {!isLinkedTk && t("Export")}
+              </button>
+            )}
             {isLinkedTk && (
               <button
                 type="button"
@@ -35530,7 +35966,10 @@ function ShipmentLookup() {
             }
           } else {
             // name / phone keep partial matching
-            custReq = custReq.ilike(customerCol, `%${qa}%`);
+            custReq =
+              fieldKey === "phone"
+                ? custReq.or(phoneSearch(qa))
+                : custReq.ilike(customerCol, `%${qa}%`);
           }
           const { data: custs, error: custErr } = await custReq.limit(100);
           if (custErr) throw custErr;
@@ -35960,8 +36399,8 @@ function ShipmentLookup() {
         .map((w) => w.name || w.code)
         .join(" | "),
       r.parcels ?? "",
-      r.total_value ?? "",
-      Number(r.due_value) > 0 ? r.due_value : 0,
+      pageHidden("fee") ? "" : (r.total_value ?? ""),
+      pageHidden("fee") ? "" : Number(r.due_value) > 0 ? r.due_value : 0,
       rowStatusLabel(r),
     ]);
     const csv =
@@ -36432,7 +36871,7 @@ function ShipmentLookup() {
               (n, r) => n + (Number(r.total_value) || 0),
               0,
             );
-            if (!visibleRows.length) return null;
+            if (!visibleRows.length || pageHidden("kpi")) return null;
             return (
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 {[
@@ -36451,19 +36890,21 @@ function ShipmentLookup() {
                     money(dueSum),
                     dueSum > 0 ? "text-red-600" : "text-emerald-600",
                   ],
-                ].map(([k, v, c]) => (
-                  <div
-                    key={k}
-                    className="rounded-xl border border-mist-200 bg-white px-4 py-2.5"
-                  >
-                    <div className="text-[11px] font-bold uppercase tracking-wide text-ink-600/50">
-                      {k}
+                ]
+                  .slice(0, pageHidden("fee") ? 2 : 4)
+                  .map(([k, v, c]) => (
+                    <div
+                      key={k}
+                      className="rounded-xl border border-mist-200 bg-white px-4 py-2.5"
+                    >
+                      <div className="text-[11px] font-bold uppercase tracking-wide text-ink-600/50">
+                        {k}
+                      </div>
+                      <div className={`font-display text-lg font-bold ${c}`}>
+                        {v}
+                      </div>
                     </div>
-                    <div className={`font-display text-lg font-bold ${c}`}>
-                      {v}
-                    </div>
-                  </div>
-                ))}
+                  ))}
               </div>
             );
           })()}
@@ -36505,14 +36946,16 @@ function ShipmentLookup() {
                   ))}
                 </select>
               )}
-              <button
-                type="button"
-                onClick={exportLookupCsv}
-                disabled={!visibleRows.length}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-mist-300 bg-white px-3 text-xs font-semibold text-ink-800 hover:bg-mist-50 disabled:opacity-40"
-              >
-                <Icons.Download size={13} /> Export
-              </button>
+              {!pageHidden("export") && (
+                <button
+                  type="button"
+                  onClick={exportLookupCsv}
+                  disabled={!visibleRows.length}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-mist-300 bg-white px-3 text-xs font-semibold text-ink-800 hover:bg-mist-50 disabled:opacity-40"
+                >
+                  <Icons.Download size={13} /> Export
+                </button>
+              )}
             </div>
           </div>
 
@@ -36700,11 +37143,13 @@ function ShipmentLookup() {
                             {row.parcels ?? "—"}
                           </td>
                           <td className="px-5 py-3.5 whitespace-nowrap font-semibold text-ink-900">
-                            {row.total_value !== null &&
+                            {!pageHidden("fee") &&
+                            row.total_value !== null &&
                             row.total_value !== undefined
                               ? money(row.total_value)
                               : "—"}
-                            {Number(row.due_value) > 0 ? (
+                            {pageHidden("fee") ? null : Number(row.due_value) >
+                              0 ? (
                               <div className="text-[11px] font-semibold text-red-600">
                                 Due {money(row.due_value)}
                               </div>
@@ -36751,7 +37196,11 @@ function ShipmentLookup() {
                   )}{" "}
                   parcels
                 </span>
-                <span className="font-semibold text-ink-800">
+                <span
+                  className={
+                    pageHidden("fee") ? "hidden" : "font-semibold text-ink-800"
+                  }
+                >
                   Total{" "}
                   {money(
                     visibleRows.reduce(
@@ -39072,10 +39521,10 @@ function CustomerDetailsCard({ customerId }) {
         </span>
       </div>
       <div className="space-y-2">
-        {info.phone && (
+        {fmtPhone(info.phone) && (
           <div className="flex items-center gap-2 text-sm text-ink-700">
             <Icons.Phone size={14} className="text-ink-600/40 shrink-0" />
-            {info.phone}
+            {fmtPhone(info.phone)}
           </div>
         )}
         {info.email && (
@@ -42792,8 +43241,9 @@ function PackageDetail() {
   // Summary + Payment (shipping fee) — shown on both tabs so staff see it
   // right under the parcel table as well as on the overview.
   const shipFinance = (cls = "") =>
-    (completeShipFee.state !== "none" && completeShipFee.total > 0) ||
-    insurance ? (
+    !pageHidden("fee") &&
+    ((completeShipFee.state !== "none" && completeShipFee.total > 0) ||
+      insurance) ? (
       <div className={`cn-detail-finance ${cls}`.trim()}>
         <DetailFinanceSummaryCard
           quantity={packageCountValue}
@@ -72410,6 +72860,378 @@ function RoleColorPicker({ value, tier, onChange, disabled }) {
 }
 
 // Role Management: Roles + the Referral codes of sale staff (managed together).
+// Per-page access of ONE role: open the page, whose customers it shows and
+// which parts are visible. Uses the same draft / Save as the matrix below.
+function PageAccessCard({
+  roles,
+  name,
+  onName,
+  permsOf,
+  canManage,
+  onToggle,
+  onUpdate,
+  onFlip,
+  dirty,
+  saving,
+  onSave,
+  onCancel,
+}) {
+  const perms = new Set(name ? permsOf(name) : []);
+  const limited = perms.has("referral.own_only");
+  const [tab, setTab] = useState("pages"); // pages | reports
+  const boOpen = perms.has("report.view");
+  const repOpen = (x) =>
+    perms.has(x.perm) &&
+    !(x.twin && perms.has(`rep.${x.key}.hide`)) &&
+    !(
+      limited &&
+      x.scope === "company" &&
+      !perms.has(`rep.${x.key}.all_customers`)
+    );
+  const flipReport = (x) => {
+    const on = !repOpen(x);
+    onUpdate(name, (set) => {
+      if (on) {
+        // Order Sale is one permission for two lists: open only the one asked for.
+        if (x.twin && !set.has(x.perm)) set.add(`rep.${x.twin}.hide`);
+        set.add(x.perm);
+        set.add("report.view");
+        set.delete(`rep.${x.key}.hide`);
+        if (x.scope === "company" && set.has("referral.own_only"))
+          set.add(`rep.${x.key}.all_customers`);
+      } else if (x.twin && !set.has(`rep.${x.twin}.hide`)) {
+        set.add(`rep.${x.key}.hide`);
+      } else {
+        set.delete(x.perm);
+        set.delete(`rep.${x.key}.hide`);
+        if (x.twin) set.delete(`rep.${x.twin}.hide`);
+        if (x.scope === "company") set.delete(`rep.${x.key}.all_customers`);
+      }
+      return set;
+    });
+  };
+  const Switch = ({ on, onClick, label, disabled }) => (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+      className={`relative h-[22px] w-10 shrink-0 rounded-full transition disabled:opacity-50 ${on ? "bg-blue-600" : "bg-slate-300"}`}
+    >
+      <span
+        className={`absolute left-0.5 top-0.5 h-[18px] w-[18px] rounded-full bg-white shadow transition-transform ${on ? "translate-x-[18px]" : ""}`}
+      />
+    </button>
+  );
+  const th =
+    "px-3 py-3 text-center text-[12.5px] font-semibold text-slate-500 whitespace-nowrap";
+  return (
+    <div
+      id="page-access"
+      className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden"
+    >
+      <div className="flex items-center justify-between gap-3 flex-wrap px-5 py-4 border-b border-slate-200">
+        <div className="min-w-0">
+          <h2 className="font-display font-bold text-lg text-ink-900">
+            Page access
+          </h2>
+          <p className="text-[13px] text-ink-600/60 mt-0.5">
+            Choose what a role can open, whose customers it sees and what is
+            shown on each page.
+          </p>
+          <div
+            role="tablist"
+            className="mt-3 inline-flex rounded-xl bg-slate-100 p-1"
+          >
+            {[
+              ["pages", "Pages"],
+              ["reports", "Business Overview reports"],
+            ].map(([k, l]) => (
+              <button
+                key={k}
+                type="button"
+                role="tab"
+                aria-selected={tab === k}
+                onClick={() => setTab(k)}
+                className={`rounded-lg px-3.5 py-1.5 text-[13px] font-semibold ${tab === k ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"}`}
+              >
+                {l}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          <select
+            value={name}
+            onChange={(e) => onName(e.target.value)}
+            aria-label="Role"
+            className={`${INPUT_CLS} !w-auto !rounded-xl`}
+          >
+            {roles.map((r) => (
+              <option key={r.name} value={r.name}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+          {canManage && (
+            <>
+              <button
+                type="button"
+                disabled={!dirty || saving}
+                onClick={onCancel}
+                className="text-sm font-semibold text-slate-700 px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!dirty || saving}
+                onClick={onSave}
+                className="flex items-center gap-1.5 bg-blue-600 text-white text-sm font-semibold px-4 py-2 rounded-xl hover:bg-blue-700 disabled:border disabled:border-slate-200 disabled:bg-white disabled:text-slate-400"
+              >
+                <Icons.Save size={14} />
+                {saving ? "Saving…" : "Save Changes"}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+      <div className="flex items-center gap-3 border-b border-slate-200 bg-slate-50/70 px-5 py-3">
+        <Switch
+          on={limited}
+          label="Limit to own Referral"
+          disabled={!canManage || !name}
+          onClick={() => onToggle(name, "referral.own_only")}
+        />
+        <div className="text-[13px] text-slate-600">
+          <b className="font-semibold text-slate-800">Limit to own Referral.</b>{" "}
+          {limited
+            ? `This role sees only its own customers, except on ${tab === "pages" ? "pages" : "reports"} set to All customers below.`
+            : "Off: this role sees all customers on every page it can open."}
+        </div>
+      </div>
+      {tab === "reports" && (
+        <>
+          <div className="flex items-center gap-3 border-b border-slate-200 px-5 py-3">
+            <Switch
+              on={boOpen}
+              label="Open Business Overview"
+              disabled={!canManage || !name}
+              onClick={() =>
+                onUpdate(name, (set) => {
+                  if (set.has("report.view")) set.delete("report.view");
+                  else set.add("report.view");
+                  return set;
+                })
+              }
+            />
+            <div className="text-[13px] text-slate-600">
+              <b className="font-semibold text-slate-800">
+                Open Business Overview.
+              </b>{" "}
+              {boOpen
+                ? "The role sees the page with the reports switched on below."
+                : "Off: the role cannot open the page, whatever is switched on below."}
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="min-w-full text-sm">
+              <thead>
+                <tr className="border-b border-slate-200">
+                  <th className={`${th} !text-left !pl-5`}>Report</th>
+                  <th className={th}>Open report</th>
+                  <th className={th}>Customers shown</th>
+                  <th className={th}>Export</th>
+                </tr>
+              </thead>
+              <tbody>
+                {REPORT_ACCESS.map((x, i) => {
+                  const open = repOpen(x);
+                  const allKey = `rep.${x.key}.all_customers`;
+                  const all = !limited || perms.has(allKey);
+                  return (
+                    <React.Fragment key={x.key}>
+                      {(i === 0 || REPORT_ACCESS[i - 1].group !== x.group) && (
+                        <tr className="bg-slate-50">
+                          <td
+                            colSpan={4}
+                            className="px-5 py-2 text-xs font-semibold text-slate-500"
+                          >
+                            {x.group}
+                          </td>
+                        </tr>
+                      )}
+                      <tr className="border-b border-slate-100 last:border-0">
+                        <td
+                          className={`px-3 py-2.5 pl-5 font-semibold whitespace-nowrap ${open ? "text-slate-900" : "text-slate-400"}`}
+                        >
+                          {x.label}
+                        </td>
+                        <td className="px-3 py-2.5 text-center">
+                          <span className="inline-flex align-middle">
+                            <Switch
+                              on={open}
+                              label={`Open ${x.label}`}
+                              disabled={!canManage}
+                              onClick={() => flipReport(x)}
+                            />
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5 text-center whitespace-nowrap">
+                          {x.scope === "both" ? (
+                            <span
+                              className={`inline-flex rounded-lg bg-slate-100 p-[3px] ${open && limited ? "" : "opacity-50"}`}
+                            >
+                              {[
+                                [false, "Own referral"],
+                                [true, "All customers"],
+                              ].map(([v, l]) => (
+                                <button
+                                  key={l}
+                                  type="button"
+                                  aria-pressed={all === v}
+                                  disabled={!canManage || !open || !limited}
+                                  onClick={() =>
+                                    all !== v && onFlip(name, allKey)
+                                  }
+                                  className={`rounded-md px-3 py-1.5 text-[13px] font-semibold ${all === v ? `bg-white shadow-sm ${v ? "text-blue-700" : "text-slate-900"}` : "text-slate-500"}`}
+                                >
+                                  {l}
+                                </button>
+                              ))}
+                            </span>
+                          ) : (
+                            <span
+                              className={`text-[13px] font-medium ${open ? "text-slate-600" : "text-slate-400"}`}
+                            >
+                              {x.scope === "company"
+                                ? "Whole company"
+                                : limited
+                                  ? "Own referral"
+                                  : "All customers"}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5 text-center">
+                          {x.exp ? (
+                            <input
+                              type="checkbox"
+                              aria-label={`${x.label}: show Export`}
+                              checked={
+                                open && !perms.has(`rep.${x.key}.hide_export`)
+                              }
+                              disabled={!canManage || !open}
+                              onChange={() =>
+                                onFlip(name, `rep.${x.key}.hide_export`)
+                              }
+                              className="h-[18px] w-[18px] cursor-pointer accent-blue-600 disabled:cursor-not-allowed disabled:opacity-40"
+                            />
+                          ) : (
+                            <span className="text-slate-300">–</span>
+                          )}
+                        </td>
+                      </tr>
+                    </React.Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+      <div className={tab === "pages" ? "overflow-x-auto" : "hidden"}>
+        <table className="min-w-full text-sm">
+          <thead>
+            <tr className="border-b border-slate-200">
+              <th className={`${th} !text-left !pl-5`}>Page</th>
+              <th className={th}>Open page</th>
+              <th className={th}>Customers shown</th>
+              {PAGE_PARTS.map(([k, l]) => (
+                <th key={k} className={th}>
+                  {l}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {PAGE_ACCESS.map((p) => {
+              const open = perms.has(p.view);
+              const allKey = `page.${p.key}.all_customers`;
+              const all = !limited || perms.has(allKey);
+              const off = !canManage || !open;
+              return (
+                <tr
+                  key={p.key}
+                  className="border-b border-slate-100 last:border-0"
+                >
+                  <td
+                    className={`px-3 py-2.5 pl-5 font-semibold whitespace-nowrap ${open ? "text-slate-900" : "text-slate-400"}`}
+                  >
+                    {p.label}
+                  </td>
+                  <td className="px-3 py-2.5 text-center">
+                    <span className="inline-flex align-middle">
+                      <Switch
+                        on={open}
+                        label={`Open ${p.label}`}
+                        disabled={!canManage}
+                        onClick={() => onToggle(name, p.view)}
+                      />
+                    </span>
+                  </td>
+                  <td className="px-3 py-2.5 text-center whitespace-nowrap">
+                    <span
+                      className={`inline-flex rounded-lg bg-slate-100 p-[3px] ${open && limited ? "" : "opacity-50"}`}
+                    >
+                      {[
+                        [false, "Own referral"],
+                        [true, "All customers"],
+                      ].map(([v, l]) => (
+                        <button
+                          key={l}
+                          type="button"
+                          aria-pressed={all === v}
+                          disabled={off || !limited}
+                          onClick={() => all !== v && onFlip(name, allKey)}
+                          className={`rounded-md px-3 py-1.5 text-[13px] font-semibold ${all === v ? `bg-white shadow-sm ${v ? "text-blue-700" : "text-slate-900"}` : "text-slate-500"}`}
+                        >
+                          {l}
+                        </button>
+                      ))}
+                    </span>
+                  </td>
+                  {PAGE_PARTS.map(([k, l]) => (
+                    <td key={k} className="px-3 py-2.5 text-center">
+                      {p.parts.includes(k) ? (
+                        <input
+                          type="checkbox"
+                          aria-label={`${p.label}: show ${l}`}
+                          checked={
+                            open && !perms.has(`page.${p.key}.hide_${k}`)
+                          }
+                          disabled={off}
+                          onChange={() =>
+                            onFlip(name, `page.${p.key}.hide_${k}`)
+                          }
+                          className="h-[18px] w-[18px] cursor-pointer accent-blue-600 disabled:cursor-not-allowed disabled:opacity-40"
+                        />
+                      ) : (
+                        <span className="text-slate-300">–</span>
+                      )}
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 function RoleManagementPage() {
   const [sp, setSp] = useSearchParams();
   const { user } = useAuth();
@@ -72458,6 +73280,7 @@ function RoleManagementRoles() {
   const [menuFor, setMenuFor] = useState(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [pageRole, setPageRole] = useState(""); // role shown in Page access
   const setMsg = emitAdminToast; // { type: ok | warn | err, text } -> app-wide toast
   const [confirmAction, setConfirmAction] = useState(null);
 
@@ -72809,7 +73632,7 @@ function RoleManagementRoles() {
                 const isSuper = r.name === SUPER_ADMIN;
                 const permCount = isSuper
                   ? ALL_PERMISSION_KEYS.length
-                  : permsOf(r.name).length;
+                  : permsOf(r.name).filter((k) => !isAccessKey(k)).length;
                 const pct = Math.round(
                   (permCount / Math.max(1, ALL_PERMISSION_KEYS.length)) * 100,
                 );
@@ -73012,6 +73835,40 @@ function RoleManagementRoles() {
           }}
         />
       </div>
+
+      {/* ---------- Page access ---------- */}
+      <PageAccessCard
+        roles={staffRoles}
+        name={
+          roleFilter ||
+          (staffRoles.some((r) => r.name === pageRole)
+            ? pageRole
+            : (
+                staffRoles.find((r) =>
+                  permsOf(r.name).includes("referral.own_only"),
+                ) || staffRoles[0]
+              )?.name || "")
+        }
+        onName={(n) => {
+          setPageRole(n);
+          if (roleFilter) setRoleFilter(n);
+        }}
+        permsOf={permsOf}
+        canManage={canManage}
+        onToggle={toggle}
+        onUpdate={setPerms}
+        onFlip={(name, key) =>
+          setPerms(name, (set) => {
+            if (set.has(key)) set.delete(key);
+            else set.add(key);
+            return set;
+          })
+        }
+        dirty={dirty}
+        saving={saving}
+        onSave={saveChanges}
+        onCancel={cancelChanges}
+      />
 
       {/* ---------- Permission matrix ---------- */}
       <div
@@ -85032,7 +85889,9 @@ function CnOrdersPage() {
           be incomplete.
         </div>
       )}
-      <div className="cbx-kpi-strip cbx-kpi-pro">
+      <div
+        className={pageHidden("kpi") ? "hidden" : "cbx-kpi-strip cbx-kpi-pro"}
+      >
         {stats.map(([label, value, color, quickKey]) => {
           const StatIcon = Icons[CN_STAT_ICONS[label]];
           const accent =
@@ -85247,7 +86106,7 @@ function CnOrdersPage() {
             </button>
           )}
           <div className="flex items-center gap-2 ml-auto">
-            {
+            {!pageHidden("export") && (
               <button
                 type="button"
                 onClick={exportCurrent}
@@ -85263,7 +86122,7 @@ function CnOrdersPage() {
                 )}
                 {exporting ? " Exporting…" : ""}
               </button>
-            }
+            )}
             <button
               type="button"
               onClick={refreshSoft}
@@ -86956,12 +87815,12 @@ function CnOrderDetailPage() {
           serviceFee={serviceUsd}
           servicePct={row.service_fee_pct ?? 0}
           additional={additionalUsd}
-          shippingFee={shipSum.total}
+          shippingFee={pageHidden("fee") ? 0 : shipSum.total}
         />
         <DetailPaymentCard
           refunded={orderRefunded}
           lines={[
-            ...shipSum.rows.map((r) =>
+            ...(pageHidden("fee") ? [] : shipSum.rows).map((r) =>
               shipPayLine({
                 tk: r.tk,
                 fee: r.fee,
@@ -98366,6 +99225,7 @@ function BoSkeleton({ tab }) {
 const OC_CACHE = new Map();
 function OrderCompletedTab({ from, to, nonce }) {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [field, setField] = useState("uid");
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState("");
@@ -98767,14 +99627,16 @@ function OrderCompletedTab({ from, to, nonce }) {
             </button>
           )}
           <div className="ml-auto">
-            <button
-              type="button"
-              onClick={exportCsv}
-              disabled={!total}
-              className="h-10 px-3 inline-flex items-center gap-2 rounded-md border border-mist-200 text-sm font-semibold hover:bg-mist-50 disabled:opacity-40"
-            >
-              <Icons.Download size={16} /> Export Excel
-            </button>
+            {!reportHidden(user, "orders.hide_export") && (
+              <button
+                type="button"
+                onClick={exportCsv}
+                disabled={!total}
+                className="h-10 px-3 inline-flex items-center gap-2 rounded-md border border-mist-200 text-sm font-semibold hover:bg-mist-50 disabled:opacity-40"
+              >
+                <Icons.Download size={16} /> Export Excel
+              </button>
+            )}
           </div>
         </div>
         <DataTable
@@ -100588,6 +101450,7 @@ const BO_LIST_CFG = {
 function BoListReport({ kind, from, to, nonce }) {
   const cfg = BO_LIST_CFG[kind];
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [field, setField] = useState(cfg.fields[0].value);
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState("");
@@ -100816,14 +101679,16 @@ function BoListReport({ kind, from, to, nonce }) {
             </button>
           )}
           <div className="ml-auto">
-            <button
-              type="button"
-              onClick={exportCsv}
-              disabled={!total}
-              className="h-10 px-3 inline-flex items-center gap-2 rounded-md border border-mist-200 text-sm font-semibold hover:bg-mist-50 disabled:opacity-40"
-            >
-              <Icons.Download size={16} /> Export Excel
-            </button>
+            {!reportHidden(user, `${kind}.hide_export`) && (
+              <button
+                type="button"
+                onClick={exportCsv}
+                disabled={!total}
+                className="h-10 px-3 inline-flex items-center gap-2 rounded-md border border-mist-200 text-sm font-semibold hover:bg-mist-50 disabled:opacity-40"
+              >
+                <Icons.Download size={16} /> Export Excel
+              </button>
+            )}
           </div>
         </div>
         <DataTable
@@ -103130,7 +103995,29 @@ function osRequest(kind, f) {
 }
 const _osSum = {};
 function OrderSaleReportPage({ embedded }) {
-  const [kind, setKind] = useState("shipment"); // shipment | parselink
+  const { user } = useAuth();
+  const showShip = !reportHidden(user, "os_ship.hide");
+  const showPl = !reportHidden(user, "os_pl.hide");
+  const [kindRaw, setKind] = useState(showShip ? "shipment" : "parselink"); // shipment | parselink
+  const kind =
+    kindRaw === "shipment" && !showShip && showPl
+      ? "parselink"
+      : kindRaw === "parselink" && !showPl
+        ? "shipment"
+        : kindRaw;
+  const rep = kind === "shipment" ? "os_ship" : "os_pl";
+  const ownOnly =
+    user?.role !== SUPER_ADMIN &&
+    hasPermission(user, "referral.own_only") &&
+    !hasPermission(user, `rep.${rep}.all_customers`);
+  // Own and all-customer results are never mixed in the cache.
+  const osReq = (...a) => {
+    const rq = osRequest(...a);
+    return {
+      ...rq,
+      key: `${user?.id || ""}|${ownOnly ? "own" : "all"}|${rq.key}`,
+    };
+  };
   const [sub, setSub] = useState("sale"); // sale | referral
   const [opts, setOpts] = useState(
     _osOpts || {
@@ -103162,8 +104049,8 @@ function OrderSaleReportPage({ embedded }) {
   const reqKey = useRef("");
   const [error, setError] = useState("");
   // Shipment Order opens on what was inbound today; Parse-Link on what customers paid today.
-  const [paid, setPaid] = useState(EMPTY_DATE_RANGE);
-  const [inb, setInb] = useState(OS_TODAY);
+  const [paid, setPaid] = useState(showShip ? EMPTY_DATE_RANGE : OS_TODAY);
+  const [inb, setInb] = useState(showShip ? OS_TODAY : EMPTY_DATE_RANGE);
   const [upd, setUpd] = useState(EMPTY_DATE_RANGE);
   const [status, setStatus] = useState("");
   const [wh, setWh] = useState("");
@@ -103183,7 +104070,7 @@ function OrderSaleReportPage({ embedded }) {
   // Rows: one page at a time (15 by default) from the server; every page already visited is kept in
   // the cache, so going back is instant and only a never-seen page shows the skeleton.
   const load = async () => {
-    const rq = osRequest(kind, { paid, inb, upd, status, wh, team, ref });
+    const rq = osReq(kind, { paid, inb, upd, status, wh, team, ref });
     const pk = `${rq.key}|${pageSize}|${page}`;
     reqKey.current = pk;
     const hit = _osCache[pk];
@@ -103221,7 +104108,7 @@ function OrderSaleReportPage({ embedded }) {
   // Totals + Summary By Referral are computed on the server for the whole filter (not just this page).
   const sumReq = useRef("");
   const loadSummary = async () => {
-    const rq = osRequest(kind, { paid, inb, upd, status, wh, team, ref });
+    const rq = osReq(kind, { paid, inb, upd, status, wh, team, ref });
     sumReq.current = rq.key;
     const hit = _osSum[rq.key];
     if (hit) {
@@ -103241,10 +104128,10 @@ function OrderSaleReportPage({ embedded }) {
   };
   useEffect(() => {
     if (supabase) load();
-  }, [kind, paid, inb, upd, status, wh, team, ref, page, pageSize]);
+  }, [kind, ownOnly, paid, inb, upd, status, wh, team, ref, page, pageSize]);
   useEffect(() => {
     if (supabase) loadSummary();
-  }, [kind, paid, inb, upd, status, wh, team, ref]);
+  }, [kind, ownOnly, paid, inb, upd, status, wh, team, ref]);
   useEffect(
     () => setPage(0),
     [kind, paid, inb, upd, status, wh, team, ref, pageSize],
@@ -103365,7 +104252,7 @@ function OrderSaleReportPage({ embedded }) {
         ]);
       } else {
         setExporting(true);
-        const rq = osRequest(kind, { paid, inb, upd, status, wh, team, ref });
+        const rq = osReq(kind, { paid, inb, upd, status, wh, team, ref });
         const res = await supabase.rpc(rq.fn, {
           ...rq.args,
           p_limit: 100000,
@@ -103628,8 +104515,13 @@ function OrderSaleReportPage({ embedded }) {
         </h1>
       )}
       <div className="flex gap-6 border-b border-slate-200">
-        {kindBtn("shipment", "Shipment Order")}
-        {kindBtn("parselink", "Parse-Link Order")}
+        {showShip && kindBtn("shipment", "Shipment Order")}
+        {showPl && kindBtn("parselink", "Parse-Link Order")}
+        {ownOnly && (
+          <span className="mb-2 ml-auto self-center rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
+            Own Referral only
+          </span>
+        )}
       </div>
       {error && (
         <p className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">
@@ -103725,24 +104617,26 @@ function OrderSaleReportPage({ embedded }) {
             {subBtn("referral", "Summary By Referral", groups.length)}
           </div>
           <div className="mb-2 flex items-center gap-2">
-            <button
-              type="button"
-              onClick={download}
-              disabled={
-                exporting ||
-                (sub === "sale"
-                  ? loading || !total
-                  : sumLoading || !groups.length)
-              }
-              className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
-            >
-              {exporting ? (
-                <Icons.Loader2 size={16} className="animate-spin" />
-              ) : (
-                <Icons.Download size={16} />
-              )}{" "}
-              {exporting ? "Preparing…" : "Download"}
-            </button>
+            {!reportHidden(user, `${rep}.hide_export`) && (
+              <button
+                type="button"
+                onClick={download}
+                disabled={
+                  exporting ||
+                  (sub === "sale"
+                    ? loading || !total
+                    : sumLoading || !groups.length)
+                }
+                className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+              >
+                {exporting ? (
+                  <Icons.Loader2 size={16} className="animate-spin" />
+                ) : (
+                  <Icons.Download size={16} />
+                )}{" "}
+                {exporting ? "Preparing…" : "Download"}
+              </button>
+            )}
             <button
               type="button"
               title="Refresh"
@@ -112611,7 +113505,8 @@ function StaffDetailPage() {
               const isSA = row.role === SUPER_ADMIN;
               const permN = isSA
                 ? ALL_PERMISSION_KEYS.length
-                : (def?.permissions || []).length;
+                : (def?.permissions || []).filter((k) => !isAccessKey(k))
+                    .length;
               const pct = Math.round(
                 (permN / Math.max(1, ALL_PERMISSION_KEYS.length)) * 100,
               );
@@ -127943,7 +128838,7 @@ function DeliveryReportCards({ active, onPick, pending = 0 }) {
         Open a report
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        {items.map((it) => {
+        {items.slice(0, pageHidden("kpi") ? 2 : 4).map((it) => {
           const Icon = Icons[it.icon] || Icons.Circle;
           const on = active === it.key;
           const amber = it.tone === "amber";
@@ -128452,7 +129347,10 @@ function DeliveryPage() {
   const [payF, setPayF] = useState("");
   const [flag, setFlag] = useState("");
   const [attn, setAttn] = useState(null);
-  const [report, setReport] = useState(null); // "couriers" | "sales"
+  const [reportRaw, setReport] = useState(null); // "couriers" | "sales"
+  // Without the summary part only the two lists are left.
+  const report =
+    pageHidden("kpi") && reportRaw !== "pending" ? "all" : reportRaw;
   const [searchBy, setSearchBy] = useState("delivery");
   const [newestFirst, setNewestFirst] = useState(true);
   const [listRange, setListRange] = useState(EMPTY_DATE_RANGE); // list "Created At"
@@ -129052,7 +129950,7 @@ function DeliveryPage() {
       ),
     },
     {
-      key: "cash",
+      key: "shipping_fee", // hidden together with the shipping fee
       label: "Cash to collect",
       render: (r) => (
         <span className="text-base font-bold tabular-nums text-slate-900">
@@ -129433,19 +130331,21 @@ function DeliveryPage() {
                 value={listRange}
                 onChange={setListRange}
               />
-              <button
-                type="button"
-                onClick={exportList}
-                disabled={exporting}
-                className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-              >
-                {exporting ? (
-                  <Icons.Loader2 size={15} className="animate-spin" />
-                ) : (
-                  <Icons.Download size={15} />
-                )}{" "}
-                Export
-              </button>
+              {!pageHidden("export") && (
+                <button
+                  type="button"
+                  onClick={exportList}
+                  disabled={exporting}
+                  className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  {exporting ? (
+                    <Icons.Loader2 size={15} className="animate-spin" />
+                  ) : (
+                    <Icons.Download size={15} />
+                  )}{" "}
+                  Export
+                </button>
+              )}
               {(search || query || lg.from || lg.to) && (
                 <button
                   type="button"
@@ -129482,7 +130382,7 @@ function DeliveryPage() {
             </div>
           )}
           <DataTable
-            columns={columns}
+            columns={pageCols(columns)}
             rows={shown}
             loading={loading || refSpin || listBusy}
             skeletonRows={6}
@@ -129589,7 +130489,7 @@ function phoneCore(raw) {
 // or stored. Anything else (foreign, landline, "—") is shown as it is.
 function fmtPhone(raw) {
   const v = String(raw ?? "").trim();
-  if (!v) return "";
+  if (!v || pageHidden("phone")) return "";
   if (/[^\d\s+().-]/.test(v)) return v;
   const n = crNormalizePhone(v);
   return /^855\d{8,9}$/.test(n) ? `+${n}` : v;
