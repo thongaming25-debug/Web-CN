@@ -5587,6 +5587,9 @@ const visInterval = (fn, ms) =>
 //  1.54.5 (2026-12-28) Shipment order detail: Insurance card moved to the right sidebar under Warehouse; Summary / Shipping Payment layout restored
 //  1.54.6 (2026-12-28) Shipment Insurance request details redesigned: customer info, pricing, order item with receipt thumbnails + link to order detail, timeline with staff / Customer Request
 //  1.54.7 (2026-12-28) Shipment Insurance: delete rejected requests (insurance.manage), Refresh button now shows spinner + toast
+//  1.54.8 (2026-12-29) Sidebar restyle (Option A): collapsible uppercase groups, accent bar on active page, quieter icons, pending-count badges on Claims and Shipment Insurance
+//  1.55.0 (2026-12-29) Order detail: Shipment and Parse Link share one layout (same rows and order, Insurance row, Payment and Order info cards); insurance fee is included in the Shipment Summary and Payment
+//  1.55.1 (2026-12-29) Parse Link Tracking Numbers always open their order page; Move to Outbound, Process to next status, Shipping Invoice and Delete Package added to the order Actions menu
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -5658,7 +5661,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.54.7";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.55.1";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -22773,6 +22776,40 @@ function Sidebar({ open, onClose, collapsed = false, onToggleCollapse }) {
   const company = systemSettings.company || DEFAULT_SYSTEM_SETTINGS.company;
   const sidebarLogo = company.logoUrl || company.logoDataUrl || "";
   const [tip, setTip] = useState(null); // { label, top, left }
+  const location = useLocation();
+  // Collapsible groups (remembered per browser) + pending-work badges.
+  const [closedGroups, setClosedGroups] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("cbx.nav.closed") || "{}");
+    } catch {
+      return {};
+    }
+  });
+  const toggleGroup = (label) =>
+    setClosedGroups((cur) => {
+      const next = { ...cur, [label]: !cur[label] };
+      try {
+        localStorage.setItem("cbx.nav.closed", JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  const [badges, setBadges] = useState({});
+  useEffect(() => {
+    if (!supabase || !user) return undefined;
+    let alive = true;
+    const pull = () =>
+      supabase.rpc("admin_menu_badges").then(({ data }) => {
+        if (alive && data) setBadges(data);
+      });
+    pull();
+    const id = setInterval(pull, 60000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [user?.id, location.pathname]); // eslint-disable-line
 
   // Tooltip only while the desktop sidebar is collapsed (labels are hidden).
   const showTip = (e, label) => {
@@ -22849,17 +22886,37 @@ function Sidebar({ open, onClose, collapsed = false, onToggleCollapse }) {
                 user?.allowedPaths?.includes(item.path),
             );
             if (items.length === 0) return null;
+            const hasActive = items.some((it) =>
+              it.path === "/"
+                ? location.pathname === "/"
+                : location.pathname === it.path ||
+                  location.pathname.startsWith(it.path + "/"),
+            );
+            const folded =
+              !!section.label &&
+              !!closedGroups[section.label] &&
+              !hasActive &&
+              !collapsed;
             return (
               <div key={i}>
                 {section.label ? (
                   <>
-                    <div className="cbx-side-group px-3 mb-1.5">
-                      {t(section.label)}
-                    </div>
+                    <button
+                      type="button"
+                      className="cbx-side-group cbx-side-group-btn px-3 mb-1.5"
+                      aria-expanded={!folded}
+                      onClick={() => toggleGroup(section.label)}
+                    >
+                      <span>{t(section.label)}</span>
+                      <Icons.ChevronDown
+                        size={14}
+                        className={`cbx-side-chev ${folded ? "is-folded" : ""}`}
+                      />
+                    </button>
                     <div className="cbx-side-rule" aria-hidden="true" />
                   </>
                 ) : null}
-                <div className="space-y-0.5">
+                <div className="space-y-0.5" hidden={folded}>
                   {items.map((item) => {
                     const label = t(item.label);
                     return (
@@ -22885,6 +22942,15 @@ function Sidebar({ open, onClose, collapsed = false, onToggleCollapse }) {
                         />
                         <span className="cbx-label truncate">{label}</span>
                         {item.path === "/customer-chat" && <ChatNavBadge />}
+                        {Number(badges[item.path]) > 0 && (
+                          <span
+                            className={`cbx-navcount ${item.path === "/claims" ? "is-red" : ""}`}
+                          >
+                            {Number(badges[item.path]) > 99
+                              ? "99+"
+                              : badges[item.path]}
+                          </span>
+                        )}
                       </NavLink>
                     );
                   })}
@@ -39711,13 +39777,15 @@ function DetailShelfRow({ status, items = [], onSaved }) {
   const canEdit = hasPermission(user, "wh_received.assign");
   const [open, setOpen] = useState(false);
   const shelves = uniqueShelves(items.map((x) => x.shelf));
-  if (!stageHasShelf(status) && !shelves.length) return null;
-  const editable = canEdit && items.some((x) => x.tk);
+  // Always shown so both detail pages keep the same rows; editable only once
+  // the parcel is at a stage that has a shelf.
+  const hasShelf = stageHasShelf(status) || shelves.length > 0;
+  const editable = hasShelf && canEdit && items.some((x) => x.tk);
   return (
     <div>
       <dt>Shelf Number</dt>
       <dd className="flex flex-wrap items-center gap-3">
-        <ShelfList shelves={shelves} />
+        {hasShelf ? <ShelfList shelves={shelves} /> : "—"}
         {editable && (
           <button
             type="button"
@@ -41689,54 +41757,182 @@ html.cb-admin-dark .shipment-detail-page .shipment-card .text-slate-400,html.cb-
 @media(max-width:639px){.shipment-detail-page .shipment-actions{flex-basis:100%;justify-content:flex-start}.shipment-detail-page .shipment-actions>a,.shipment-detail-page .shipment-actions>button{font-size:12px}.shipment-detail-page .shipment-order-number{font-size:16px}.shipment-detail-page .shipment-package-info dt{width:112px}.shipment-detail-page .shipment-tabs{gap:16px}}
 `;
 
-function PackageInsuranceCard({ tk }) {
+// Insurance of a Shipment TK. undefined = loading, null = none, false = could
+// not be read (no permission / offline), otherwise the Pending/Approved request.
+function useTkInsurance(tk, enabled) {
   const [r, setR] = useState(undefined);
   useEffect(() => {
+    if (!enabled || !supabase || !tk) {
+      setR(null);
+      return undefined;
+    }
     let alive = true;
-    if (!supabase || !tk) return undefined;
+    setR(undefined);
+    const pull = () =>
+      supabase
+        .rpc("admin_insurance_for_tk", { p_tk: tk })
+        .then(({ data, error }) => {
+          if (alive) setR(error ? false : (data && data[0]) || null);
+        });
+    pull();
+    window.addEventListener("focus", pull);
+    return () => {
+      alive = false;
+      window.removeEventListener("focus", pull);
+    };
+  }, [tk, enabled]);
+  return r;
+}
+// Payment line for the insurance fee. Only an Approved request is money paid;
+// a Pending one is not charged yet, so it never counts as outstanding.
+function insurancePayLine(r) {
+  const ok = r.status === "Approved";
+  return {
+    key: `ins-${r.id}`,
+    title: `Insurance Fee (${Number(r.rate_pct)}%)`,
+    subtitle: `${r.ins_no} · ${r.category} · value ${money(r.declared_value)}`,
+    date: `${ok ? "Paid" : "Requested"} · ${formatDbTimestamp((ok && r.resolved_at) || r.created_at)}`,
+    amount: Number(r.fee) || 0,
+    badge: ok ? (
+      <DetailFeeBadge state="paid" />
+    ) : (
+      <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-700">
+        Pending approval
+      </span>
+    ),
+  };
+}
+const detailPayStatus = (paid, due) =>
+  Number(due) <= 0.005 ? "Paid" : Number(paid) > 0.005 ? "Partial" : "Unpaid";
+
+// First rows of "Order details", shared by the Shipment and Parse Link pages so
+// both always show the same fields in the same order ("—" when empty).
+// `supplier` = extra Parse Link rows, placed right after the Order ID.
+function DetailOrderRows({
+  shelf,
+  status,
+  insurance = null,
+  vendor,
+  orderId,
+  onCopy,
+  supplier = null,
+  trackings = [],
+  note,
+}) {
+  const copyBtn = (v, label) => (
+    <button
+      type="button"
+      className="cn-detail-copy"
+      aria-label={`Copy ${label} ${v}`}
+      onClick={() => onCopy(v, label)}
+    >
+      <Icons.Copy size={14} />
+    </button>
+  );
+  return (
+    <>
+      {shelf}
+      <div>
+        <dt>Status</dt>
+        <dd>{status}</dd>
+      </div>
+      <div>
+        <dt>Insurance</dt>
+        <dd className="flex flex-wrap items-center gap-2">
+          {insurance === undefined ? (
+            <span className="inline-block h-5 w-24 animate-pulse rounded-full bg-slate-200" />
+          ) : insurance === false ? (
+            "—"
+          ) : insurance ? (
+            <>
+              <span
+                className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${insurance.status === "Approved" ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-amber-200 bg-amber-50 text-amber-700"}`}
+              >
+                {insurance.status === "Approved"
+                  ? "Insured"
+                  : "Pending approval"}
+              </span>
+              <span className="text-slate-500">
+                {insurance.ins_no} · {money(insurance.fee)}
+              </span>
+            </>
+          ) : (
+            <span className="text-slate-400">No insurance</span>
+          )}
+        </dd>
+      </div>
+      <div>
+        <dt>Vendor</dt>
+        <dd>
+          <span className="inline-flex rounded-md bg-blue-50 px-2 py-0.5 text-blue-700">
+            {vendor || "—"}
+          </span>
+        </dd>
+      </div>
+      <div>
+        <dt>Order ID</dt>
+        <dd className="inline-flex max-w-full items-center gap-2">
+          <span className="break-all">{orderId || "—"}</span>
+          {orderId && copyBtn(orderId, "Order ID")}
+        </dd>
+      </div>
+      {supplier}
+      <div>
+        <dt>Tracking number</dt>
+        <dd>
+          {trackings.length ? (
+            <div className="flex flex-col gap-1">
+              {trackings.map((v) => (
+                <span
+                  key={v}
+                  className="inline-flex max-w-full items-center gap-2"
+                >
+                  <span className="font-mono break-all">{v}</span>
+                  {copyBtn(v, "Tracking number")}
+                </span>
+              ))}
+            </div>
+          ) : (
+            "—"
+          )}
+        </dd>
+      </div>
+      <div>
+        <dt>Note</dt>
+        <dd className="whitespace-pre-wrap">{note || "—"}</dd>
+      </div>
+    </>
+  );
+}
+
+// Order number of a Parse Link order id. undefined = still loading,
+// null = nothing to look up / not readable, otherwise the order number.
+function useCnOrderNo(cnOrderId) {
+  const cached = cnOrderId ? CN_ORDER_NO_BY_ID[cnOrderId] : null;
+  const [found, setFound] = useState({ id: null, no: undefined });
+  useEffect(() => {
+    if (!cnOrderId || cached) return undefined;
+    if (!supabase) {
+      setFound({ id: cnOrderId, no: null });
+      return undefined;
+    }
+    let alive = true;
     supabase
-      .rpc("admin_insurance_for_tk", { p_tk: tk })
-      .then(({ data, error }) => {
-        if (alive) setR(error ? null : (data && data[0]) || null);
+      .from("cn_orders")
+      .select("order_id")
+      .eq("id", cnOrderId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (data?.order_id) CN_ORDER_NO_BY_ID[cnOrderId] = data.order_id;
+        if (alive) setFound({ id: cnOrderId, no: data?.order_id || null });
       });
     return () => {
       alive = false;
     };
-  }, [tk]);
-  if (!r) return null;
-  const ok = r.status === "Approved";
-  return (
-    <DetailPaymentCard
-      title="Shipment Insurance"
-      badge={<CnPaymentBadge status={ok ? "Paid" : "Unpaid"} />}
-      lines={[
-        {
-          key: r.id,
-          title: `Insurance fee (${Number(r.rate_pct)}%)`,
-          subtitle: `${r.ins_no} · ${r.category} · value ${money(r.declared_value)}`,
-          date: ok
-            ? `Approved · ${new Date(r.resolved_at || r.created_at).toLocaleString("en-CA", { timeZone: "Asia/Phnom_Penh", hour12: false }).replace(",", "").slice(0, 16)}`
-            : `Requested · ${new Date(r.created_at).toLocaleString("en-CA", { timeZone: "Asia/Phnom_Penh", hour12: false }).replace(",", "").slice(0, 16)}`,
-          amount: Number(r.fee),
-          badge: (
-            <span
-              className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${ok ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-amber-50 text-amber-700 border border-amber-200"}`}
-            >
-              {ok ? "Insured" : "Pending approval"}
-            </span>
-          ),
-        },
-      ]}
-      info={[
-        {
-          label: "Charged from",
-          value: ok ? "Customer wallet" : "Customer wallet (on approval)",
-        },
-      ]}
-      paid={ok ? Number(r.fee) : 0}
-      outstanding={ok ? 0 : Number(r.fee)}
-    />
-  );
+  }, [cnOrderId, cached]);
+  if (!cnOrderId) return null;
+  if (cached) return cached;
+  return found.id === cnOrderId ? found.no : undefined;
 }
 
 function PackageDetail() {
@@ -41940,6 +42136,17 @@ function PackageDetail() {
   const [showCustomerAddress, setShowCustomerAddress] = useState(false);
   const [showChangeTk, setShowChangeTk] = useState(false);
   const isCustomerRole = user?.role === "Customer";
+  // A Parse Link Tracking Number has ONE detail page: its order. Staff without
+  // access to Parse Link Orders keep this page so they can still see the goods.
+  const canOpenCnOrder =
+    !isCustomerRole &&
+    (user?.allowedPaths === "*" ||
+      !!user?.allowedPaths?.includes?.("/cn-orders"));
+  const cnOrderNo = useCnOrderNo(canOpenCnOrder ? data.cn_order_id : null);
+  const insurance = useTkInsurance(
+    data.tk,
+    !isCustomerRole && !data.cn_order_id,
+  );
   const [showShipMethod, setShowShipMethod] = useState(false);
   const canChangeShipMethodBase =
     !isCustomerRole && hasPermission(user, "tk.change_ship_method");
@@ -42104,7 +42311,14 @@ function PackageDetail() {
   }
 
   // Unknown TK while the registry is still loading → skeleton, not "—" rows.
-  if (!pkgReady && !registryRecord && !PACKAGE_DETAILS[tk])
+  if (cnOrderNo)
+    return (
+      <Navigate to={`/cn-orders/${encodeURIComponent(cnOrderNo)}`} replace />
+    );
+  if (
+    cnOrderNo === undefined ||
+    (!pkgReady && !registryRecord && !PACKAGE_DETAILS[tk])
+  )
     return (
       <DetailPageSkeleton
         backTo="/packages"
@@ -42230,8 +42444,6 @@ function PackageDetail() {
       : data.weight != null && data.weight !== ""
         ? `${data.weight} kg`
         : "—";
-  const destinationValue =
-    data.dest_branch_code || data.dest_branch || data.receiving_branch || "—";
   const packageCountValue = data.package_count || 1;
 
   async function copyTk() {
@@ -42271,25 +42483,47 @@ function PackageDetail() {
   // Summary + Payment (shipping fee) — shown on both tabs so staff see it
   // right under the parcel table as well as on the overview.
   const shipFinance = (cls = "") =>
-    completeShipFee.state !== "none" && completeShipFee.total > 0 ? (
+    (completeShipFee.state !== "none" && completeShipFee.total > 0) ||
+    insurance ? (
       <div className={`cn-detail-finance ${cls}`.trim()}>
         <DetailFinanceSummaryCard
           rows={[
             { label: "Total Quantity", value: packageCountValue },
             {
               label: "Total Shipping Fee",
-              value: money(completeShipFee.total),
+              value: money(completeShipFee.total || 0),
             },
+            ...(insurance
+              ? [
+                  {
+                    label:
+                      insurance.status === "Approved"
+                        ? "Insurance Fee (paid)"
+                        : "Insurance Fee (pending approval)",
+                    value: money(insurance.fee),
+                  },
+                ]
+              : []),
           ]}
           totals={[
             {
               label: "Grand Total",
-              value: money(completeShipFee.total),
+              // a Pending request is not charged yet, so it is not in the total
+              value: money(
+                (completeShipFee.total || 0) +
+                  (insurance?.status === "Approved"
+                    ? Number(insurance.fee) || 0
+                    : 0),
+              ),
               tone: "blue",
             },
           ]}
         />
-        <PayShippingCard pkg={data} stage={currentStage} />
+        <PayShippingCard
+          pkg={data}
+          stage={currentStage}
+          insurance={insurance || null}
+        />
       </div>
     ) : null;
 
@@ -42309,11 +42543,6 @@ function PackageDetail() {
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <DetailTypeBadge type={pkgType(data)} />
-                <StatusBadge
-                  label={tkUnifiedLabel(
-                    pkgDisplayStatus({ ...data, status: currentStage }),
-                  )}
-                />
                 <DetailIdChip
                   label="Order ID"
                   value={data.order_no || data.order}
@@ -42345,9 +42574,6 @@ function PackageDetail() {
                     <Copy size={15} />
                   )}
                 </button>
-              </div>
-              <div className="text-[11px] text-ink-600/45 mt-1.5">
-                Last Updated: {lastUpdated}
               </div>
               {livePackageError && (
                 <div
@@ -42688,58 +42914,40 @@ function PackageDetail() {
 
                 <DetailBlock title="Order details" className="shipment-card">
                   <dl className="cn-detail-info">
-                    <div>
-                      <dt>Tracking number</dt>
-                      <dd>
-                        <span className="inline-flex max-w-full items-center gap-2">
-                          <span className="font-mono break-all">{data.tk}</span>
-                          <button
-                            type="button"
-                            onClick={copyTk}
-                            className="cn-detail-copy"
-                            aria-label={`Copy tracking number ${data.tk}`}
-                          >
-                            {copied ? <Check size={14} /> : <Copy size={14} />}
-                          </button>
-                        </span>
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Order ID</dt>
-                      <dd>{data.order_no || data.order || "—"}</dd>
-                    </div>
-                    <div>
-                      <dt>Type</dt>
-                      <dd>{pkgType(data)}</dd>
-                    </div>
-                    <div>
-                      <dt>Status</dt>
-                      <dd>
+                    <DetailOrderRows
+                      shelf={
+                        <DetailShelfRow
+                          status={currentStage}
+                          items={[{ tk: data.tk, shelf: data.shelf_number }]}
+                          onSaved={(v) =>
+                            setLivePackage((p) => ({
+                              ...(p || data),
+                              shelf_number: v[data.tk] || null,
+                            }))
+                          }
+                        />
+                      }
+                      status={
                         <StatusBadge
                           label={tkUnifiedLabel(
                             pkgDisplayStatus({ ...data, status: currentStage }),
                           )}
                         />
-                      </dd>
-                    </div>
-                    <DetailShelfRow
-                      status={currentStage}
-                      items={[{ tk: data.tk, shelf: data.shelf_number }]}
-                      onSaved={(v) =>
-                        setLivePackage((p) => ({
-                          ...(p || data),
-                          shelf_number: v[data.tk] || null,
-                        }))
                       }
+                      insurance={insurance}
+                      vendor={data.cn_order_id ? "Parse Link" : "Other"}
+                      orderId={data.order_no || data.order}
+                      trackings={data.tk ? [data.tk] : []}
+                      note={data.note}
+                      onCopy={async (v, label) => {
+                        const ok = await cnCopyText(v);
+                        emitCBToast(
+                          ok ? "ok" : "err",
+                          ok ? `${label} copied` : "Copy failed",
+                          ok ? v : "Please select and copy the text manually.",
+                        );
+                      }}
                     />
-                    <div>
-                      <dt>Destination</dt>
-                      <dd>{destinationValue}</dd>
-                    </div>
-                    <div>
-                      <dt>Inbound date</dt>
-                      <dd>{createdAt}</dd>
-                    </div>
                     <DetailShippingRows
                       method={pkgShippingMethod(data)}
                       methodAction={
@@ -42911,36 +43119,21 @@ function PackageDetail() {
             <aside className="cn-detail-stack shipment-sidebar">
               <CustomerDetailsCard customerId={data.customer_id} />
               <DetailSummaryCard
+                title="Order info"
                 rows={[
                   { label: "Type", value: pkgType(data) },
                   { label: "Created", value: createdAt },
                   { label: "Updated", value: lastUpdated },
+                  {
+                    label: "Origin warehouse",
+                    value: (
+                      <WhLabel code={data.origin_wh_code || data.warehouse} />
+                    ),
+                  },
+                  { label: "Created by", value: data.created_by || "—" },
+                  { label: "Updated by", value: data.updated_by || "—" },
                 ]}
               />
-
-              <div className={`${CARD} p-5`}>
-                <h2 className="flex items-center gap-2 font-display font-bold text-sm text-ink-900 mb-3">
-                  <Icons.MapPin size={16} className="text-ink-600/60" />
-                  Warehouse
-                </h2>
-                <InfoGrid
-                  items={[
-                    {
-                      label: "Origin Warehouse (China)",
-                      value: (
-                        <WhLabel code={data.origin_wh_code || data.warehouse} />
-                      ),
-                      span: true,
-                    },
-                    { label: "Created By", value: data.created_by || "—" },
-                    { label: "Updated By", value: data.updated_by || "—" },
-                  ]}
-                />
-              </div>
-
-              {!isCustomerRole && !data.cn_order_id && (
-                <PackageInsuranceCard tk={data.tk} />
-              )}
 
               {SHOW_SHIPMENT_EXTRAS && (
                 <>
@@ -85004,6 +85197,7 @@ html.cb-admin-dark .cn-detail-page{--cn-surface:#1b1b1b;--cn-soft:#141414;--cn-b
 .cn-detail-avatar{width:40px;height:40px;display:grid;place-items:center;border-radius:50%;background:var(--cn-tint);color:var(--cn-blue);font-weight:700;flex-shrink:0}
 .cn-detail-person{display:flex;gap:12px;align-items:center;padding-top:12px;min-width:0}
 .cn-detail-overview{display:grid;gap:14px;margin-top:16px;font-size:13px}
+.cn-detail-sidebar>div{border-radius:14px}
 .cn-detail-overview>div{display:flex;justify-content:space-between;gap:20px}
 .cn-detail-overview dt{color:var(--cn-muted)}
 .cn-detail-overview dd{text-align:right;font-weight:600;overflow-wrap:anywhere}
@@ -85296,7 +85490,15 @@ function CnOrderDetailPage() {
       document.title = prev;
     };
   }, [id]);
-  const { refetch: refetchPackages, forgetDeletedTks } = usePackageTracking();
+  const {
+    refetch: refetchPackages,
+    forgetDeletedTks,
+    findPackage,
+    syncTimelineToStatus,
+  } = usePackageTracking();
+  const [advanceTk, setAdvanceTk] = useState(null); // { tk, from, to }
+  const [deleteTk, setDeleteTk] = useState(null); // Tracking Number to delete
+  const [shipInvoicePkg, setShipInvoicePkg] = useState(null); // full packages row
   const [rowRaw, setRow] = useState(() => cnPrefillTake(id));
   const [detailTab, setDetailTab] = useState("details");
   useEffect(() => {
@@ -85500,7 +85702,7 @@ function CnOrderDetailPage() {
           supabase
             .from("packages")
             .select(
-              "tk,status,shelf_number,freight_fee,paid_amount,paid_at,updated_at,package_type,size_class,length_cm,width_cm,height_cm,cbm,package_count,freight_overridden,extra_parcels,weight_kg,weight,pricing_method,rate,cargo_type,customer_id",
+              "tk,status,shelf_number,freight_fee,paid_amount,paid_at,updated_at,package_type,size_class,length_cm,width_cm,height_cm,cbm,package_count,freight_overridden,extra_parcels,weight_kg,weight,pricing_method,rate,cargo_type,customer_id,origin_wh_code,inbound_status",
             )
             .eq("cn_order_id", data.id),
           // "Request Shipping Payment" flag (needs cn-ship-pay-request.sql;
@@ -85550,6 +85752,8 @@ function CnOrderDetailPage() {
               pricing_method: m.pricing_method,
               rate: m.rate,
               cargo_type: m.cargo_type,
+              origin_wh_code: m.origin_wh_code || null,
+              inbound_status: m.inbound_status || null,
               customer_id: m.customer_id ?? x.customer_id,
             }
           : x;
@@ -85905,16 +86109,33 @@ function CnOrderDetailPage() {
   // Customs Inspection: only while the goods are at Outbound Origin. The customer
   // sees the new status only after staff press this button; the next scan
   // (Arrive Destination) clears it automatically.
+  const canCustomsOrder = hasPermission(user, "cn_order.edit");
   const canCustoms =
-    hasPermission(user, "cn_order.edit") &&
+    (canCustomsOrder ||
+      ((hasPermission(user, "tk.edit") || hasPermission(user, "tk.process")) &&
+        parcels.some((x) => x.tk))) &&
     ["Outbound", "Outbound Origin"].includes(row.status);
   const toggleCustoms = async () => {
     const turnOn = !row.customs_inspection_at;
     setCustomsBusy(true);
-    const { error } = await supabase.rpc("customs_set_order", {
-      p_order: row.id,
-      p_on: turnOn,
-    });
+    let error = null;
+    if (canCustomsOrder)
+      ({ error } = await supabase.rpc("customs_set_order", {
+        p_order: row.id,
+        p_on: turnOn,
+      }));
+    else
+      // Staff who may edit parcels but not the order: same rule as on a parcel.
+      for (const x of parcels.filter(
+        (v) =>
+          v.tk && (!turnOn || /^outbound( origin)?$/i.test(v.tk_status || "")),
+      )) {
+        ({ error } = await supabase.rpc("customs_set_package", {
+          p_tk: x.tk,
+          p_on: turnOn,
+        }));
+        if (error) break;
+      }
     setCustomsBusy(false);
     setCustomsAsk(false);
     if (error) return emitCBToast("err", "Customs Inspection", error.message);
@@ -85990,6 +86211,75 @@ function CnOrderDetailPage() {
         p.tk && canRollbackShippingFee(user, { ...p, status: p.tk_status }),
     )
     .map((p) => ({ tk: p.tk, paid_amount: p.paid_amount }));
+  // Per-parcel actions (they used to live only on the Package detail page).
+  const manyTks = parcels.filter((x) => x.tk).length > 1;
+  const outboundTks = hasPermission(user, "tk.manage_inbound")
+    ? parcels.filter(
+        (x) =>
+          x.tk &&
+          x.tk_status === "Inbound Origin" &&
+          (!x.inbound_status || x.inbound_status === "Ready for Shipment"),
+      )
+    : [];
+  // Inbound Origin leaves through "Move to Outbound" (container number) and
+  // Inbound Warehouse through "Complete Order" (shipping fee check).
+  const advanceTks = hasPermission(user, "tk.process")
+    ? parcels
+        .filter(
+          (x) =>
+            x.tk &&
+            [
+              "Outbound Origin",
+              "Arrived Destination",
+              "Shipping To Branch",
+            ].includes(x.tk_status),
+        )
+        .map((x) => ({
+          tk: x.tk,
+          from: x.tk_status,
+          to: PACKAGE_STAGES[PACKAGE_STAGES.indexOf(x.tk_status) + 1],
+        }))
+    : [];
+  const deletableTks =
+    hasPermission(user, "tk.process") && hasPermission(user, "tk.delete")
+      ? parcels.filter((x) => x.tk).map((x) => x.tk)
+      : [];
+  const shipInvoiceTks = parcels
+    .filter((x) => x.tk && shippingFeeOf(x).state !== "none")
+    .map((x) => x.tk);
+  async function openShipInvoice(tk) {
+    const { data, error } = await supabase
+      .from("packages")
+      .select("*")
+      .eq("tk", tk)
+      .maybeSingle();
+    if (error || !data)
+      return emitCBToast(
+        "err",
+        "Cannot open invoice",
+        error?.message || `${tk} was not found.`,
+      );
+    setShipInvoicePkg(data);
+  }
+  async function confirmAdvance() {
+    const { tk, from, to } = advanceTk;
+    // Re-read first: a scan may have moved the parcel since the page loaded.
+    const { data, error } = await supabase
+      .from("packages")
+      .select("status")
+      .eq("tk", tk)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data || data.status !== from || !findPackage(tk)) {
+      load();
+      throw new Error(
+        `${tk} is no longer at ${from}. The page was refreshed, please check again.`,
+      );
+    }
+    await syncTimelineToStatus(tk, to, user?.name || "Admin");
+    emitCBToast("ok", "Tracking Number status updated", `${tk} → ${to}`);
+    load();
+  }
   const hasItems =
     Array.isArray(row.cn_order_items) && row.cn_order_items.length > 0;
   const itemUnits = hasItems
@@ -86059,6 +86349,15 @@ function CnOrderDetailPage() {
     .map((v) => v[0])
     .join("")
     .toUpperCase();
+  const headTitle =
+    (hasItems && row.cn_order_items[0]?.product_name
+      ? `${row.cn_order_items[0].product_name}${row.cn_order_items.length > 1 ? ` +${row.cn_order_items.length - 1} more` : ""}`
+      : row.product_name) || row.order_id;
+  const headUrl =
+    row.product_url ||
+    (hasItems ? row.cn_order_items[0]?.product_url : "") ||
+    "";
+  const originWh = parcels.find((x) => x.origin_wh_code)?.origin_wh_code || "";
   const totalUnits = hasItems ? itemUnits : Number(row.quantity) || 0;
 
   const trackingPanel = (
@@ -86301,7 +86600,19 @@ function CnOrderDetailPage() {
 
           {row.order_type !== "direct" && (
             <DetailPaymentCard
-              badge={<CnPaymentBadge status={row.payment_status} />}
+              badge={
+                <CnPaymentBadge
+                  status={
+                    row.payment_status === "Refunded" || !(due > 0)
+                      ? row.payment_status
+                      : detailPayStatus(
+                          paid + cnShipFeeSummary(parcels).paid,
+                          Math.max(0, due - paid) +
+                            cnShipFeeSummary(parcels).due,
+                        )
+                  }
+                />
+              }
               lines={
                 cnShipFeeSummary(parcels).rows.length > 0
                   ? [
@@ -86378,51 +86689,29 @@ function CnOrderDetailPage() {
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <DetailTypeBadge type={PKG_TYPE.PARSE_LINK} />
-              {isPlaceholder ? (
-                <span className="inline-block h-6 w-28 animate-pulse rounded-full bg-slate-200" />
-              ) : (
-                <CnStatusBadge
-                  status={cnStaffTableStatus(row)}
-                  partial={partial}
-                  cancelled={cnIsCancelledUnpaid(row)}
-                />
-              )}
               <DetailIdChip
-                label="Supplier order"
-                value={row.supplier_order_no}
-                onCopy={() =>
-                  copyDetailText(row.supplier_order_no, "Supplier order no.")
-                }
+                label="Order ID"
+                value={row.order_id}
+                onCopy={() => copyDetailText(row.order_id, "Order ID")}
               />
             </div>
             <div className="mt-3 flex items-center gap-2">
-              <h2 className="font-mono font-bold text-xl text-slate-900 break-all">
-                {row.order_id}
+              <h2 className="font-bold text-xl text-slate-900 break-words min-w-0">
+                {headTitle}
               </h2>
-              <button
-                type="button"
-                className="cn-detail-copy"
-                aria-label="Copy order ID"
-                onClick={() => copyDetailText(row.order_id, "Order ID")}
-              >
-                <Icons.Copy size={15} />
-              </button>
-            </div>
-            <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-slate-500">
-              <span>{cnOrderTypeLabel(row.order_type)}</span>
-              <span aria-hidden="true">·</span>
-              <span>{row.platform || "—"}</span>
-              {row.product_url && (
+              {headUrl && (
                 <a
-                  href={row.product_url}
+                  href={headUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-blue-600 hover:underline"
+                  aria-label="Open product link"
+                  title="Open product link"
+                  className="shrink-0 text-blue-600 hover:text-blue-700"
                 >
-                  Product link <Icons.ExternalLink size={13} />
+                  <Icons.ExternalLink size={16} />
                 </a>
               )}
-            </p>
+            </div>
             <DetailCustomerChip
               name={customerName}
               code={customerCode}
@@ -86547,6 +86836,36 @@ function CnOrderDetailPage() {
                     role="menu"
                     className="absolute right-0 top-11 z-40 w-max min-w-[16rem] max-w-[92vw] overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl"
                   >
+                    {advanceTks.map((a) => (
+                      <button
+                        key={`adv-${a.tk}`}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setCnMenuOpen(false);
+                          setAdvanceTk(a);
+                        }}
+                        className="flex w-full items-center gap-3 whitespace-nowrap px-4 py-3 text-left text-sm font-semibold text-blue-700 hover:bg-blue-50"
+                      >
+                        <ChevronRight size={18} /> Process to next status
+                        {manyTks ? ` · ${a.tk}` : ""}
+                      </button>
+                    ))}
+                    {outboundTks.map((x) => (
+                      <Link
+                        key={`out-${x.tk}`}
+                        role="menuitem"
+                        to={`/outbound-origin?tk=${encodeURIComponent(x.tk)}`}
+                        onClick={() => setCnMenuOpen(false)}
+                        className="flex w-full items-center gap-3 whitespace-nowrap px-4 py-3 text-left text-sm font-semibold text-blue-700 hover:bg-blue-50"
+                      >
+                        <ArrowRight size={18} /> Move to Outbound
+                        {manyTks ? ` · ${x.tk}` : ""}
+                      </Link>
+                    ))}
+                    {(advanceTks.length > 0 || outboundTks.length > 0) && (
+                      <div className="border-t border-slate-100" />
+                    )}
                     <button
                       type="button"
                       role="menuitem"
@@ -86572,6 +86891,21 @@ function CnOrderDetailPage() {
                     >
                       <Icons.Printer size={18} /> Invoice
                     </button>
+                    {shipInvoiceTks.map((tk) => (
+                      <button
+                        key={`inv-${tk}`}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setCnMenuOpen(false);
+                          openShipInvoice(tk);
+                        }}
+                        className="flex w-full items-center gap-3 whitespace-nowrap px-4 py-3 text-left text-sm font-semibold text-slate-900 hover:bg-slate-50"
+                      >
+                        <Icons.Printer size={18} /> Shipping Invoice
+                        {shipInvoiceTks.length > 1 ? ` · ${tk}` : ""}
+                      </button>
+                    ))}
                     {rollbackTks.length > 0 && (
                       <button
                         type="button"
@@ -86696,6 +87030,21 @@ function CnOrderDetailPage() {
                         </button>
                       ),
                     )}
+                    {deletableTks.map((tk) => (
+                      <button
+                        key={`del-${tk}`}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setCnMenuOpen(false);
+                          setDeleteTk(tk);
+                        }}
+                        className="flex w-full items-center gap-3 whitespace-nowrap px-4 py-3 text-left text-sm font-semibold text-red-600 hover:bg-red-50"
+                      >
+                        <Icons.PackageX size={18} /> Delete Package
+                        {manyTks ? ` · ${tk}` : ""}
+                      </button>
+                    ))}
                     {(canRefund || canEdit) &&
                       !terminal &&
                       cnCanRefund(row.status) &&
@@ -86770,68 +87119,18 @@ function CnOrderDetailPage() {
             <div className="cn-detail-stack">
               <DetailBlock title="Order details">
                 <dl className="cn-detail-info">
-                  <div>
-                    <dt>Order type</dt>
-                    <dd>{cnOrderTypeLabel(row.order_type)}</dd>
-                  </div>
-                  <div>
-                    <dt>Platform</dt>
-                    <dd>
-                      <span className="inline-flex rounded-md bg-blue-50 px-2 py-0.5 text-blue-700">
-                        {row.platform || "—"}
-                      </span>
-                    </dd>
-                  </div>
-                  {row.shop_name && (
-                    <div>
-                      <dt>Shop</dt>
-                      <dd>{row.shop_name}</dd>
-                    </div>
-                  )}
-                  <div>
-                    <dt>Supplier order no.</dt>
-                    <dd>{row.supplier_order_no || "—"}</dd>
-                  </div>
-                  <div>
-                    <dt>Tracking number</dt>
-                    <dd>
-                      {parcels.some((p) => p.domestic_tracking) ? (
-                        <div className="flex flex-col gap-1">
-                          {parcels
-                            .filter((p) => p.domestic_tracking)
-                            .map((p) => (
-                              <span
-                                key={p.id}
-                                className="inline-flex max-w-full items-center gap-2"
-                              >
-                                <span className="font-mono break-all">
-                                  {p.domestic_tracking}
-                                </span>
-                                <button
-                                  type="button"
-                                  className="cn-detail-copy"
-                                  aria-label={`Copy tracking number ${p.domestic_tracking}`}
-                                  onClick={() =>
-                                    copyDetailText(
-                                      p.domestic_tracking,
-                                      "Tracking number",
-                                    )
-                                  }
-                                >
-                                  <Icons.Copy size={14} />
-                                </button>
-                              </span>
-                            ))}
-                        </div>
-                      ) : (
-                        "—"
-                      )}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Status</dt>
-                    <dd>
-                      {isPlaceholder ? (
+                  <DetailOrderRows
+                    shelf={
+                      <DetailShelfRow
+                        status={cnStaffTableStatus(row)}
+                        items={parcels
+                          .filter((x) => x.tk)
+                          .map((x) => ({ tk: x.tk, shelf: x.shelf_number }))}
+                        onSaved={() => load()}
+                      />
+                    }
+                    status={
+                      isPlaceholder ? (
                         <span className="inline-block h-6 w-28 animate-pulse rounded-full bg-slate-200" />
                       ) : (
                         <CnStatusBadge
@@ -86839,45 +87138,55 @@ function CnOrderDetailPage() {
                           partial={partial}
                           cancelled={cnIsCancelledUnpaid(row)}
                         />
-                      )}
-                    </dd>
-                  </div>
-                  {!isPlaceholder && (
-                    <DetailShelfRow
-                      status={cnStaffTableStatus(row)}
-                      items={parcels
-                        .filter((x) => x.tk)
-                        .map((x) => ({ tk: x.tk, shelf: x.shelf_number }))}
-                      onSaved={() => load()}
-                    />
-                  )}
-                  {!hasItems && (
-                    <>
-                      <div>
-                        <dt>Product</dt>
-                        <dd>{row.product_name || "—"}</dd>
-                      </div>
-                      {row.variant && (
+                      )
+                    }
+                    vendor={[row.platform, row.shop_name]
+                      .filter(Boolean)
+                      .join(" · ")}
+                    orderId={row.order_id}
+                    supplier={
+                      <>
                         <div>
-                          <dt>Variant</dt>
-                          <dd>{row.variant}</dd>
+                          <dt>Supplier order no.</dt>
+                          <dd className="inline-flex max-w-full items-center gap-2">
+                            <span className="break-all">
+                              {row.supplier_order_no || "—"}
+                            </span>
+                            {row.supplier_order_no && (
+                              <button
+                                type="button"
+                                className="cn-detail-copy"
+                                aria-label="Copy supplier order no."
+                                onClick={() =>
+                                  copyDetailText(
+                                    row.supplier_order_no,
+                                    "Supplier order no.",
+                                  )
+                                }
+                              >
+                                <Icons.Copy size={14} />
+                              </button>
+                            )}
+                          </dd>
                         </div>
-                      )}
-                      <div>
-                        <dt>Qty · Unit price</dt>
-                        <dd>
-                          {row.quantity ?? "—"} ·{" "}
-                          {row.pricing_mode === "usd"
-                            ? money(row.unit_price_usd ?? 0)
-                            : cnCny(row.unit_price_cny)}
-                        </dd>
-                      </div>
-                    </>
-                  )}
-                  <div>
-                    <dt>Note</dt>
-                    <dd className="whitespace-pre-wrap">{row.note || "—"}</dd>
-                  </div>
+                        <div>
+                          <dt>Supplier amount</dt>
+                          <dd>
+                            {row.actual_cost_cny == null
+                              ? "—"
+                              : cnCny(row.actual_cost_cny)}
+                          </dd>
+                        </div>
+                      </>
+                    }
+                    trackings={[
+                      ...new Set(
+                        parcels.map((x) => x.domestic_tracking).filter(Boolean),
+                      ),
+                    ]}
+                    note={row.note}
+                    onCopy={copyDetailText}
+                  />
                   <DetailShippingRows
                     method={normShipMethod(row.shipping_method) || "Land"}
                     iconMethod={row.shipping_method}
@@ -86906,68 +87215,163 @@ function CnOrderDetailPage() {
                     }
                     onChangeAddress={() => setCnAddrOpen(true)}
                   />
+                  {!hasItems && (
+                    <>
+                      <div className="cn-detail-group">Product</div>
+                      <div>
+                        <dt>Product</dt>
+                        <dd>{row.product_name || "—"}</dd>
+                      </div>
+                      {row.variant && (
+                        <div>
+                          <dt>Variant</dt>
+                          <dd>{row.variant}</dd>
+                        </div>
+                      )}
+                      <div>
+                        <dt>Qty · Unit price</dt>
+                        <dd>
+                          {row.quantity ?? "—"} ·{" "}
+                          {row.pricing_mode === "usd"
+                            ? money(row.unit_price_usd ?? 0)
+                            : cnCny(row.unit_price_cny)}
+                        </dd>
+                      </div>
+                    </>
+                  )}
                 </dl>
               </DetailBlock>
-              <section className="cb-surface overflow-hidden">
-                <CnCardHead
-                  icon={Icons.BarChart3}
-                  title="Purchase cost & profit"
-                  right={
-                    <span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-bold uppercase text-slate-500">
-                      Internal
+              {hasItems && (
+                <section className="cb-surface overflow-hidden">
+                  <CnCardHead
+                    icon={Icons.Package}
+                    title="Order items"
+                    pill={`${row.cn_order_items.length} product${row.cn_order_items.length === 1 ? "" : "s"} · ${itemUnits} unit${itemUnits === 1 ? "" : "s"}`}
+                    right={
+                      canEdit && (
+                        <button
+                          type="button"
+                          onClick={() => setCnImgOpen(true)}
+                          className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-slate-700 text-sm font-semibold hover:bg-slate-50 inline-flex items-center gap-1.5"
+                        >
+                          <Icons.Image size={15} /> Manage images
+                        </button>
+                      )
+                    }
+                  />
+                  <div className="overflow-x-auto border-t border-slate-100">
+                    <table className="w-full min-w-[640px] text-sm">
+                      <thead>
+                        <tr className="bg-slate-50 text-xs font-bold uppercase tracking-wider text-slate-500">
+                          <th className="px-5 py-3.5 text-left">
+                            Product / Variant
+                          </th>
+                          <th className="px-4 py-3.5 text-right">Qty</th>
+                          <th className="px-4 py-3.5 text-right">Unit price</th>
+                          <th className="px-5 py-3.5 text-right">Total</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {row.cn_order_items.map((item, index) => {
+                          const itemPhotos = cnImages.filter(
+                            (im) => Number(im.item_no) === index + 1,
+                          );
+                          return (
+                            <tr
+                              key={`${row.id}-item-${index}`}
+                              className="align-middle"
+                            >
+                              <td className="px-5 py-4">
+                                <div className="flex min-w-0 items-center gap-4">
+                                  {!itemPhotos[0] && (
+                                    <div className="grid h-16 w-16 shrink-0 place-items-center rounded-xl border border-dashed border-slate-200 bg-slate-50 text-slate-300">
+                                      <Icons.Image
+                                        size={28}
+                                        aria-hidden="true"
+                                      />
+                                    </div>
+                                  )}
+                                  {itemPhotos[0] && (
+                                    <div className="relative shrink-0">
+                                      <AirImg
+                                        src={itemPhotos[0].url}
+                                        onClick={() =>
+                                          setCnViewer(
+                                            cnImages.indexOf(itemPhotos[0]),
+                                          )
+                                        }
+                                        className="w-16 h-16 rounded-xl border border-slate-200 bg-white"
+                                        FallbackIcon={Icons.ShoppingCart}
+                                      />
+                                      {itemPhotos.length > 1 && (
+                                        <span className="absolute -bottom-1.5 -right-1.5 h-5 min-w-5 px-1.5 rounded-full bg-blue-600 text-white text-[10px] font-bold grid place-items-center ring-2 ring-white">
+                                          +{itemPhotos.length - 1}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+                                  <div className="min-w-0">
+                                    <b className="block text-base font-semibold leading-snug text-slate-900">
+                                      {item.product_name || `Item ${index + 1}`}
+                                    </b>
+                                    {item.variant && (
+                                      <span className="mt-1 block text-sm text-slate-500">
+                                        {item.variant}
+                                      </span>
+                                    )}
+                                    {item.product_url && (
+                                      <a
+                                        href={item.product_url}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="block max-w-md truncate text-xs text-blue-600 hover:underline"
+                                      >
+                                        {item.product_url}
+                                      </a>
+                                    )}
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="px-4 py-4 text-right text-base font-semibold tabular-nums">
+                                {item.quantity}
+                              </td>
+                              <td className="px-4 py-4 text-right text-base tabular-nums text-slate-700">
+                                {row.pricing_mode === "usd"
+                                  ? money(item.unit_price_usd || 0)
+                                  : cnCny(item.unit_price_cny || 0)}
+                              </td>
+                              <td className="px-5 py-4 text-right text-base font-semibold tabular-nums">
+                                {row.pricing_mode === "usd"
+                                  ? money(
+                                      item.line_total_usd ??
+                                        (Number(item.quantity) || 0) *
+                                          (Number(item.unit_price_usd) || 0),
+                                    )
+                                  : cnCny(
+                                      item.line_total_cny ??
+                                        (Number(item.quantity) || 0) *
+                                          (Number(item.unit_price_cny) || 0),
+                                    )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="flex items-center justify-between bg-slate-50 px-5 py-4">
+                    <span className="text-base font-bold text-slate-900">
+                      Goods subtotal
                     </span>
-                  }
-                />
-                {purchaseFinance.totalCostUsd == null && (
-                  <div className="mx-5 flex items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
-                    <Icons.Info size={16} className="shrink-0" />
-                    Record both actual costs to calculate profit.
-                  </div>
-                )}
-                <dl className="cn-detail-costs">
-                  <div>
-                    <dt>Actual goods cost</dt>
-                    <dd>
-                      {purchaseFinance.goodsUsd == null
-                        ? "Pending"
-                        : `${cnCny(row.actual_cost_cny)} (${money(purchaseFinance.goodsUsd)})`}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Actual China shipping cost</dt>
-                    <dd>
-                      {purchaseFinance.shippingUsd == null
-                        ? "Pending"
-                        : `${cnCny(row.actual_domestic_shipping_cny)} (${money(purchaseFinance.shippingUsd)})`}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Total actual cost</dt>
-                    <dd>
-                      {purchaseFinance.totalCostUsd == null
-                        ? "Pending"
-                        : money(purchaseFinance.totalCostUsd)}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Pre-freight profit / loss</dt>
-                    <dd className={profitTone}>
-                      {purchaseFinance.totalCostUsd == null &&
-                      !purchaseFinance.refunded
-                        ? "—"
-                        : profitText}
-                    </dd>
-                  </div>
-                </dl>
-                {purchaseFinance.rate > 0 && (
-                  <div className="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">
-                    Purchase FX rate (CNY/USD):{" "}
-                    <span className="font-semibold">
-                      {purchaseFinance.rate}
+                    <span className="text-lg font-bold tabular-nums text-slate-900">
+                      {row.pricing_mode === "usd"
+                        ? money(itemsSubtotal)
+                        : cnCny(itemsSubtotal)}
                     </span>
                   </div>
-                )}
-              </section>
+                </section>
+              )}
+              {detailTab === "details" && financePanel}
             </div>
             <aside
               className="cn-detail-stack cn-detail-sidebar"
@@ -87012,164 +87416,94 @@ function CnOrderDetailPage() {
                   </div>
                 </div>
               </section>
+              <section className="cb-surface cn-detail-block">
+                <h3 className="cn-detail-block-title flex items-center justify-between gap-3">
+                  <span>Purchase cost &amp; profit</span>
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-500">
+                    Internal
+                  </span>
+                </h3>
+                {purchaseFinance.totalCostUsd == null && (
+                  <div className="mt-3 flex items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                    <Icons.Info size={15} className="shrink-0" />
+                    Record both actual costs to calculate profit.
+                  </div>
+                )}
+                <dl className="cn-detail-overview">
+                  <div>
+                    <dt>Actual goods cost</dt>
+                    <dd>
+                      {purchaseFinance.goodsUsd == null
+                        ? "Pending"
+                        : `${cnCny(row.actual_cost_cny)} (${money(purchaseFinance.goodsUsd)})`}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Actual China shipping</dt>
+                    <dd>
+                      {purchaseFinance.shippingUsd == null
+                        ? "Pending"
+                        : `${cnCny(row.actual_domestic_shipping_cny)} (${money(purchaseFinance.shippingUsd)})`}
+                    </dd>
+                  </div>
+                  {purchaseFinance.rate > 0 && (
+                    <div>
+                      <dt>Purchase rate (CNY/USD)</dt>
+                      <dd>{purchaseFinance.rate}</dd>
+                    </div>
+                  )}
+                  <div>
+                    <dt>Total actual cost</dt>
+                    <dd>
+                      {purchaseFinance.totalCostUsd == null
+                        ? "Pending"
+                        : money(purchaseFinance.totalCostUsd)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Pre-freight profit / loss</dt>
+                    <dd className={profitTone}>
+                      {purchaseFinance.totalCostUsd == null &&
+                      !purchaseFinance.refunded
+                        ? "—"
+                        : profitText}
+                    </dd>
+                  </div>
+                </dl>
+              </section>
               <DetailSummaryCard
+                title="Order info"
                 rows={[
+                  {
+                    label: "Type",
+                    value:
+                      row.order_type === "direct"
+                        ? `Parse Link · ${cnOrderTypeLabel(row.order_type)}`
+                        : PKG_TYPE.PARSE_LINK,
+                  },
                   { label: "Total quantity", value: `${totalUnits} units` },
-                  ...(hasItems
-                    ? [{ label: "Products", value: row.cn_order_items.length }]
-                    : []),
                   {
                     label: "Created",
                     value: row.created_at
                       ? formatDbTimestamp(row.created_at)
                       : "—",
                   },
-                  ...(row.updated_at
-                    ? [
-                        {
-                          label: "Updated",
-                          value: formatDbTimestamp(row.updated_at),
-                        },
-                      ]
-                    : []),
                   {
-                    label: "Order type",
-                    value: cnOrderTypeLabel(row.order_type),
+                    label: "Updated",
+                    value: row.updated_at
+                      ? formatDbTimestamp(row.updated_at)
+                      : "—",
                   },
+                  {
+                    label: "Origin warehouse",
+                    value: <WhLabel code={originWh} />,
+                  },
+                  { label: "Created by", value: row.created_by || "—" },
+                  { label: "Updated by", value: row.updated_by || "—" },
                 ]}
               />
             </aside>
           </div>
-          {hasItems && (
-            <section className="cb-surface overflow-hidden">
-              <CnCardHead
-                icon={Icons.Package}
-                title="Order items"
-                pill={`${row.cn_order_items.length} product${row.cn_order_items.length === 1 ? "" : "s"} · ${itemUnits} unit${itemUnits === 1 ? "" : "s"}`}
-                right={
-                  canEdit && (
-                    <button
-                      type="button"
-                      onClick={() => setCnImgOpen(true)}
-                      className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-slate-700 text-sm font-semibold hover:bg-slate-50 inline-flex items-center gap-1.5"
-                    >
-                      <Icons.Image size={15} /> Manage images
-                    </button>
-                  )
-                }
-              />
-              <div className="overflow-x-auto border-t border-slate-100">
-                <table className="w-full min-w-[640px] text-sm">
-                  <thead>
-                    <tr className="bg-slate-50 text-xs font-bold uppercase tracking-wider text-slate-500">
-                      <th className="px-5 py-3.5 text-left">
-                        Product / Variant
-                      </th>
-                      <th className="px-4 py-3.5 text-right">Qty</th>
-                      <th className="px-4 py-3.5 text-right">Unit price</th>
-                      <th className="px-5 py-3.5 text-right">Total</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {row.cn_order_items.map((item, index) => {
-                      const itemPhotos = cnImages.filter(
-                        (im) => Number(im.item_no) === index + 1,
-                      );
-                      return (
-                        <tr
-                          key={`${row.id}-item-${index}`}
-                          className="align-middle"
-                        >
-                          <td className="px-5 py-4">
-                            <div className="flex min-w-0 items-center gap-4">
-                              {!itemPhotos[0] && (
-                                <div className="grid h-16 w-16 shrink-0 place-items-center rounded-xl border border-dashed border-slate-200 bg-slate-50 text-slate-300">
-                                  <Icons.Image size={28} aria-hidden="true" />
-                                </div>
-                              )}
-                              {itemPhotos[0] && (
-                                <div className="relative shrink-0">
-                                  <AirImg
-                                    src={itemPhotos[0].url}
-                                    onClick={() =>
-                                      setCnViewer(
-                                        cnImages.indexOf(itemPhotos[0]),
-                                      )
-                                    }
-                                    className="w-16 h-16 rounded-xl border border-slate-200 bg-white"
-                                    FallbackIcon={Icons.ShoppingCart}
-                                  />
-                                  {itemPhotos.length > 1 && (
-                                    <span className="absolute -bottom-1.5 -right-1.5 h-5 min-w-5 px-1.5 rounded-full bg-blue-600 text-white text-[10px] font-bold grid place-items-center ring-2 ring-white">
-                                      +{itemPhotos.length - 1}
-                                    </span>
-                                  )}
-                                </div>
-                              )}
-                              <div className="min-w-0">
-                                <b className="block text-base font-semibold leading-snug text-slate-900">
-                                  {item.product_name || `Item ${index + 1}`}
-                                </b>
-                                {item.variant && (
-                                  <span className="mt-1 block text-sm text-slate-500">
-                                    {item.variant}
-                                  </span>
-                                )}
-                                {item.product_url && (
-                                  <a
-                                    href={item.product_url}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="block max-w-md truncate text-xs text-blue-600 hover:underline"
-                                  >
-                                    {item.product_url}
-                                  </a>
-                                )}
-                              </div>
-                            </div>
-                          </td>
-                          <td className="px-4 py-4 text-right text-base font-semibold tabular-nums">
-                            {item.quantity}
-                          </td>
-                          <td className="px-4 py-4 text-right text-base tabular-nums text-slate-700">
-                            {row.pricing_mode === "usd"
-                              ? money(item.unit_price_usd || 0)
-                              : cnCny(item.unit_price_cny || 0)}
-                          </td>
-                          <td className="px-5 py-4 text-right text-base font-semibold tabular-nums">
-                            {row.pricing_mode === "usd"
-                              ? money(
-                                  item.line_total_usd ??
-                                    (Number(item.quantity) || 0) *
-                                      (Number(item.unit_price_usd) || 0),
-                                )
-                              : cnCny(
-                                  item.line_total_cny ??
-                                    (Number(item.quantity) || 0) *
-                                      (Number(item.unit_price_cny) || 0),
-                                )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-              <div className="flex items-center justify-between bg-slate-50 px-5 py-4">
-                <span className="text-base font-bold text-slate-900">
-                  Goods subtotal
-                </span>
-                <span className="text-lg font-bold tabular-nums text-slate-900">
-                  {row.pricing_mode === "usd"
-                    ? money(itemsSubtotal)
-                    : cnCny(itemsSubtotal)}
-                </span>
-              </div>
-            </section>
-          )}
-          {detailTab === "details" && (
-            <div className="cn-detail-finance-wrap">{financePanel}</div>
-          )}
 
           {reqModal && (
             <RequestShipPayModal
@@ -87225,6 +87559,34 @@ function CnOrderDetailPage() {
               load();
             }}
           />
+          <ConfirmModal
+            open={!!advanceTk}
+            title="Process to next status"
+            message={
+              advanceTk
+                ? `Move ${advanceTk.tk} from "${advanceTk.from}" to "${advanceTk.to}" without the normal scan?`
+                : ""
+            }
+            confirmLabel="Confirm"
+            cr
+            onClose={() => setAdvanceTk(null)}
+            onConfirm={confirmAdvance}
+          />
+          <DeletePackageModal
+            open={!!deleteTk}
+            tk={deleteTk || ""}
+            onClose={() => setDeleteTk(null)}
+            onDeleted={() => {
+              setDeleteTk(null);
+              load();
+            }}
+          />
+          {shipInvoicePkg && (
+            <ShipmentInvoiceModal
+              pkg={shipInvoicePkg}
+              onClose={() => setShipInvoicePkg(null)}
+            />
+          )}
           <ConfirmModal
             open={!!cancelShipTk}
             title="Cancel Shipping Payment"
@@ -87286,7 +87648,6 @@ function CnOrderDetailPage() {
                         index: i + 1,
                         tracking: pc.domestic_tracking || pc.tk,
                         status: pc.tk_status,
-                        href: `/packages/${encodeURIComponent(pc.tk)}`,
                         actions: [
                           ...(cnTkLabelReady(pc.tk_status || pc.status)
                             ? [
@@ -110049,7 +110410,7 @@ function ShipmentInvoiceModal({ pkg, onClose }) {
   );
 }
 
-function PayShippingCard({ pkg, stage }) {
+function PayShippingCard({ pkg, stage, insurance = null }) {
   const { user } = useAuth();
   const canPay = hasPermission(user, "payment.manage");
   const fee = shippingFeeOf(pkg);
@@ -110131,7 +110492,22 @@ function PayShippingCard({ pkg, stage }) {
     PACKAGE_STAGES.indexOf("Arrived Destination");
   // The fee is visible from Inbound on; it is payable (by the customer and by
   // staff here) from Arrived Destination on OR once payment was requested.
-  if (fee.state === "none" || !(fee.total > 0)) return null;
+  const insLine = insurance ? [insurancePayLine(insurance)] : [];
+  const insPaid =
+    insurance?.status === "Approved" ? Number(insurance.fee) || 0 : 0;
+  if (fee.state === "none" || !(fee.total > 0))
+    return insurance ? (
+      <DetailPaymentCard
+        title="Payment"
+        badge={<CnPaymentBadge status={insPaid > 0 ? "Paid" : "Unpaid"} />}
+        lines={insLine}
+        info={
+          bal !== null ? [{ label: "Customer wallet", value: money(bal) }] : []
+        }
+        paid={insPaid}
+        outstanding={0}
+      />
+    ) : null;
   const payable = reached || !!reqAt;
 
   const pending = fee.state === "due";
@@ -110171,8 +110547,12 @@ function PayShippingCard({ pkg, stage }) {
 
   return (
     <DetailPaymentCard
-      title="Shipping Payment"
-      badge={<CnPaymentBadge status={pending ? "Unpaid" : "Paid"} />}
+      title="Payment"
+      badge={
+        <CnPaymentBadge
+          status={detailPayStatus(fee.paid + insPaid, pending ? fee.due : 0)}
+        />
+      }
       lines={[
         {
           key: pkg.tk,
@@ -110187,9 +110567,10 @@ function PayShippingCard({ pkg, stage }) {
           amount: fee.total,
           badge: <DetailFeeBadge state={feeState} />,
         },
+        ...insLine,
       ]}
       info={payInfo}
-      paid={fee.paid}
+      paid={fee.paid + insPaid}
       outstanding={pending ? fee.due : 0}
     >
       <button
@@ -141100,6 +141481,17 @@ html.cb-admin-dark{
  .cb-app .cbx-sidebar.is-collapsed .cbx-nav-link:hover{transform:none;}
 }
 .cb-app .cbx-sidebar .cbx-nav-link:focus-visible{border-color:#93b8f5;}
+/* Sidebar polish (Option A): collapsible uppercase groups, accent bar, quiet icons, count badges */
+.cb-app .cbx-side-group-btn{display:flex;width:100%;align-items:center;justify-content:space-between;text-transform:uppercase;font-weight:800;font-size:10.5px;letter-spacing:.09em;margin-top:16px;cursor:pointer;background:transparent;border:0;text-align:left;}
+.cb-app .cbx-side-group-btn:hover{filter:brightness(.85);}
+.cb-app .cbx-side-chev{transition:transform 180ms ease;flex:none;}
+.cb-app .cbx-side-chev.is-folded{transform:rotate(-90deg);}
+.cb-app .cbx-sidebar.is-collapsed .cbx-side-chev{display:none;}
+.cb-app .cbx-sidebar .cbx-nav-link:not(.is-active) svg{opacity:.7;}
+.cb-app .cbx-sidebar .cbx-nav-link.is-active::before{display:block;content:"";position:absolute;left:-12px;top:9px;bottom:9px;width:4px;border-radius:0 4px 4px 0;background:var(--cbx-blue,#4f46e5);}
+.cb-app .cbx-navcount{margin-left:auto;min-width:22px;padding:1px 8px;border-radius:999px;background:#fef3c7;color:#b45309;font-size:11px;font-weight:800;text-align:center;line-height:1.5;}
+.cb-app .cbx-navcount.is-red{background:#fee2e2;color:#b91c1c;}
+.cb-app .cbx-sidebar.is-collapsed .cbx-navcount{position:absolute;top:2px;right:6px;min-width:16px;padding:0 4px;font-size:10px;}
 @media(prefers-reduced-motion:reduce){
  .cb-app .cbx-sidebar .cbx-nav-link,.cb-app .cbx-sidebar .cbx-nav-link svg{
   transition:none!important;transform:none!important;
