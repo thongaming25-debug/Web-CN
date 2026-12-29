@@ -4288,6 +4288,16 @@ const PAGE_ACCESS = [
     view: "delivery.view",
     parts: ["kpi", "fee", "phone", "export"],
   },
+  // The page of ONE customer (opened from Lookup or an order). The Customers
+  // list itself always follows "own Referral".
+  {
+    key: "customer",
+    path: "/customers",
+    detail: true,
+    label: "Customer detail",
+    view: "customer.view",
+    parts: ["phone"],
+  },
 ];
 const PAGE_PARTS = [
   ["kpi", "Summary cards"],
@@ -5045,7 +5055,8 @@ function setPageHeader(page) {
 }
 function applyPageAccess(user, pathname) {
   const page = PAGE_ACCESS.find(
-    (p) => pathname === p.path || pathname.startsWith(`${p.path}/`),
+    (p) =>
+      (pathname === p.path && !p.detail) || pathname.startsWith(`${p.path}/`),
   );
   const isSuper = user?.role === SUPER_ADMIN;
   const limited = !isSuper && hasPermission(user, "referral.own_only");
@@ -5056,7 +5067,8 @@ function applyPageAccess(user, pathname) {
   if (limited && page) {
     if (canAll(page)) open = page;
     // An order opened from a page that shows everyone must open too.
-    else if (pathname !== page.path) open = PAGE_ACCESS.find(canAll) || null;
+    else if (pathname !== page.path && !page.detail)
+      open = PAGE_ACCESS.find((p) => !p.detail && canAll(p)) || null;
   }
   setPageHeader(open?.key || "");
   PAGE_STATE.scope = limited ? (open ? "all" : "own") : "";
@@ -6370,6 +6382,7 @@ const visInterval = (fn, ms) =>
 //  1.60.1 (2026-12-29) Closing a sheet or dialog no longer replays its opening animation (Policy looked like it reloaded); Policy slides down when closed
 //  1.61.0 (2026-12-29) Role Management: new Page access table (open page, own Referral / all customers per page, show or hide summary cards, shipping fee, phone number, export); own / all is enforced by the database; Shipment Lookup finds phones typed as 069…, 69… or +855
 //  1.62.0 (2026-12-29) Role Management: Report access for Business Overview (open and Export per report; Order Sale Shipment / Parse Link and Aging can each show own Referral or all customers); company-wide reports stay closed for own-Referral roles unless switched on here
+//  1.62.1 (2026-12-29) Page access: Customer detail can show all customers to an own-Referral role (a customer found in Shipment Lookup opens with orders, wallet and shop history); the Customers list stays on own Referral
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -6441,7 +6454,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.62.0";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.62.1";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -34487,13 +34500,11 @@ function CustomerChatPage() {
   }, [loadCanned]);
   async function addCanned() {
     if (!cTitle.trim() || !cBody.trim()) return;
-    const { error } = await supabase
-      .from("support_canned")
-      .insert({
-        title: cTitle.trim(),
-        body: cBody.trim(),
-        sort: canned.length + 10,
-      });
+    const { error } = await supabase.from("support_canned").insert({
+      title: cTitle.trim(),
+      body: cBody.trim(),
+      sort: canned.length + 10,
+    });
     if (error) return emitCBToast("err", "Could not save", error.message);
     setCTitle("");
     setCBody("");
@@ -69836,13 +69847,11 @@ function ReferralFormModal({
       user_id: f.user_id || null,
     };
     const { error } = isNew
-      ? await supabase
-          .from("referrals")
-          .insert({
-            ...payload,
-            code,
-            created_by: user?.name || user?.email || null,
-          })
+      ? await supabase.from("referrals").insert({
+          ...payload,
+          code,
+          created_by: user?.name || user?.email || null,
+        })
       : await supabase
           .from("referrals")
           .update(row.is_company ? payload : { ...payload, code })
@@ -140515,14 +140524,12 @@ function MobScanScreen() {
             `${pkg.tk} cannot be sent (current Status: ${pkg.status})`,
           );
         if (supabase) {
-          const { error } = await supabase
-            .from("outbound_origin")
-            .insert({
-              tk: pkg.tk,
-              method: "Sea",
-              package_id: pkg.id,
-              created_by: operator,
-            });
+          const { error } = await supabase.from("outbound_origin").insert({
+            tk: pkg.tk,
+            method: "Sea",
+            package_id: pkg.id,
+            created_by: operator,
+          });
           if (error) console.error("[outbound_origin] insert failed", error);
         }
         await upsertPackage({
