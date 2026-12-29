@@ -5593,6 +5593,8 @@ const visInterval = (fn, ms) =>
 //  1.55.2 (2026-12-29) Parse Link order menu: clearer names (Delete Tracking Number only / Delete entire order); a paid order cannot be deleted until it is refunded
 //  1.55.3 (2026-12-29) Parse Link order detail: removed the duplicate Shipping Fee (Cambodia) card (the Payment card already shows it)
 //  1.55.4 (2026-12-29) Order detail: Summary and Payment cards share one design on Shipment and Parse Link; insurance and services are in Summary, Payment keeps Shipping Fee and Product Order only
+//  1.55.5 (2026-12-29) Shipment Insurance and Order detail (Shipment / Parse Link) use the full screen width instead of a centred column; empty lists show 0 to 0 of 0 results
+//  1.55.6 (2026-12-29) Customers, Customer detail and Claims use the full screen width
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -5664,7 +5666,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.55.4";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.55.6";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -7357,7 +7359,7 @@ function PaginationBar({
 }) {
   if (onPageSize) {
     const from = total === 0 ? 0 : page * pageSize + 1;
-    const to = from + shown - 1;
+    const to = total === 0 ? 0 : from + shown - 1;
     const arrow =
       "inline-flex h-9 w-10 items-center justify-center rounded-lg border border-mist-200 bg-white text-ink-700 hover:bg-mist-50 disabled:opacity-40 disabled:cursor-not-allowed";
     return (
@@ -24194,7 +24196,7 @@ function Layout() {
         <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden overscroll-x-none p-4 lg:p-6 xl:p-7">
           <div
             key={pathname}
-            className={`cb-page-enter${pathname === "/settings" || pathname === "/shop/settings" ? " is-settings" : ""}${pathname === "/cn-orders" || pathname === "/order-auditing" || pathname === "/packages" || pathname === "/wh-arrived" || pathname === "/shipping-to-branch" || pathname === "/wh-received" || pathname === "/inbound-origin" || pathname === "/outbound-origin" ? " is-wide" : ""}`}
+            className={`cb-page-enter${pathname === "/settings" || pathname === "/shop/settings" ? " is-settings" : ""}${pathname === "/cn-orders" || pathname === "/order-auditing" || pathname === "/packages" || pathname === "/wh-arrived" || pathname === "/shipping-to-branch" || pathname === "/wh-received" || pathname === "/inbound-origin" || pathname === "/outbound-origin" || pathname === "/shipment-insurance" || pathname === "/customers" || pathname === "/claims" || /^\/(packages|cn-orders|customers)\/(?!new$)[^/]+$/.test(pathname) ? " is-wide" : ""}`}
           >
             <Outlet />
           </div>
