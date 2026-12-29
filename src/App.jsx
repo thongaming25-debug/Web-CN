@@ -5590,6 +5590,7 @@ const visInterval = (fn, ms) =>
 //  1.54.8 (2026-12-29) Sidebar restyle (Option A): collapsible uppercase groups, accent bar on active page, quieter icons, pending-count badges on Claims and Shipment Insurance
 //  1.55.0 (2026-12-29) Order detail: Shipment and Parse Link share one layout (same rows and order, Insurance row, Payment and Order info cards); insurance fee is included in the Shipment Summary and Payment
 //  1.55.1 (2026-12-29) Parse Link Tracking Numbers always open their order page; Move to Outbound, Process to next status, Shipping Invoice and Delete Package added to the order Actions menu
+//  1.55.2 (2026-12-29) Parse Link order menu: clearer names (Delete Tracking Number only / Delete entire order); a paid order cannot be deleted until it is refunded
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -5661,7 +5662,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.55.1";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.55.2";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -33855,13 +33856,11 @@ function CustomerChatPage() {
   }, [loadCanned]);
   async function addCanned() {
     if (!cTitle.trim() || !cBody.trim()) return;
-    const { error } = await supabase
-      .from("support_canned")
-      .insert({
-        title: cTitle.trim(),
-        body: cBody.trim(),
-        sort: canned.length + 10,
-      });
+    const { error } = await supabase.from("support_canned").insert({
+      title: cTitle.trim(),
+      body: cBody.trim(),
+      sort: canned.length + 10,
+    });
     if (error) return emitCBToast("err", "Could not save", error.message);
     setCTitle("");
     setCBody("");
@@ -69009,13 +69008,11 @@ function ReferralFormModal({
       user_id: f.user_id || null,
     };
     const { error } = isNew
-      ? await supabase
-          .from("referrals")
-          .insert({
-            ...payload,
-            code,
-            created_by: user?.name || user?.email || null,
-          })
+      ? await supabase.from("referrals").insert({
+          ...payload,
+          code,
+          created_by: user?.name || user?.email || null,
+        })
       : await supabase
           .from("referrals")
           .update(row.is_company ? payload : { ...payload, code })
@@ -86211,6 +86208,16 @@ function CnOrderDetailPage() {
         p.tk && canRollbackShippingFee(user, { ...p, status: p.tk_status }),
     )
     .map((p) => ({ tk: p.tk, paid_amount: p.paid_amount }));
+  // Money taken from the customer must go back before the order can be deleted
+  // (delete_cn_order_with_links enforces the same rule on the server).
+  const deleteBlock =
+    paid - (Number(row.refunded_usd) || 0) > 0.005
+      ? "Order is paid. Refund it first."
+      : parcels.some((x) => Number(x.paid_amount) > 0.005)
+        ? "Shipping fee is paid. Roll it back first."
+        : !parcelsReady
+          ? "Checking payment…"
+          : "";
   // Per-parcel actions (they used to live only on the Package detail page).
   const manyTks = parcels.filter((x) => x.tk).length > 1;
   const outboundTks = hasPermission(user, "tk.manage_inbound")
@@ -87041,7 +87048,7 @@ function CnOrderDetailPage() {
                         }}
                         className="flex w-full items-center gap-3 whitespace-nowrap px-4 py-3 text-left text-sm font-semibold text-red-600 hover:bg-red-50"
                       >
-                        <Icons.PackageX size={18} /> Delete Package
+                        <Icons.PackageX size={18} /> Delete Tracking Number only
                         {manyTks ? ` · ${tk}` : ""}
                       </button>
                     ))}
@@ -87081,13 +87088,24 @@ function CnOrderDetailPage() {
                       <button
                         type="button"
                         role="menuitem"
+                        disabled={!!deleteBlock}
                         onClick={() => {
                           setCnMenuOpen(false);
                           handleDelete();
                         }}
-                        className="flex w-full items-center gap-3 whitespace-nowrap px-4 py-3 text-left text-sm font-semibold text-red-600 hover:bg-red-50"
+                        className={`flex w-full items-center gap-3 border-t border-slate-100 px-4 py-3 text-left text-sm font-semibold ${deleteBlock ? "cursor-not-allowed text-slate-400" : "text-red-600 hover:bg-red-50"}`}
                       >
-                        <Icons.Trash2 size={18} /> Delete Order
+                        <Icons.Trash2 size={18} className="shrink-0" />
+                        <span>
+                          <span className="block whitespace-nowrap">
+                            Delete entire order
+                          </span>
+                          {deleteBlock && (
+                            <span className="mt-0.5 block text-xs font-medium text-slate-500">
+                              {deleteBlock}
+                            </span>
+                          )}
+                        </span>
                       </button>
                     )}
                   </div>
@@ -139283,14 +139301,12 @@ function MobScanScreen() {
             `${pkg.tk} cannot be sent (current Status: ${pkg.status})`,
           );
         if (supabase) {
-          const { error } = await supabase
-            .from("outbound_origin")
-            .insert({
-              tk: pkg.tk,
-              method: "Sea",
-              package_id: pkg.id,
-              created_by: operator,
-            });
+          const { error } = await supabase.from("outbound_origin").insert({
+            tk: pkg.tk,
+            method: "Sea",
+            package_id: pkg.id,
+            created_by: operator,
+          });
           if (error) console.error("[outbound_origin] insert failed", error);
         }
         await upsertPackage({
