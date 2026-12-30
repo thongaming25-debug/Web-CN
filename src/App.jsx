@@ -6406,6 +6406,11 @@ const visInterval = (fn, ms) =>
 //  1.72.1 (2026-12-30) Platform switch readable in dark mode
 //  1.73.0 (2026-12-30) Parse Link: Handling fee % on every order (Customer Value or Settings) and an optional Service fee % the customer can switch on
 //  1.73.1 (2026-12-30) Order items: colours / sizes of one product grouped under one name and one shop link; Home shows Taobao (paste a link while Taobao search is off)
+//  1.73.2 (2026-12-30) China cart: one order per shop; products without a shop name are grouped by their link; checkout shows the products per order
+//  1.74.0 (2026-12-30) Customer: orange outlined Pay buttons; unpaid Parse Link orders list every product with a Pay Now button
+//  1.74.1 (2026-12-30) Back-to-top button removed from the customer app
+//  1.75.0 (2026-12-30) Shop from China: colours / sizes in the words of the shop everywhere; admin order items with vendor price (CNY) and price (USD) columns
+//  1.76.0 (2026-12-30) Shop from China: choose several colours / sizes at once (photo, price, stock and − 0 + per option); cart and checkout grouped by product
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -6477,7 +6482,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.73.1";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.76.0";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -52014,11 +52019,11 @@ const CustomerApp = (() => {
       </span>
     );
   };
-  const Btn = ({ children, ghost, danger, loading, ...p }) => (
+  const Btn = ({ children, ghost, danger, pay, loading, ...p }) => (
     <button
       {...p}
       disabled={p.disabled || loading}
-      className={`w-full h-12 rounded-xl font-semibold text-[15px] flex items-center justify-center gap-2 active:scale-[.98] transition disabled:opacity-60 disabled:active:scale-100 ${ghost ? "bg-white text-blue-700 border border-blue-200 hover:bg-blue-50" : danger ? "bg-white text-red-600 border border-red-200 hover:bg-red-50" : "bg-blue-600 hover:bg-blue-700 text-white shadow-[0_8px_20px_-8px_rgba(37,99,235,.65)]"} ${p.className || ""}`}
+      className={`w-full h-12 rounded-xl font-semibold text-[15px] flex items-center justify-center gap-2 active:scale-[.98] transition disabled:opacity-60 disabled:active:scale-100 ${pay ? "jz-pay-btn border-[1.5px]" : ghost ? "bg-white text-blue-700 border border-blue-200 hover:bg-blue-50" : danger ? "bg-white text-red-600 border border-red-200 hover:bg-red-50" : "bg-blue-600 hover:bg-blue-700 text-white shadow-[0_8px_20px_-8px_rgba(37,99,235,.65)]"} ${p.className || ""}`}
     >
       {loading && <AuthSpinner size={18} />}
       {children}
@@ -56226,6 +56231,7 @@ const CustomerApp = (() => {
           s.fee.payable && (
             <div className="jz-shop-action-bar jz-shop-action-bar--flush z-30">
               <Btn
+                pay
                 data-haptic
                 loading={paying}
                 disabled={paying || !canPayShip}
@@ -63876,6 +63882,113 @@ const CustomerApp = (() => {
     );
   }
 
+  // Unpaid order in the list: every product, the amount and a Pay Now button.
+  // Paying itself happens on the order page (total, wallet balance and PIN).
+  function CnPayCard({ r, onOpen }) {
+    const { tr } = useApp();
+    const rate = Number(r.cny_per_usd) || 0;
+    const items =
+      Array.isArray(r.cn_order_items) && r.cn_order_items.length
+        ? r.cn_order_items
+        : [
+            {
+              product_name: r.product_name,
+              variant: r.variant,
+              quantity: r.quantity,
+            },
+          ];
+    const unit = (it) =>
+      r.pricing_mode === "usd"
+        ? Number(it.unit_price_usd) || 0
+        : rate > 0
+          ? (Number(it.unit_price_cny) || 0) / rate
+          : 0;
+    const due = Math.max(
+      0,
+      (Number(r.total_due_usd) || 0) - (Number(r.amount_paid_usd) || 0),
+    );
+    const line =
+      "flex items-center justify-between gap-3 border-t border-slate-100 py-3 text-[15px]";
+    return (
+      <Card
+        onClick={onOpen}
+        className="relative cursor-pointer overflow-hidden px-4 pb-4"
+      >
+        <span className="absolute right-0 top-0 grid h-[42px] w-[46px] place-items-center rounded-bl-[20px] bg-orange-500 text-white">
+          <Icons.ShoppingBag size={20} />
+        </span>
+        <div className="py-3.5 pr-12">
+          <p className="text-[13px] text-slate-500">
+            {tr("Order No.", "លេខ Order", "订单号")}
+          </p>
+          <p className="break-all font-bold text-orange-600">{r.order_id}</p>
+        </div>
+        <div className={line}>
+          <span className="text-slate-600">
+            {tr("Status", "ស្ថានភាព", "状态")}
+          </span>
+          <CnCustomerBadge
+            status={cnCustomerDisplayStatus(r)}
+            cancelled={cnIsCancelledUnpaid(r)}
+          />
+        </div>
+        <div className={line}>
+          <span className="text-slate-600">
+            {tr("Order date", "ថ្ងៃបញ្ជាទិញ", "下单日期")}
+          </span>
+          <span className="text-slate-900">{fmtStamp(r.created_at)}</span>
+        </div>
+        <div className="space-y-3 border-t border-slate-100 py-3">
+          {items.map((it, i) => {
+            const opts =
+              Array.isArray(it.options) && it.options.length
+                ? cnOptText(it)
+                : it.variant;
+            return (
+              <div key={i} className="flex gap-3">
+                <AirImg
+                  src={
+                    it.image_url ||
+                    (i === 0 ? r.cover_url || r.product_image_url : "")
+                  }
+                  alt=""
+                  className="h-[76px] w-[76px] rounded-xl"
+                  FallbackIcon={Icons.ShoppingBag}
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="line-clamp-1 break-all text-[15px] font-semibold text-slate-900">
+                    {it.product_name ||
+                      tr("Parse Link Purchase", "ការបញ្ជាទិញពីចិន")}
+                  </p>
+                  {opts && (
+                    <p className="mt-0.5 line-clamp-1 break-all text-[13px] text-slate-500">
+                      {opts}
+                    </p>
+                  )}
+                  <p className="mt-1.5 flex items-center justify-between text-[15px]">
+                    <span className="text-slate-500">× {it.quantity || 1}</span>
+                    <span className="font-semibold text-slate-900">
+                      {unit(it) > 0 ? money(unit(it)) : ""}
+                    </span>
+                  </p>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <div className={line}>
+          <span className="text-slate-900">
+            {tr("Order total", "សរុប Order", "订单总额")}
+          </span>
+          <b className="text-lg text-red-600">{money(due)}</b>
+        </div>
+        <Btn pay type="button" className="mt-1">
+          {tr("Pay Now", "បង់ប្រាក់ឥឡូវ", "立即付款")}
+        </Btn>
+      </Card>
+    );
+  }
+
   function CustomerCnOrders() {
     // Rows come from the app-level store (loaded once + auto-refreshed every
     // minute), exactly like My Shipments — so re-opening this page shows the
@@ -64094,98 +64207,109 @@ const CustomerApp = (() => {
             <div className="space-y-3">
               {list.map((r) => (
                 <div key={r.id} className="cb-sk-in">
-                  <Card
-                    onClick={() =>
-                      nav(P("/cn-orders/" + encodeURIComponent(r.order_id)))
-                    }
-                    className="p-4 cursor-pointer active:bg-slate-50"
-                  >
-                    <div className="flex items-start gap-3">
-                      <AirImg
-                        src={r.cover_url}
-                        alt={r.product_name || r.order_id}
-                        className="w-14 h-14 rounded-xl"
-                        fallbackSize={22}
-                        FallbackIcon={Icons.ShoppingCart}
-                      />
-                      <div className="min-w-0 flex-1">
-                        <p className="font-bold text-slate-900">{r.order_id}</p>
-                        <p className="text-sm text-slate-600 truncate mt-1">
-                          {r.product_name ||
-                            r.product_url ||
-                            tr("Parse Link Purchase", "ការបញ្ជាទិញពីចិន")}
-                          {Array.isArray(r.cn_order_items) &&
-                          r.cn_order_items.length > 1
-                            ? ` + ${r.cn_order_items.length - 1} more item(s)`
-                            : ""}
-                        </p>
-                        <p className="text-xs text-slate-400 mt-1">
-                          {[r.platform, r.shop_name]
-                            .filter(Boolean)
-                            .join(" · ") || "—"}
-                          {r.quantity ? ` · Qty ${r.quantity}` : ""}
-                        </p>
-                      </div>
-                      <ChevronRight
-                        size={18}
-                        className="text-slate-300 shrink-0"
-                      />
-                    </div>
-                    {(() => {
-                      const fi = CN_FLOW.indexOf(cnCustomerDisplayStatus(r));
-                      return fi >= 0 ? (
-                        <OrderProgress
-                          n={fi}
-                          total={CN_FLOW.length}
-                          className="mt-3"
+                  {cnNeedsCustomerWalletPayment(r) ? (
+                    <CnPayCard
+                      r={r}
+                      onOpen={() =>
+                        nav(P("/cn-orders/" + encodeURIComponent(r.order_id)))
+                      }
+                    />
+                  ) : (
+                    <Card
+                      onClick={() =>
+                        nav(P("/cn-orders/" + encodeURIComponent(r.order_id)))
+                      }
+                      className="p-4 cursor-pointer active:bg-slate-50"
+                    >
+                      <div className="flex items-start gap-3">
+                        <AirImg
+                          src={r.cover_url}
+                          alt={r.product_name || r.order_id}
+                          className="w-14 h-14 rounded-xl"
+                          fallbackSize={22}
+                          FallbackIcon={Icons.ShoppingCart}
                         />
-                      ) : null;
-                    })()}
-                    <div className="flex items-center justify-between gap-2 mt-3">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <CnCustomerBadge
-                          status={cnCustomerDisplayStatus(r)}
-                          cancelled={cnIsCancelledUnpaid(r)}
+                        <div className="min-w-0 flex-1">
+                          <p className="font-bold text-slate-900">
+                            {r.order_id}
+                          </p>
+                          <p className="text-sm text-slate-600 truncate mt-1">
+                            {r.product_name ||
+                              r.product_url ||
+                              tr("Parse Link Purchase", "ការបញ្ជាទិញពីចិន")}
+                            {Array.isArray(r.cn_order_items) &&
+                            r.cn_order_items.length > 1
+                              ? ` + ${r.cn_order_items.length - 1} more item(s)`
+                              : ""}
+                          </p>
+                          <p className="text-xs text-slate-400 mt-1">
+                            {[r.platform, r.shop_name]
+                              .filter(Boolean)
+                              .join(" · ") || "—"}
+                            {r.quantity ? ` · Qty ${r.quantity}` : ""}
+                          </p>
+                        </div>
+                        <ChevronRight
+                          size={18}
+                          className="text-slate-300 shrink-0"
                         />
-                        <span className="text-[11px] text-slate-400 truncate">
-                          {fmtDate(r.updated_at || r.created_at)}
-                        </span>
                       </div>
-                      {r.order_type !== "direct" && (
-                        <span
-                          className={`text-sm font-bold ${cnNeedsCustomerWalletPayment(r) ? "text-red-600" : "text-slate-900"}`}
-                        >
-                          {cnOrderTableStatus(r) === "Checking Price"
-                            ? Number(r.quote_est_usd) > 0
-                              ? `≈ ${money(r.quote_est_usd)}`
-                              : "—"
-                            : money(r.total_due_usd)}
-                        </span>
-                      )}
-                    </div>
-                    {r.ship_total > 0 && (
-                      <div className="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-slate-100 text-xs">
-                        <span className="text-slate-500">
-                          {tr(
-                            "Shipping Fee (Cambodia)",
-                            "ថ្លៃដឹកជញ្ជូន (កម្ពុជា)",
-                          )}{" "}
-                          <b className="text-slate-800">
-                            {money(r.ship_total)}
-                          </b>
-                        </span>
-                        {r.ship_due > 0 ? (
-                          <span className="font-semibold text-red-600">
-                            {tr("Due", "ជំពាក់")} {money(r.ship_due)}
+                      {(() => {
+                        const fi = CN_FLOW.indexOf(cnCustomerDisplayStatus(r));
+                        return fi >= 0 ? (
+                          <OrderProgress
+                            n={fi}
+                            total={CN_FLOW.length}
+                            className="mt-3"
+                          />
+                        ) : null;
+                      })()}
+                      <div className="flex items-center justify-between gap-2 mt-3">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <CnCustomerBadge
+                            status={cnCustomerDisplayStatus(r)}
+                            cancelled={cnIsCancelledUnpaid(r)}
+                          />
+                          <span className="text-[11px] text-slate-400 truncate">
+                            {fmtDate(r.updated_at || r.created_at)}
                           </span>
-                        ) : (
-                          <span className="font-semibold text-emerald-600">
-                            {tr("Paid", "បានបង់")}
+                        </div>
+                        {r.order_type !== "direct" && (
+                          <span
+                            className={`text-sm font-bold ${cnNeedsCustomerWalletPayment(r) ? "text-red-600" : "text-slate-900"}`}
+                          >
+                            {cnOrderTableStatus(r) === "Checking Price"
+                              ? Number(r.quote_est_usd) > 0
+                                ? `≈ ${money(r.quote_est_usd)}`
+                                : "—"
+                              : money(r.total_due_usd)}
                           </span>
                         )}
                       </div>
-                    )}
-                  </Card>
+                      {r.ship_total > 0 && (
+                        <div className="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-slate-100 text-xs">
+                          <span className="text-slate-500">
+                            {tr(
+                              "Shipping Fee (Cambodia)",
+                              "ថ្លៃដឹកជញ្ជូន (កម្ពុជា)",
+                            )}{" "}
+                            <b className="text-slate-800">
+                              {money(r.ship_total)}
+                            </b>
+                          </span>
+                          {r.ship_due > 0 ? (
+                            <span className="font-semibold text-red-600">
+                              {tr("Due", "ជំពាក់")} {money(r.ship_due)}
+                            </span>
+                          ) : (
+                            <span className="font-semibold text-emerald-600">
+                              {tr("Paid", "បានបង់")}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </Card>
+                  )}
                 </div>
               ))}
             </div>
@@ -65020,6 +65144,7 @@ const CustomerApp = (() => {
         {waitingPayment && canPayCnOrder ? (
           <div className="jz-shop-action-bar jz-shop-action-bar--flush z-30">
             <Btn
+              pay
               data-haptic
               loading={walletPayBusy}
               disabled={walletPayBusy || !walletCanPay}
@@ -65050,6 +65175,7 @@ const CustomerApp = (() => {
           payableFees.length > 0 && (
             <div className="jz-shop-action-bar jz-shop-action-bar--flush z-30">
               <Btn
+                pay
                 data-haptic
                 loading={shipPayBusy}
                 disabled={shipPayBusy || !feesCanPay}
@@ -66325,7 +66451,8 @@ const CustomerApp = (() => {
 
   function ChQty({ value, min = 1, max = 9999, onChange }) {
     const { tr } = useApp();
-    const set = (n) => onChange(Math.min(max, 9999, Math.max(1, n || 1)));
+    const low = min === 0 ? 0 : 1;
+    const set = (n) => onChange(Math.min(max, 9999, Math.max(low, n || low)));
     const b =
       "w-11 h-11 grid place-items-center rounded-xl text-slate-700 active:bg-slate-200 disabled:opacity-40";
     return (
@@ -66496,6 +66623,8 @@ const CustomerApp = (() => {
     return { rows, load };
   }
   // Same rule as the database: option price, else the quantity break, else the shop price.
+  // Same rule as the database: one order per shop, or per product link when the shop is unknown.
+  const chShopKey = (x) => `${x.platform}|${x.shop || x.url || x.id}`;
   const chLineUnit = (l) =>
     chUnit(
       { ranges: l.ranges, price: l.price },
@@ -66524,15 +66653,21 @@ const CustomerApp = (() => {
   }
   async function chAddToCart(d, me, tr) {
     const { data, error } = await supabase.rpc("china_cart_add", {
-      p: {
-        key: d.key || null,
-        sku: d.skuId || null,
-        url: d.link.url,
-        name: d.title,
-        variant: d.variant || null,
-        price_cny: String(d.unit || 0),
-        qty: d.qty,
-      },
+      p: d.lines?.length
+        ? {
+            key: d.key,
+            url: d.link.url,
+            lines: d.lines.map((x) => ({ sku: x.skuId, qty: x.qty })),
+          }
+        : {
+            key: d.key || null,
+            sku: d.skuId || null,
+            url: d.link.url,
+            name: d.title,
+            variant: d.variant || null,
+            price_cny: String(d.unit || 0),
+            qty: d.qty,
+          },
     });
     if (error) return chErr(error, tr);
     chCartSet(me.id, data || []);
@@ -66585,11 +66720,19 @@ const CustomerApp = (() => {
     const total = on.reduce((s, x) => s + usd(chLineUnit(x) * x.qty), 0);
     const groups = [];
     list.forEach((x) => {
-      const k = x.shop ? `${x.platform}|${x.shop}` : x.id;
+      const k = chShopKey(x);
       const g = groups.find((y) => y.k === k);
       if (g) g.items.push(x);
       else groups.push({ k, shop: x.shop, platform: x.platform, items: [x] });
     });
+    // One product = one name, its colours / sizes below it in the order they were chosen.
+    const byProduct = (items) => {
+      const m = new Map();
+      items.forEach((x) =>
+        m.set(x.key || x.id, [x, ...(m.get(x.key || x.id) || [])]),
+      );
+      return [...m.values()];
+    };
     async function checkout() {
       setErr("");
       // The shop's minimum counts all colours / sizes of one product together.
@@ -66623,12 +66766,13 @@ const CustomerApp = (() => {
         cartIds: on.map((x) => x.id),
         lines: on.map((x) => ({
           title: x.name,
-          variant: x.variant,
+          variant: cnOptText(x),
           qty: x.qty,
           unit: chLineUnit(x),
           key: x.key,
           image: x.image,
-          shop: x.shop ? `${x.platform}|${x.shop}` : x.id,
+          shop: chShopKey(x),
+          shopName: x.shop || "",
         })),
       };
       nav(P("/china/checkout"));
@@ -66671,85 +66815,95 @@ const CustomerApp = (() => {
                     {[g.platform, g.shop].filter(Boolean).join(" · ")}
                   </span>
                 </p>
-                {g.items.map((x) => {
-                  const ticked = !off.has(x.id);
-                  const unit = chLineUnit(x);
-                  return (
-                    <div
-                      key={x.id}
-                      className="flex items-start gap-2 border-t border-slate-100 py-3 first-of-type:border-0"
-                    >
-                      <button
-                        type="button"
-                        role="checkbox"
-                        aria-checked={ticked}
-                        aria-label={x.name}
-                        onClick={() =>
-                          setOff((s) => {
-                            const n = new Set(s);
-                            if (ticked) n.add(x.id);
-                            else n.delete(x.id);
-                            return n;
-                          })
-                        }
-                        className="-ml-2 w-9 h-16 shrink-0 grid place-items-center"
-                      >
-                        <span
-                          className={`w-5 h-5 rounded-md grid place-items-center border-[1.5px] ${ticked ? "bg-orange-500 border-orange-500 text-white" : "border-slate-300"}`}
+                {byProduct(g.items).map((same) => (
+                  <div
+                    key={same[0].key || same[0].id}
+                    className="border-t border-slate-100 pt-3 first-of-type:border-0 first-of-type:pt-1"
+                  >
+                    <p className="text-sm font-semibold leading-snug line-clamp-2 break-words text-slate-900">
+                      {same[0].name}
+                    </p>
+                    {same.map((x) => {
+                      const ticked = !off.has(x.id);
+                      const unit = chLineUnit(x);
+                      return (
+                        <div
+                          key={x.id}
+                          className="flex items-start gap-2 border-t border-slate-100 py-3 first-of-type:border-0"
                         >
-                          {ticked && <Check size={14} strokeWidth={3} />}
-                        </span>
-                      </button>
-                      <AirImg
-                        src={x.image}
-                        alt=""
-                        className="w-16 h-16 rounded-xl"
-                        FallbackIcon={Icons.ShoppingBag}
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-start gap-1">
-                          <p className="min-w-0 flex-1 text-sm font-semibold leading-snug line-clamp-2 break-words text-slate-900">
-                            {x.name}
-                          </p>
                           <button
                             type="button"
-                            onClick={() => remove(x.id)}
-                            aria-label={tr("Remove", "លុប", "删除")}
-                            className="-mt-2 -mr-2 w-10 h-10 shrink-0 grid place-items-center text-slate-400"
+                            role="checkbox"
+                            aria-checked={ticked}
+                            aria-label={[x.name, cnOptText(x)]
+                              .filter(Boolean)
+                              .join(" · ")}
+                            onClick={() =>
+                              setOff((s) => {
+                                const n = new Set(s);
+                                if (ticked) n.add(x.id);
+                                else n.delete(x.id);
+                                return n;
+                              })
+                            }
+                            className="-ml-2 w-9 h-16 shrink-0 grid place-items-center"
                           >
-                            <Icons.Trash2 size={16} />
-                          </button>
-                        </div>
-                        {x.variant && (
-                          <p className="mt-0.5 text-[13px] text-slate-500 break-words">
-                            {x.variant}
-                          </p>
-                        )}
-                        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
-                          <span>
-                            <b className="text-[15px] text-red-600">
-                              {unit > 0 ? money(usd(unit)) : "—"}
-                            </b>
-                          </span>
-                          <ChQty
-                            value={x.qty}
-                            max={Number(x.stock) > 0 ? Number(x.stock) : 9999}
-                            onChange={(q) => setQty(x.id, q)}
-                          />
-                          {Number(x.stock) > 0 && x.qty >= Number(x.stock) && (
-                            <span className="w-full text-right text-xs text-red-600">
-                              {tr(
-                                `Only ${x.stock} left in stock`,
-                                `ស្តុកនៅសល់តែ ${x.stock}`,
-                                `库存仅剩 ${x.stock} 件`,
-                              )}
+                            <span
+                              className={`w-5 h-5 rounded-md grid place-items-center border-[1.5px] ${ticked ? "bg-orange-500 border-orange-500 text-white" : "border-slate-300"}`}
+                            >
+                              {ticked && <Check size={14} strokeWidth={3} />}
                             </span>
-                          )}
+                          </button>
+                          <AirImg
+                            src={x.image}
+                            alt=""
+                            className="w-16 h-16 rounded-xl"
+                            FallbackIcon={Icons.ShoppingBag}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-start gap-1">
+                              <p className="min-w-0 flex-1 text-sm leading-snug break-words text-slate-700">
+                                {cnOptText(x)}
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => remove(x.id)}
+                                aria-label={tr("Remove", "លុប", "删除")}
+                                className="-mt-2 -mr-2 w-10 h-10 shrink-0 grid place-items-center text-slate-400"
+                              >
+                                <Icons.Trash2 size={16} />
+                              </button>
+                            </div>
+                            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+                              <span>
+                                <b className="text-[15px] text-red-600">
+                                  {unit > 0 ? money(usd(unit)) : "—"}
+                                </b>
+                              </span>
+                              <ChQty
+                                value={x.qty}
+                                max={
+                                  Number(x.stock) > 0 ? Number(x.stock) : 9999
+                                }
+                                onChange={(q) => setQty(x.id, q)}
+                              />
+                              {Number(x.stock) > 0 &&
+                                x.qty >= Number(x.stock) && (
+                                  <span className="w-full text-right text-xs text-red-600">
+                                    {tr(
+                                      `Only ${x.stock} left in stock`,
+                                      `ស្តុកនៅសល់តែ ${x.stock}`,
+                                      `库存仅剩 ${x.stock} 件`,
+                                    )}
+                                  </span>
+                                )}
+                            </div>
+                          </div>
                         </div>
-                      </div>
-                    </div>
-                  );
-                })}
+                      );
+                    })}
+                  </div>
+                ))}
               </Card>
             ))
           )}
@@ -66860,7 +67014,9 @@ const CustomerApp = (() => {
     const p = d?.product;
     const [img, setImg] = useState(0);
     const [sheet, setSheet] = useState(false);
-    const [pick, setPick] = useState(d?.pick || {});
+    const [pick, setPick] = useState(d?.pick || {}); // colour (and other rows above the list)
+    const [many, setMany] = useState(d?.many || {}); // option id -> quantity
+    const [last, setLast] = useState(""); // option touched last (photo on top)
     const [qty, setQty] = useState(d?.qty || p?.minQty || 1);
     const [name, setName] = useState(d?.name || "");
     const [variant, setVariant] = useState(d?.variant || "");
@@ -67030,7 +67186,15 @@ const CustomerApp = (() => {
     }
 
     // ----- product loaded from the link -----
-    const skus = p.skus || [];
+    // Options are shown in the words of the shop page, like in the 1688 / Taobao app.
+    const skus = (p.skus || []).map((s) => ({
+      ...s,
+      attrs: (s.attrs || []).map((a) => ({
+        ...a,
+        name: a.cnName || a.name,
+        value: a.cn || a.value,
+      })),
+    }));
     const groups = [];
     skus.forEach((s) =>
       (s.attrs || []).forEach((a) => {
@@ -67047,27 +67211,36 @@ const CustomerApp = (() => {
       Object.entries(sel).every(([n, v]) =>
         (s.attrs || []).some((a) => a.name === n && a.value === v),
       );
-    const complete = groups.every((g) => pick[g.name]);
-    const sku = groups.length
-      ? complete
-        ? skus.find((s) => matches(s, pick))
-        : null
-      : skus[0] || null;
+    // The last group is the list with quantities; the groups before it are tabs.
+    const listG = groups[groups.length - 1];
+    const tabs = groups.slice(0, -1);
+    const sku = groups.length ? null : skus[0] || null;
     const soldOut = (s) => s && s.stock != null && Number(s.stock) <= 0;
     const minQty = Math.max(1, Number(p.minQty) || 1);
     const prices = skus.map((s) => Number(s.price)).filter((x) => x > 0);
     const lo = prices.length ? Math.min(...prices) : chUnit(p, null, minQty);
     const hi = prices.length ? Math.max(...prices) : lo;
     const unit = chUnit(p, sku, qty);
+    const first = skus.find((s) => !soldOut(s)) || skus[0];
+    const tabOf = (g) =>
+      pick[g.name] ||
+      first?.attrs?.find((a) => a.name === g.name)?.value ||
+      g.values[0]?.value;
+    const sel = Object.fromEntries(tabs.map((g) => [g.name, tabOf(g)]));
+    const chosen = skus.filter((s) => many[s.id] > 0);
+    const optUsd = (s, n) => Math.round(usd(chUnit(p, s, n)) * n * 100) / 100;
+    const pieces = groups.length
+      ? chosen.reduce((t, s) => t + many[s.id], 0)
+      : qty;
+    const totalUsd = groups.length
+      ? chosen.reduce((t, s) => t + optUsd(s, many[s.id]), 0)
+      : usd(unit * qty);
     const picURL =
+      skus.find((s) => s.id === last)?.image ||
+      groups[0]?.values.find((v) => v.value === sel[groups[0].name])?.image ||
       sku?.image ||
-      groups[0]?.values.find((v) => v.value === pick[groups[0].name])?.image ||
       p.images?.[0] ||
       "";
-    const varText = groups
-      .map((g) => pick[g.name])
-      .filter(Boolean)
-      .join(" / ");
     const priceLine = (big) => (
       <span>
         <b
@@ -67085,20 +67258,12 @@ const CustomerApp = (() => {
         : null;
     const maxQty = stock > 0 ? stock : 9999;
     const proceed = async () => {
-      if (groups.length && !complete)
+      if (groups.length && !chosen.length)
         return setErr(
           tr(
-            "Please choose every option.",
-            "សូមជ្រើសរើសជម្រើសទាំងអស់។",
-            "请选择所有规格。",
-          ),
-        );
-      if (groups.length && !sku)
-        return setErr(
-          tr(
-            "This combination is not available.",
-            "ជម្រើសនេះមិនមានទេ។",
-            "该组合不可用。",
+            "Please choose at least one option.",
+            "សូមជ្រើសរើសយ៉ាងតិចមួយ។",
+            "请至少选择一种规格。",
           ),
         );
       if (soldOut(sku))
@@ -67109,7 +67274,7 @@ const CustomerApp = (() => {
             "该规格已售罄。",
           ),
         );
-      if (qty > maxQty) {
+      if (!groups.length && qty > maxQty) {
         if (sheet === "cart" || maxQty >= minQty) setQty(maxQty);
         return setErr(
           tr(
@@ -67122,18 +67287,35 @@ const CustomerApp = (() => {
       chDraft = {
         ...d,
         pick,
+        many,
         qty,
         unit,
-        variant: varText,
+        variant: "",
         skuId: sku?.id || "",
         title: p.title,
         image: picURL,
+        lines: groups.length
+          ? chosen.map((s) => ({
+              key: d.key,
+              skuId: s.id,
+              title: p.title,
+              qty: many[s.id],
+              unit: chUnit(p, s, many[s.id]),
+              variant: s.attrs
+                .map((a) => a.value)
+                .filter(Boolean)
+                .join(" / "),
+              image: s.image || p.images?.[0] || "",
+              stock: s.stock,
+            }))
+          : undefined,
       };
       if (sheet === "cart") {
         setAdding(true);
         const bad = await chAddToCart(chDraft, me, tr);
         setAdding(false);
         if (bad) return setErr(bad);
+        setMany({});
         return setSheet(false);
       }
       nav(P("/china/checkout"));
@@ -67244,8 +67426,15 @@ const CustomerApp = (() => {
                 <div className="min-w-0 flex-1">
                   {priceLine(true)}
                   <p className="mt-1 text-[13px] text-slate-500 break-words">
-                    {varText ||
-                      tr("Choose options", "ជ្រើសរើសជម្រើស", "选择规格")}
+                    {minQty > 1
+                      ? `${tr("Minimum", "យ៉ាងតិច", "起订")} ${minQty}${skus.length > 1 ? ` · ${tr("options can be mixed", "លាយជម្រើសបាន", "可混批")}` : ""}`
+                      : skus.length > 1
+                        ? tr(
+                            "You can choose several options",
+                            "អាចជ្រើសរើសច្រើនជម្រើស",
+                            "可选择多种规格",
+                          )
+                        : ""}
                   </p>
                 </div>
                 <button
@@ -67258,70 +67447,170 @@ const CustomerApp = (() => {
                 </button>
               </div>
               <div className="flex-1 overflow-y-auto px-4 pb-4 space-y-5">
-                {groups.map((g, gi) => (
-                  <div key={g.name}>
-                    <p className="mb-2 text-[13px] font-semibold">{g.name}</p>
-                    <div className="flex flex-wrap gap-2">
-                      {g.values.map((v) => {
-                        const on = pick[g.name] === v.value;
-                        const can = skus.some(
-                          (s) =>
-                            matches(s, { ...pick, [g.name]: v.value }) &&
-                            !soldOut(s),
+                {tabs.map((g, gi) => {
+                  const photos = gi === 0 && g.values.some((v) => v.image);
+                  return (
+                    <div key={g.name}>
+                      <p className="mb-1 text-[13px] font-semibold">{g.name}</p>
+                      <div
+                        className={
+                          photos
+                            ? "-mx-4 flex gap-2.5 overflow-x-auto px-4 pt-2 pb-1"
+                            : "flex flex-wrap gap-2.5 pt-2"
+                        }
+                      >
+                        {g.values.map((v) => {
+                          const on = sel[g.name] === v.value;
+                          const n = chosen.reduce(
+                            (t, s) =>
+                              t +
+                              (matches(s, { [g.name]: v.value })
+                                ? many[s.id]
+                                : 0),
+                            0,
+                          );
+                          const can = skus.some(
+                            (s) =>
+                              matches(s, { [g.name]: v.value }) && !soldOut(s),
+                          );
+                          return (
+                            <button
+                              key={v.value}
+                              type="button"
+                              aria-pressed={on}
+                              onClick={() => {
+                                setPick((o) => ({ ...o, [g.name]: v.value }));
+                                if (gi === 0) setLast("");
+                              }}
+                              className={`relative rounded-xl border-[1.5px] text-[13px] font-medium ${photos ? "w-[88px] shrink-0 p-1.5 text-center" : "min-h-[44px] max-w-full px-4 py-2 text-left"} ${on ? "border-orange-500 bg-orange-50 text-orange-700" : "border-slate-200 bg-white text-slate-700"} ${can ? "" : "opacity-40"}`}
+                            >
+                              {photos && (
+                                <AirImg
+                                  src={v.image}
+                                  alt=""
+                                  className="mb-1 h-[62px] w-full rounded-lg"
+                                  FallbackIcon={Icons.ShoppingBag}
+                                />
+                              )}
+                              <span className="block break-words line-clamp-2">
+                                {v.value}
+                              </span>
+                              {n > 0 && (
+                                <span className="absolute -right-1.5 -top-2 grid h-[22px] min-w-[22px] place-items-center rounded-full bg-orange-500 px-1.5 text-xs font-bold text-white">
+                                  {n}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+                {listG && (
+                  <div>
+                    <p className="text-[13px] font-semibold">{listG.name}</p>
+                    <div className="divide-y divide-slate-100">
+                      {listG.values.map((v) => {
+                        const s = skus.find((x) =>
+                          matches(x, { ...sel, [listG.name]: v.value }),
                         );
+                        if (!s) return null;
+                        const out = soldOut(s);
+                        const left =
+                          s.stock != null && Number.isFinite(Number(s.stock))
+                            ? Number(s.stock)
+                            : null;
+                        const n = many[s.id] || 0;
+                        const pic = tabs.length ? "" : s.image;
                         return (
-                          <button
+                          <div
                             key={v.value}
-                            type="button"
-                            aria-pressed={on}
-                            onClick={() => {
-                              setPick((o) => ({ ...o, [g.name]: v.value }));
-                              setErr("");
-                            }}
-                            className={`min-h-[44px] max-w-full rounded-xl border-[1.5px] text-left text-sm font-medium inline-flex items-center gap-2 ${gi === 0 && v.image ? "p-1.5 pr-3" : "px-4 py-2"} ${on ? "border-orange-500 bg-orange-50 text-orange-700" : "border-slate-200 bg-white text-slate-700"} ${can ? "" : "opacity-40"}`}
+                            className="flex min-h-[72px] items-center gap-3 py-2.5"
                           >
-                            {gi === 0 && v.image && (
+                            {pic && (
                               <AirImg
-                                src={v.image}
+                                src={pic}
                                 alt=""
-                                className="w-9 h-9 rounded-lg"
+                                onClick={() => openViewer([pic], 0)}
+                                className={`h-14 w-14 shrink-0 rounded-xl ${out ? "opacity-40" : ""}`}
+                                FallbackIcon={Icons.ShoppingBag}
                               />
                             )}
-                            <span className="break-words min-w-0">
-                              {v.value}
-                            </span>
-                          </button>
+                            <div
+                              className={`min-w-0 flex-1 ${out ? "opacity-40" : ""}`}
+                            >
+                              <p className="text-[15px] font-semibold leading-snug break-words text-slate-900">
+                                {v.value}
+                              </p>
+                              <p className="mt-0.5 flex flex-wrap gap-x-2.5 text-[13px]">
+                                <b className="text-red-600">
+                                  {money(usd(chUnit(p, s, n || 1)))}
+                                </b>
+                                {left != null && !out && (
+                                  <span
+                                    className={
+                                      left <= 10
+                                        ? "text-orange-700"
+                                        : "text-slate-500"
+                                    }
+                                  >
+                                    {tr("Stock", "ស្តុក", "库存")}{" "}
+                                    {left.toLocaleString("en-US")}
+                                  </span>
+                                )}
+                              </p>
+                            </div>
+                            {out ? (
+                              <span className="shrink-0 text-[13px] text-slate-500">
+                                {tr("Sold out", "អស់ស្តុក", "已售罄")}
+                              </span>
+                            ) : (
+                              <ChQty
+                                min={0}
+                                max={left > 0 ? left : 9999}
+                                value={n}
+                                onChange={(q) => {
+                                  setMany((o) => ({ ...o, [s.id]: q }));
+                                  setLast(s.id);
+                                  setErr("");
+                                }}
+                              />
+                            )}
+                          </div>
                         );
                       })}
                     </div>
                   </div>
-                ))}
-                <div className="flex items-center justify-between">
-                  <span className="text-[13px] font-semibold">
-                    {tr("Quantity", "ចំនួន", "数量")}
-                    {minQty > 1 && (
-                      <span className="font-normal text-slate-500">
-                        {" "}
-                        ({tr("min", "យ៉ាងតិច", "起订")} {minQty})
-                      </span>
-                    )}
-                    {stock != null && (
-                      <span
-                        className={`mt-0.5 block font-normal ${stock <= 10 ? "text-red-600" : "text-slate-500"}`}
-                      >
-                        {stock > 0
-                          ? `${tr("In stock", "ស្តុកនៅសល់", "库存")}: ${stock.toLocaleString("en-US")}`
-                          : tr("Sold out", "អស់ស្តុក", "已售罄")}
-                      </span>
-                    )}
-                  </span>
-                  <ChQty
-                    max={maxQty}
-                    value={qty}
-                    min={sheet === "cart" ? 1 : minQty}
-                    onChange={setQty}
-                  />
-                </div>
+                )}
+                {!listG && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-[13px] font-semibold">
+                      {tr("Quantity", "ចំនួន", "数量")}
+                      {minQty > 1 && (
+                        <span className="font-normal text-slate-500">
+                          {" "}
+                          ({tr("min", "យ៉ាងតិច", "起订")} {minQty})
+                        </span>
+                      )}
+                      {stock != null && (
+                        <span
+                          className={`mt-0.5 block font-normal ${stock <= 10 ? "text-red-600" : "text-slate-500"}`}
+                        >
+                          {stock > 0
+                            ? `${tr("In stock", "ស្តុកនៅសល់", "库存")}: ${stock.toLocaleString("en-US")}`
+                            : tr("Sold out", "អស់ស្តុក", "已售罄")}
+                        </span>
+                      )}
+                    </span>
+                    <ChQty
+                      max={maxQty}
+                      value={qty}
+                      min={sheet === "cart" ? 1 : minQty}
+                      onChange={setQty}
+                    />
+                  </div>
+                )}
               </div>
               <div className="border-t border-slate-100 px-4 pt-3 pb-4">
                 {err && (
@@ -67334,18 +67623,26 @@ const CustomerApp = (() => {
                 )}
                 <div className="mb-3 flex items-center justify-between">
                   <span className="text-sm text-slate-500">
-                    {tr("Total", "សរុប", "合计")}
+                    {listG
+                      ? tr(
+                          `${chosen.length} option${chosen.length === 1 ? "" : "s"} · ${pieces} pcs`,
+                          `បានរើស ${chosen.length} ជម្រើស · ${pieces} ឯកតា`,
+                          `已选 ${chosen.length} 种 · ${pieces} 件`,
+                        )
+                      : tr("Total", "សរុប", "合计")}
                   </span>
-                  <b className="text-lg">
-                    {sku || !groups.length ? money(usd(unit * qty)) : "—"}
-                  </b>
+                  <b className="text-xl">{money(totalUsd)}</b>
                 </div>
                 <Btn
                   data-haptic
                   loading={adding}
                   onClick={() => {
-                    if (sheet !== "cart" && qty < minQty) {
-                      setQty(minQty);
+                    if (
+                      sheet !== "cart" &&
+                      (chosen.length || !groups.length) &&
+                      pieces < minQty
+                    ) {
+                      if (!groups.length) setQty(minQty);
                       return setErr(
                         tr(
                           `Minimum order is ${minQty}.`,
@@ -67394,7 +67691,7 @@ const CustomerApp = (() => {
     const [news, setNews] = useState(null); // lines after the last price check
     const [svc, setSvc] = useState(false); // optional service fee
     const lines =
-      news || (d?.cartIds ? d.lines : d?.qty && d?.title ? [d] : []);
+      news || (d?.lines?.length ? d.lines : d?.qty && d?.title ? [d] : []);
     if (!lines.length) return <Navigate to={P("/china")} replace />;
     const rate = Number(st?.rate) || 0;
     const pct = Number(st?.fee_pct) || 0; // optional service fee
@@ -67405,7 +67702,13 @@ const CustomerApp = (() => {
     const fee = svc ? r2((goods * pct) / 100) : 0;
     const hand = r2((goods * hp) / 100);
     const known = lines.every((x) => x.unit > 0);
-    const shops = d.cartIds ? new Set(lines.map((x) => x.shop)).size : 1;
+    const orderGroups = [];
+    lines.forEach((x) => {
+      const g = d.lines && orderGroups.find((y) => y[0].shop === x.shop);
+      if (g) g.push(x);
+      else orderGroups.push([x]);
+    });
+    const shops = orderGroups.length;
     const auto = !!st?.auto && known && lines.every((x) => x.key);
     const cnShipCny = auto ? (Number(st.auto_ship_cny) || 0) * shops : 0;
     const cnShip = rate > 0 ? r2(cnShipCny / rate) : 0;
@@ -67439,22 +67742,24 @@ const CustomerApp = (() => {
       } else {
         const p = res.products?.[d.key];
         if (!p) return "";
-        const sku = (p.skus || []).find(
-          (x) => String(x.id) === String(d.skuId),
-        );
-        next = [
-          {
-            ...lines[0],
-            unit: chUnit(p, sku, d.qty) || lines[0].unit,
+        next = lines.map((l) => {
+          const sku = (p.skus || []).find(
+            (x) => String(x.id) === String(l.skuId),
+          );
+          return {
+            ...l,
+            unit: chUnit(p, sku, l.qty) || l.unit,
             stock: (p.skus || []).length ? (sku ? sku.stock : 0) : null,
-          },
-        ];
+          };
+        });
       }
       const short = next.find(
         (x) => x.stock != null && Number(x.stock) < x.qty,
       );
       if (short) {
-        const nm = short.title.slice(0, 40);
+        const nm = [short.title.slice(0, 40), short.variant]
+          .filter(Boolean)
+          .join(" · ");
         return Number(short.stock) > 0
           ? tr(
               `"${nm}": only ${short.stock} left in stock. Please go back and change the quantity.`,
@@ -67534,14 +67839,22 @@ const CustomerApp = (() => {
       }
       const { data, error } = await supabase.rpc("china_order_place", {
         p: {
+          ...(d.lines?.length
+            ? {
+                key: d.key,
+                url: d.link.url,
+                lines: lines.map((x) => ({ sku: x.skuId, qty: x.qty })),
+              }
+            : {
+                key: d.key || null,
+                sku: d.skuId || null,
+                url: d.link.url,
+                name: d.title,
+                variant: d.variant || null,
+                price_cny: String(d.unit || 0),
+                qty: d.qty,
+              }),
           ref: idem.current,
-          key: d.key || null,
-          sku: d.skuId || null,
-          url: d.link.url,
-          name: d.title,
-          variant: d.variant || null,
-          price_cny: String(d.unit || 0),
-          qty: d.qty,
           branch,
           ship,
           note: note.trim() || null,
@@ -67626,29 +67939,51 @@ const CustomerApp = (() => {
               ))}
             </div>
           </Card>
-          <Card className="px-4 divide-y divide-slate-100">
-            {lines.map((x, i) => (
-              <div key={i} className="flex gap-3 py-4">
-                <AirImg
-                  src={x.image}
-                  alt=""
-                  className="w-16 h-16 rounded-xl"
-                  FallbackIcon={Icons.ShoppingBag}
-                />
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold leading-snug line-clamp-2 break-words">
-                    {x.title}
-                  </p>
-                  <p className="mt-1 text-[13px] text-slate-500 break-words">
-                    {[x.variant, `× ${x.qty}`].filter(Boolean).join("  ")}
-                  </p>
+          {orderGroups.map((g, gi) => (
+            <Card key={gi} className="px-4 divide-y divide-slate-100">
+              {orderGroups.length > 1 && (
+                <p className="flex items-center gap-2 py-3 text-[13px] font-semibold text-slate-600">
+                  <Icons.Store size={15} className="shrink-0" />
+                  <span className="min-w-0 flex-1 truncate">
+                    {tr(
+                      `Order ${gi + 1}`,
+                      `Order ទី ${gi + 1}`,
+                      `订单 ${gi + 1}`,
+                    )}
+                    {g[0].shopName ? ` · ${g[0].shopName}` : ""}
+                  </span>
+                </p>
+              )}
+              {g.map((x, i) => (
+                <div key={i} className="flex gap-3 py-4">
+                  <AirImg
+                    src={x.image}
+                    alt=""
+                    className="w-16 h-16 rounded-xl"
+                    FallbackIcon={Icons.ShoppingBag}
+                  />
+                  <div className="min-w-0 flex-1">
+                    {!(
+                      x.key &&
+                      x.variant &&
+                      i > 0 &&
+                      g[i - 1].key === x.key
+                    ) && (
+                      <p className="text-sm font-semibold leading-snug line-clamp-2 break-words">
+                        {x.title}
+                      </p>
+                    )}
+                    <p className="mt-1 text-[13px] text-slate-500 break-words">
+                      {[x.variant, `× ${x.qty}`].filter(Boolean).join("  ")}
+                    </p>
+                  </div>
+                  <b className="text-sm shrink-0">
+                    {x.unit > 0 ? money(lineUsd(x)) : "—"}
+                  </b>
                 </div>
-                <b className="text-sm shrink-0">
-                  {x.unit > 0 ? money(lineUsd(x)) : "—"}
-                </b>
-              </div>
-            ))}
-          </Card>
+              ))}
+            </Card>
+          ))}
           {shops > 1 && (
             <p className="rounded-2xl bg-slate-100 px-4 py-3 text-[13px] text-slate-700">
               {tr(
@@ -71137,6 +71472,7 @@ const CustomerApp = (() => {
         {need && (
           <div className="jz-shop-action-bar jz-shop-action-bar--flush z-30">
             <Btn
+              pay
               data-haptic
               loading={busy}
               disabled={bal + 0.005 < o.total_amount}
@@ -83087,11 +83423,7 @@ function CnProductInfoCard({ row, images, loading, tr, Card }) {
                 </p>
                 {item.variant && (
                   <span className="mt-1 inline-block max-w-full rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-600 break-words">
-                    {item.options?.length
-                      ? item.options
-                          .map((o) => `${o.name}: ${o.value}`)
-                          .join(" · ")
-                      : item.variant}
+                    {cnOptText(item)}
                   </span>
                 )}
                 {item.product_url &&
@@ -86177,7 +86509,7 @@ function CnConfirmPriceModal({ row, onClose, onSaved }) {
               <Icons.ExternalLink size={15} /> Open the shop page
             </a>
           )}
-          <CnItemOptions
+          <CnItemChoice
             item={it}
             chinaShop
             onCopy={async (v, l) => {
@@ -86229,31 +86561,6 @@ function CnConfirmPriceModal({ row, onClose, onSaved }) {
   );
 }
 
-// Amount of a CNY order for staff: $ first (at the rate of the order), CNY below.
-function CnDualPrice({ cny, usd, rate, strong }) {
-  const r = Number(rate) || 0;
-  const n = Number(cny) || 0;
-  const d = Number.isFinite(usd)
-    ? usd
-    : r > 0
-      ? Math.round((n / r) * 100) / 100
-      : null;
-  return (
-    <>
-      <span
-        className={`block whitespace-nowrap text-slate-900 ${strong ? "font-bold" : "font-semibold"}`}
-      >
-        {d == null ? cnCny(n) : money(d)}
-      </span>
-      {d != null && (
-        <span className="block whitespace-nowrap text-[13px] font-normal text-slate-500">
-          {cnCny(n)}
-        </span>
-      )}
-    </>
-  );
-}
-
 // Uploaded photos + the shop photo of every China product that has none.
 function cnShopPhotos(row, images) {
   if (row?.source !== "china_shop" && !row?.product_image_url) return images;
@@ -86269,14 +86576,26 @@ function cnShopPhotos(row, images) {
     );
   return extra.length ? [...images, ...extra] : images;
 }
-// Order items table: product name (with the shop link only when needed) and the
-// chosen colour / size on one plain line. The Chinese words are copied by the icon.
+// Chosen colour / size in the words of the shop (value_cn), else as typed.
+function cnOptText(item) {
+  const list = Array.isArray(item?.options) ? item.options : [];
+  return (
+    list
+      .map((o) => o.value_cn || o.value)
+      .filter(Boolean)
+      .join(" / ") ||
+    item?.variant ||
+    ""
+  );
+}
+// Order items table: one short line for the product name (with the shop link only
+// when the order holds several products) and the chosen colour / size below it.
 function CnItemName({ name, url }) {
   return (
-    <span className="flex items-start gap-1.5">
-      <b className="min-w-0 break-words text-base font-semibold leading-snug text-slate-900">
+    <span className="flex max-w-[420px] items-center gap-1.5 text-[13px] text-slate-500">
+      <span className="truncate" title={name}>
         {name}
-      </b>
+      </span>
       {url && (
         <a
           href={url}
@@ -86284,9 +86603,9 @@ function CnItemName({ name, url }) {
           rel="noreferrer"
           aria-label="Open the shop page"
           title={url}
-          className="mt-0.5 shrink-0 text-blue-600 hover:text-blue-700"
+          className="shrink-0 text-blue-600 hover:text-blue-700"
         >
-          <Icons.ExternalLink size={16} />
+          <Icons.ExternalLink size={15} />
         </a>
       )}
     </span>
@@ -86294,80 +86613,34 @@ function CnItemName({ name, url }) {
 }
 function CnItemChoice({ item, chinaShop, onCopy }) {
   const list = Array.isArray(item.options) ? item.options : [];
-  const text = list.length
-    ? list
-        .map((o) => o.value)
-        .filter(Boolean)
-        .join(" · ")
-    : item.variant;
-  const cn = list
-    .filter((o) => o.value_cn)
-    .map((o) => [o.name_cn, o.value_cn].filter(Boolean).join(": "))
+  const text = cnOptText(item);
+  const en = list
+    .map((o) => o.value)
+    .filter(Boolean)
     .join(" / ");
   if (!text)
     return chinaShop ? (
-      <span className="mt-1 block text-sm text-slate-500">
+      <span className="mt-0.5 block text-sm text-slate-500">
         No colour or size chosen
       </span>
     ) : null;
   return (
     <span className="mt-0.5 flex items-start gap-1">
       <span
-        title={text}
-        className="line-clamp-2 min-w-0 break-words text-[15px] text-slate-700"
+        title={en && en !== text ? en : text}
+        className="line-clamp-2 min-w-0 break-words text-[15px] font-semibold text-slate-900"
       >
         {text}
       </span>
-      {cn && (
+      {list.length > 0 && (
         <button
           type="button"
-          onClick={() => onCopy(cn, "Chinese options")}
-          aria-label="Copy the Chinese options"
-          title={`Copy Chinese: ${cn}`}
+          onClick={() => onCopy(text, "Option")}
+          aria-label="Copy the option"
+          title="Copy"
           className="-my-1 grid h-8 w-8 shrink-0 place-items-center rounded-md text-blue-600 hover:bg-blue-50"
         >
           <Icons.Copy size={15} />
-        </button>
-      )}
-    </span>
-  );
-}
-
-// Colour / size the customer chose in Shop from China, with the Chinese words
-// of the shop page so staff buy exactly the right one.
-function CnItemOptions({ item, chinaShop, onCopy }) {
-  const list = Array.isArray(item.options) ? item.options : [];
-  if (!list.length)
-    return chinaShop && !item.variant ? (
-      <span className="mt-1.5 inline-block rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
-        No colour or size chosen
-      </span>
-    ) : null;
-  const cn = list
-    .filter((o) => o.value_cn)
-    .map((o) => [o.name_cn, o.value_cn].filter(Boolean).join(": "))
-    .join(" / ");
-  return (
-    <span className="my-1.5 flex flex-wrap items-center gap-1.5">
-      {list.map((o, i) => (
-        <span
-          key={`${o.name}-${i}`}
-          className="inline-flex max-w-full flex-wrap items-baseline gap-x-1.5 rounded-md border border-orange-200 bg-orange-50 px-2 py-1 text-[13px] text-slate-900"
-        >
-          <span className="text-slate-500">{o.name}:</span>
-          <b className="break-words">{o.value}</b>
-          {o.value_cn && o.value_cn !== o.value && (
-            <span className="break-words text-slate-600">{o.value_cn}</span>
-          )}
-        </span>
-      ))}
-      {cn && (
-        <button
-          type="button"
-          onClick={() => onCopy(cn, "Chinese options")}
-          className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-semibold text-blue-600 hover:bg-blue-50"
-        >
-          <Icons.Copy size={13} /> Copy Chinese
         </button>
       )}
     </span>
@@ -92742,11 +93015,15 @@ function CnOrderDetailPage() {
                           <th className="px-5 py-3.5 text-left">
                             Product / Variant
                           </th>
-                          <th className="px-4 py-3.5 text-right">Qty</th>
-                          <th className="whitespace-nowrap px-4 py-3.5 text-right">
-                            Unit price
+                          <th className="px-4 py-3.5 text-right">Quantity</th>
+                          {row.pricing_mode !== "usd" && (
+                            <th className="whitespace-nowrap px-4 py-3.5 text-right">
+                              Vendor price (¥)
+                            </th>
+                          )}
+                          <th className="whitespace-nowrap px-5 py-3.5 text-right">
+                            Prices ($)
                           </th>
-                          <th className="px-5 py-3.5 text-right">Total</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -92754,7 +93031,7 @@ function CnOrderDetailPage() {
                           <React.Fragment key={g.key}>
                             {g.lines.length > 1 && (
                               <tr>
-                                <td colSpan={4} className="px-5 pb-1 pt-4">
+                                <td colSpan={4} className="px-5 pb-0.5 pt-3.5">
                                   <CnItemName
                                     name={g.name}
                                     url={itemGroups.length > 1 ? g.url : ""}
@@ -92822,60 +93099,78 @@ function CnOrderDetailPage() {
                                     </div>
                                   </td>
                                   <td className="px-4 py-3 text-right text-base font-semibold tabular-nums">
-                                    {item.quantity}
+                                    ×{item.quantity}
                                   </td>
-                                  <td className="px-4 py-3 text-right text-base tabular-nums text-slate-700">
-                                    {row.pricing_mode === "usd" ? (
-                                      money(item.unit_price_usd || 0)
-                                    ) : (
-                                      <CnDualPrice
-                                        cny={item.unit_price_cny}
-                                        rate={row.cny_per_usd}
-                                      />
-                                    )}
-                                  </td>
-                                  <td className="px-5 py-3 text-right text-base font-semibold tabular-nums">
-                                    {row.pricing_mode === "usd" ? (
-                                      money(
-                                        item.line_total_usd ??
-                                          (Number(item.quantity) || 0) *
-                                            (Number(item.unit_price_usd) || 0),
-                                      )
-                                    ) : (
-                                      <CnDualPrice
-                                        strong
-                                        rate={row.cny_per_usd}
-                                        cny={
-                                          item.line_total_cny ??
-                                          (Number(item.quantity) || 0) *
-                                            (Number(item.unit_price_cny) || 0)
-                                        }
-                                      />
-                                    )}
-                                  </td>
+                                  {(() => {
+                                    const q = Number(item.quantity) || 0;
+                                    const usdMode_ = row.pricing_mode === "usd";
+                                    const rt = Number(row.cny_per_usd) || 0;
+                                    const uc = Number(item.unit_price_cny) || 0;
+                                    const lc = item.line_total_cny ?? q * uc;
+                                    const uu = usdMode_
+                                      ? Number(item.unit_price_usd) || 0
+                                      : rt > 0
+                                        ? uc / rt
+                                        : null;
+                                    const lu = usdMode_
+                                      ? (item.line_total_usd ?? q * uu)
+                                      : rt > 0
+                                        ? lc / rt
+                                        : null;
+                                    const cell = (u, t) => (
+                                      <span className="whitespace-nowrap">
+                                        <span className="text-slate-600">
+                                          {u}
+                                        </span>
+                                        <b className="ml-2.5 text-slate-900">
+                                          {t}
+                                        </b>
+                                      </span>
+                                    );
+                                    return (
+                                      <>
+                                        {!usdMode_ && (
+                                          <td className="px-4 py-3 text-right text-[15px] tabular-nums">
+                                            {cell(cnCny(uc), cnCny(lc))}
+                                          </td>
+                                        )}
+                                        <td className="px-5 py-3 text-right text-[15px] tabular-nums">
+                                          {lu == null
+                                            ? "—"
+                                            : cell(money(uu), money(lu))}
+                                        </td>
+                                      </>
+                                    );
+                                  })()}
                                 </tr>
                               );
                             })}
                           </React.Fragment>
                         ))}
                       </tbody>
+                      <tfoot>
+                        <tr className="border-t border-slate-200 bg-slate-50 text-[15px] font-bold tabular-nums text-slate-900">
+                          <td className="px-5 py-3.5 text-left font-semibold text-slate-600">
+                            Goods subtotal
+                          </td>
+                          <td className="px-4 py-3.5 text-right">
+                            ×{itemUnits}
+                          </td>
+                          {row.pricing_mode !== "usd" && (
+                            <td className="px-4 py-3.5 text-right">
+                              {cnCny(itemsSubtotal)}
+                            </td>
+                          )}
+                          <td className="px-5 py-3.5 text-right text-base">
+                            {row.pricing_mode === "usd"
+                              ? money(itemsSubtotal)
+                              : Number(row.cny_per_usd) > 0
+                                ? money(itemsSubtotal / Number(row.cny_per_usd))
+                                : "—"}
+                          </td>
+                        </tr>
+                      </tfoot>
                     </table>
-                  </div>
-                  <div className="flex items-center justify-between bg-slate-50 px-5 py-4">
-                    <span className="text-base font-bold text-slate-900">
-                      Goods subtotal
-                    </span>
-                    <span className="text-right text-lg font-bold tabular-nums text-slate-900">
-                      {row.pricing_mode === "usd" ? (
-                        money(itemsSubtotal)
-                      ) : (
-                        <CnDualPrice
-                          strong
-                          cny={itemsSubtotal}
-                          rate={row.cny_per_usd}
-                        />
-                      )}
-                    </span>
                   </div>
                 </section>
               )}
@@ -147230,6 +147525,11 @@ html.cb-admin-dark .cb-app :is(.cb-card,.cb-surface,.cbx-card){background:var(--
 .jz-customer .jz-nav-pill.is-anim{transition:transform .5s cubic-bezier(.22,1.15,.36,1),width .5s cubic-bezier(.22,1.15,.36,1),opacity .2s ease;}
 @media (prefers-reduced-motion:reduce){.jz-customer .jz-nav-pill.is-anim,.jz-customer .jz-bottom-nav a svg{transition-duration:.01ms;}}
 /* Sidebar menu: scrolls normally but hides the scrollbar track/thumb. */
+/* Pay buttons: orange outline on the card colour. */
+.jz-customer button.jz-pay-btn,.jz-customer .jz-shop-action-bar>button.jz-pay-btn{background:var(--jz-c-card,#fff)!important;color:#c2520a!important;border:1.5px solid #f47c20!important;box-shadow:none!important;border-radius:16px;}
+.jz-customer button.jz-pay-btn:active{background:#fff4ea!important;}
+.jz-customer.cb-cust-dark button.jz-pay-btn{color:#ff9a4d!important;border-color:#ff8f3a!important;}
+.jz-customer.cb-cust-dark button.jz-pay-btn:active{background:#2a1c10!important;}
 .jz-svc-row{scrollbar-width:none;-webkit-overflow-scrolling:touch;}.jz-svc-row::-webkit-scrollbar{display:none;}
 .cb-nav-noscrollbar{scrollbar-width:none;-ms-overflow-style:none;-webkit-overflow-scrolling:touch;}
 .cb-nav-noscrollbar::-webkit-scrollbar{display:none;width:0;height:0;}
@@ -148126,7 +148426,7 @@ function JenzGlobalDatePicker() {
 // Floating "back to top" button (all pages). Dim like iOS AssistiveTouch while
 // idle; fully coloured on hover / focus / press. Works for window scroll and
 // for the inner scroll container (<main>) used by the admin layout.
-const SCROLL_TOP_CSS = `.cb-totop{position:fixed;right:20px;bottom:24px;z-index:60;width:44px;height:44px;border-radius:9999px;border:1px solid rgba(255,255,255,.18);display:grid;place-items:center;cursor:pointer;color:#fff;background:rgba(51,65,85,.42);opacity:.55;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);transform:translateY(12px) scale(.9);pointer-events:none;visibility:hidden;transition:opacity .2s,transform .2s,background-color .2s,box-shadow .2s,visibility 0s .2s}.cb-totop.on{transform:none;pointer-events:auto;visibility:visible;transition:opacity .2s,transform .2s,background-color .2s,box-shadow .2s}.cb-totop:hover,.cb-totop:focus-visible,.cb-totop:active{opacity:1;background:#2563eb;box-shadow:0 6px 16px rgba(37,99,235,.38)}.cb-totop:active{transform:scale(.94)}@media (max-width:820px){.cb-totop{right:14px;bottom:84px;width:40px;height:40px}body:has(.jz-customer) .cb-totop{right:27px;bottom:calc(184px + env(safe-area-inset-bottom))}}@media print{.cb-totop{display:none}}`;
+const SCROLL_TOP_CSS = `.cb-totop{position:fixed;right:20px;bottom:24px;z-index:60;width:44px;height:44px;border-radius:9999px;border:1px solid rgba(255,255,255,.18);display:grid;place-items:center;cursor:pointer;color:#fff;background:rgba(51,65,85,.42);opacity:.55;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);transform:translateY(12px) scale(.9);pointer-events:none;visibility:hidden;transition:opacity .2s,transform .2s,background-color .2s,box-shadow .2s,visibility 0s .2s}.cb-totop.on{transform:none;pointer-events:auto;visibility:visible;transition:opacity .2s,transform .2s,background-color .2s,box-shadow .2s}.cb-totop:hover,.cb-totop:focus-visible,.cb-totop:active{opacity:1;background:#2563eb;box-shadow:0 6px 16px rgba(37,99,235,.38)}.cb-totop:active{transform:scale(.94)}@media (max-width:820px){.cb-totop{right:14px;bottom:84px;width:40px;height:40px}}@media print{.cb-totop{display:none}}`;
 function ScrollToTopButton() {
   const [show, setShow] = useState(false);
   const tgt = useRef(null);
@@ -148184,7 +148484,7 @@ function App() {
       <GlobalToastHost />
       <GlobalConfirmHost />
       <JenzGlobalDatePicker />
-      <ScrollToTopButton />
+      {!useLocation().pathname.startsWith("/customer") && <ScrollToTopButton />}
       <Routes>
         <Route path="/customer/*" element={<CustomerApp />} />
         <Route path="/*" element={<AdminApp />} />
