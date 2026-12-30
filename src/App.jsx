@@ -6405,6 +6405,7 @@ const visInterval = (fn, ms) =>
 //  1.72.0 (2026-12-30) Shop from China: Taobao beside 1688 (search, photo, categories); switched on in Settings once the API plan includes Taobao
 //  1.72.1 (2026-12-30) Platform switch readable in dark mode
 //  1.73.0 (2026-12-30) Parse Link: Handling fee % on every order (Customer Value or Settings) and an optional Service fee % the customer can switch on
+//  1.73.1 (2026-12-30) Order items: colours / sizes of one product grouped under one name and one shop link; Home shows Taobao (paste a link while Taobao search is off)
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -6476,7 +6477,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.73.0";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.73.1";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -65177,6 +65178,7 @@ const CustomerApp = (() => {
           more: false,
           browse: false,
           back: false,
+          paste: false,
         },
         o,
       );
@@ -65235,8 +65237,9 @@ const CustomerApp = (() => {
     const d = useChinaHome(!!st?.enabled);
     const n = useChinaCart().rows?.length || 0;
     if (!st?.enabled) return null;
-    const browse = (tab, ch) => {
+    const browse = (tab, ch, paste) => {
       Object.assign(chSearch, {
+        paste: !!paste,
         ch: ch || chSearch.ch,
         q: "",
         rows: null,
@@ -65274,20 +65277,24 @@ const CustomerApp = (() => {
             "1688",
           ),
       },
-      st.taobao && {
+      {
         k: "taobao",
-        t: tr("Retail", "ទំនិញលក់រាយ", "零售商品"),
-        s: tr("From 1 piece", "ចាប់ពី 1 មុខ", "一件起购"),
+        t: tr("Retail", "លក់រាយ", "零售商品"),
+        s: st.taobao
+          ? tr("From 1 piece", "ចាប់ពី 1 មុខ", "一件起购")
+          : tr("Paste a link", "បិទភ្ជាប់ link", "粘贴链接"),
         i: () => (
           <b className="shrink-0 text-[19px] font-extrabold text-orange-500">
             Taobao
           </b>
         ),
         go: () =>
-          browse(
-            d?.cats?.find((c) => c.channel === "taobao")?.id || "",
-            "taobao",
-          ),
+          st.taobao
+            ? browse(
+                d?.cats?.find((c) => c.channel === "taobao")?.id || "",
+                "taobao",
+              )
+            : browse("", "", true),
       },
       {
         k: "cart",
@@ -65748,6 +65755,7 @@ const CustomerApp = (() => {
                 photo: "",
                 browse: true,
                 back: false,
+                paste: false,
                 tab: cur.id,
                 ch: cur.ch || chSearch.ch,
               });
@@ -65783,7 +65791,9 @@ const CustomerApp = (() => {
     const [text, setText] = useState(chSearch.q);
     const [busy, setBusy] = useState("");
     const [err, setErr] = useState("");
-    const [help, setHelp] = useState(false);
+    // Taobao without search: this page only takes a link.
+    const paste1 = !!chSearch.paste;
+    const [help, setHelp] = useState(paste1);
     const [rows, setRows] = useState(chSearch.rows);
     const inputRef = useRef(null);
     const [words, setWords] = useState(() => chMem.get("words", me?.id) || []);
@@ -65946,6 +65956,14 @@ const CustomerApp = (() => {
       setRows(next);
     }
     function go() {
+      if (!isLink && paste1)
+        return setErr(
+          tr(
+            "Please paste the link of the Taobao product.",
+            "សូមបិទភ្ជាប់ link ទំនិញពី Taobao។",
+            "请粘贴淘宝商品链接。",
+          ),
+        );
       if (!isLink) return search(1);
       const link = chParseLink(text);
       if (!link)
@@ -65980,9 +65998,11 @@ const CustomerApp = (() => {
       <>
         <Top
           title={
-            chSearch.browse && !rows
-              ? tr("Shop from China", "ទិញទំនិញពីចិន", "代购中国商品")
-              : tr("Search products", "ស្វែងរកទំនិញ", "搜索商品")
+            paste1
+              ? tr("Buy from Taobao", "ទិញពី Taobao", "淘宝代购")
+              : chSearch.browse && !rows
+                ? tr("Shop from China", "ទិញទំនិញពីចិន", "代购中国商品")
+                : tr("Search products", "ស្វែងរកទំនិញ", "搜索商品")
           }
           back
           onBack={() => (rows ? clear() : nav(P()))}
@@ -66036,11 +66056,19 @@ const CustomerApp = (() => {
                   "ស្វែងរក ឬបិទភ្ជាប់ link",
                   "搜索或粘贴链接",
                 )}
-                placeholder={tr(
-                  "Search or paste a link",
-                  "ស្វែងរក ឬបិទភ្ជាប់ link",
-                  "搜索或粘贴链接",
-                )}
+                placeholder={
+                  paste1
+                    ? tr(
+                        "Paste a Taobao link",
+                        "បិទភ្ជាប់ link Taobao",
+                        "粘贴淘宝链接",
+                      )
+                    : tr(
+                        "Search or paste a link",
+                        "ស្វែងរក ឬបិទភ្ជាប់ link",
+                        "搜索或粘贴链接",
+                      )
+                }
                 className="min-w-0 flex-1 bg-transparent text-[15px] outline-none"
               />
               {text ? (
@@ -66073,7 +66101,7 @@ const CustomerApp = (() => {
                   >
                     {tr("Paste", "បិទភ្ជាប់", "粘贴")}
                   </button>
-                  <ChCamera onFile={byPhoto} disabled={!!busy} />
+                  {!paste1 && <ChCamera onFile={byPhoto} disabled={!!busy} />}
                 </>
               )}
             </div>
@@ -66271,7 +66299,7 @@ const CustomerApp = (() => {
                 </p>
               </Card>
             )
-          ) : !d ? (
+          ) : paste1 ? null : !d ? (
             <ChGridSkeleton />
           ) : (
             cur && (
@@ -86241,6 +86269,70 @@ function cnShopPhotos(row, images) {
     );
   return extra.length ? [...images, ...extra] : images;
 }
+// Order items table: product name (with the shop link only when needed) and the
+// chosen colour / size on one plain line. The Chinese words are copied by the icon.
+function CnItemName({ name, url }) {
+  return (
+    <span className="flex items-start gap-1.5">
+      <b className="min-w-0 break-words text-base font-semibold leading-snug text-slate-900">
+        {name}
+      </b>
+      {url && (
+        <a
+          href={url}
+          target="_blank"
+          rel="noreferrer"
+          aria-label="Open the shop page"
+          title={url}
+          className="mt-0.5 shrink-0 text-blue-600 hover:text-blue-700"
+        >
+          <Icons.ExternalLink size={16} />
+        </a>
+      )}
+    </span>
+  );
+}
+function CnItemChoice({ item, chinaShop, onCopy }) {
+  const list = Array.isArray(item.options) ? item.options : [];
+  const text = list.length
+    ? list
+        .map((o) => o.value)
+        .filter(Boolean)
+        .join(" · ")
+    : item.variant;
+  const cn = list
+    .filter((o) => o.value_cn)
+    .map((o) => [o.name_cn, o.value_cn].filter(Boolean).join(": "))
+    .join(" / ");
+  if (!text)
+    return chinaShop ? (
+      <span className="mt-1 block text-sm text-slate-500">
+        No colour or size chosen
+      </span>
+    ) : null;
+  return (
+    <span className="mt-0.5 flex items-start gap-1">
+      <span
+        title={text}
+        className="line-clamp-2 min-w-0 break-words text-[15px] text-slate-700"
+      >
+        {text}
+      </span>
+      {cn && (
+        <button
+          type="button"
+          onClick={() => onCopy(cn, "Chinese options")}
+          aria-label="Copy the Chinese options"
+          title={`Copy Chinese: ${cn}`}
+          className="-my-1 grid h-8 w-8 shrink-0 place-items-center rounded-md text-blue-600 hover:bg-blue-50"
+        >
+          <Icons.Copy size={15} />
+        </button>
+      )}
+    </span>
+  );
+}
+
 // Colour / size the customer chose in Shop from China, with the Chinese words
 // of the shop page so staff buy exactly the right one.
 function CnItemOptions({ item, chinaShop, onCopy }) {
@@ -91774,9 +91866,23 @@ function CnOrderDetailPage() {
     .map((v) => v[0])
     .join("")
     .toUpperCase();
+  // Lines of the same product (one shop page, several colours / sizes) stay together.
+  const itemGroups = [];
+  (hasItems ? row.cn_order_items : []).forEach((item, index) => {
+    const key = item.product_url || item.product_name || `#${index}`;
+    const g = itemGroups.find((x) => x.key === key);
+    if (g) g.lines.push({ item, index });
+    else
+      itemGroups.push({
+        key,
+        url: item.product_url,
+        name: item.product_name || `Item ${index + 1}`,
+        lines: [{ item, index }],
+      });
+  });
   const headTitle =
     (hasItems && row.cn_order_items[0]?.product_name
-      ? `${row.cn_order_items[0].product_name}${row.cn_order_items.length > 1 ? ` +${row.cn_order_items.length - 1} more` : ""}`
+      ? `${row.cn_order_items[0].product_name}${itemGroups.length > 1 ? ` +${itemGroups.length - 1} more` : ""}`
       : row.product_name) || row.order_id;
   const headUrl =
     row.product_url ||
@@ -92616,7 +92722,7 @@ function CnOrderDetailPage() {
                   <CnCardHead
                     icon={Icons.Package}
                     title="Order items"
-                    pill={`${row.cn_order_items.length} product${row.cn_order_items.length === 1 ? "" : "s"} · ${itemUnits} unit${itemUnits === 1 ? "" : "s"}`}
+                    pill={`${itemGroups.length} product${itemGroups.length === 1 ? "" : "s"} · ${itemUnits} unit${itemUnits === 1 ? "" : "s"}`}
                     right={
                       canEdit && (
                         <button
@@ -92637,111 +92743,121 @@ function CnOrderDetailPage() {
                             Product / Variant
                           </th>
                           <th className="px-4 py-3.5 text-right">Qty</th>
-                          <th className="px-4 py-3.5 text-right">Unit price</th>
+                          <th className="whitespace-nowrap px-4 py-3.5 text-right">
+                            Unit price
+                          </th>
                           <th className="px-5 py-3.5 text-right">Total</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {row.cn_order_items.map((item, index) => {
-                          const itemPhotos = viewImages.filter(
-                            (im) => Number(im.item_no) === index + 1,
-                          );
-                          return (
-                            <tr
-                              key={`${row.id}-item-${index}`}
-                              className="align-middle"
-                            >
-                              <td className="px-5 py-4">
-                                <div className="flex min-w-0 items-center gap-4">
-                                  {!itemPhotos[0] && (
-                                    <div className="grid h-16 w-16 shrink-0 place-items-center rounded-xl border border-dashed border-slate-200 bg-slate-50 text-slate-300">
-                                      <Icons.Image
-                                        size={28}
-                                        aria-hidden="true"
-                                      />
-                                    </div>
-                                  )}
-                                  {itemPhotos[0] && (
-                                    <div className="relative shrink-0">
-                                      <AirImg
-                                        src={itemPhotos[0].url}
-                                        onClick={() =>
-                                          setCnViewer(
-                                            viewImages.indexOf(itemPhotos[0]),
-                                          )
-                                        }
-                                        className="w-16 h-16 rounded-xl border border-slate-200 bg-white"
-                                        FallbackIcon={Icons.ShoppingCart}
-                                      />
-                                      {itemPhotos.length > 1 && (
-                                        <span className="absolute -bottom-1.5 -right-1.5 h-5 min-w-5 px-1.5 rounded-full bg-blue-600 text-white text-[10px] font-bold grid place-items-center ring-2 ring-white">
-                                          +{itemPhotos.length - 1}
-                                        </span>
+                        {itemGroups.map((g) => (
+                          <React.Fragment key={g.key}>
+                            {g.lines.length > 1 && (
+                              <tr>
+                                <td colSpan={4} className="px-5 pb-1 pt-4">
+                                  <CnItemName
+                                    name={g.name}
+                                    url={itemGroups.length > 1 ? g.url : ""}
+                                  />
+                                </td>
+                              </tr>
+                            )}
+                            {g.lines.map(({ item, index }) => {
+                              const itemPhotos = viewImages.filter(
+                                (im) => Number(im.item_no) === index + 1,
+                              );
+                              return (
+                                <tr
+                                  key={`${row.id}-item-${index}`}
+                                  className={`align-middle ${g.lines.length > 1 ? "!border-t-0" : ""}`}
+                                >
+                                  <td className="px-5 py-3">
+                                    <div className="flex min-w-0 items-center gap-4">
+                                      {!itemPhotos[0] && (
+                                        <div className="grid h-16 w-16 shrink-0 place-items-center rounded-xl border border-dashed border-slate-200 bg-slate-50 text-slate-300">
+                                          <Icons.Image
+                                            size={28}
+                                            aria-hidden="true"
+                                          />
+                                        </div>
                                       )}
+                                      {itemPhotos[0] && (
+                                        <div className="relative shrink-0">
+                                          <AirImg
+                                            src={itemPhotos[0].url}
+                                            onClick={() =>
+                                              setCnViewer(
+                                                viewImages.indexOf(
+                                                  itemPhotos[0],
+                                                ),
+                                              )
+                                            }
+                                            className="w-16 h-16 rounded-xl border border-slate-200 bg-white"
+                                            FallbackIcon={Icons.ShoppingCart}
+                                          />
+                                          {itemPhotos.length > 1 && (
+                                            <span className="absolute -bottom-1.5 -right-1.5 h-5 min-w-5 px-1.5 rounded-full bg-blue-600 text-white text-[10px] font-bold grid place-items-center ring-2 ring-white">
+                                              +{itemPhotos.length - 1}
+                                            </span>
+                                          )}
+                                        </div>
+                                      )}
+                                      <div className="min-w-0">
+                                        {g.lines.length === 1 && (
+                                          <CnItemName
+                                            name={g.name}
+                                            url={
+                                              itemGroups.length > 1 ? g.url : ""
+                                            }
+                                          />
+                                        )}
+                                        <CnItemChoice
+                                          item={item}
+                                          chinaShop={
+                                            row.source === "china_shop"
+                                          }
+                                          onCopy={copyDetailText}
+                                        />
+                                      </div>
                                     </div>
-                                  )}
-                                  <div className="min-w-0">
-                                    <b className="block text-base font-semibold leading-snug text-slate-900">
-                                      {item.product_name || `Item ${index + 1}`}
-                                    </b>
-                                    {item.variant && !item.options?.length && (
-                                      <span className="mt-1 block text-sm text-slate-500">
-                                        {item.variant}
-                                      </span>
+                                  </td>
+                                  <td className="px-4 py-3 text-right text-base font-semibold tabular-nums">
+                                    {item.quantity}
+                                  </td>
+                                  <td className="px-4 py-3 text-right text-base tabular-nums text-slate-700">
+                                    {row.pricing_mode === "usd" ? (
+                                      money(item.unit_price_usd || 0)
+                                    ) : (
+                                      <CnDualPrice
+                                        cny={item.unit_price_cny}
+                                        rate={row.cny_per_usd}
+                                      />
                                     )}
-                                    <CnItemOptions
-                                      item={item}
-                                      chinaShop={row.source === "china_shop"}
-                                      onCopy={copyDetailText}
-                                    />
-                                    {item.product_url && (
-                                      <a
-                                        href={item.product_url}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="block max-w-md truncate text-xs text-blue-600 hover:underline"
-                                      >
-                                        {item.product_url}
-                                      </a>
+                                  </td>
+                                  <td className="px-5 py-3 text-right text-base font-semibold tabular-nums">
+                                    {row.pricing_mode === "usd" ? (
+                                      money(
+                                        item.line_total_usd ??
+                                          (Number(item.quantity) || 0) *
+                                            (Number(item.unit_price_usd) || 0),
+                                      )
+                                    ) : (
+                                      <CnDualPrice
+                                        strong
+                                        rate={row.cny_per_usd}
+                                        cny={
+                                          item.line_total_cny ??
+                                          (Number(item.quantity) || 0) *
+                                            (Number(item.unit_price_cny) || 0)
+                                        }
+                                      />
                                     )}
-                                  </div>
-                                </div>
-                              </td>
-                              <td className="px-4 py-4 text-right text-base font-semibold tabular-nums">
-                                {item.quantity}
-                              </td>
-                              <td className="px-4 py-4 text-right text-base tabular-nums text-slate-700">
-                                {row.pricing_mode === "usd" ? (
-                                  money(item.unit_price_usd || 0)
-                                ) : (
-                                  <CnDualPrice
-                                    cny={item.unit_price_cny}
-                                    rate={row.cny_per_usd}
-                                  />
-                                )}
-                              </td>
-                              <td className="px-5 py-4 text-right text-base font-semibold tabular-nums">
-                                {row.pricing_mode === "usd" ? (
-                                  money(
-                                    item.line_total_usd ??
-                                      (Number(item.quantity) || 0) *
-                                        (Number(item.unit_price_usd) || 0),
-                                  )
-                                ) : (
-                                  <CnDualPrice
-                                    strong
-                                    rate={row.cny_per_usd}
-                                    cny={
-                                      item.line_total_cny ??
-                                      (Number(item.quantity) || 0) *
-                                        (Number(item.unit_price_cny) || 0)
-                                    }
-                                  />
-                                )}
-                              </td>
-                            </tr>
-                          );
-                        })}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </React.Fragment>
+                        ))}
                       </tbody>
                     </table>
                   </div>
