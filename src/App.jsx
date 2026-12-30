@@ -2781,7 +2781,7 @@ const DEFAULT_SYSTEM_SETTINGS = {
     currency: "USD",
     support: { serviceText: "", phones: [], socials: [] },
     // Parse Link pricing (Settings → Company). The create-order form is read-only.
-    parseLink: { cnyPerUsd: "", serviceFeePct: "0" },
+    parseLink: { cnyPerUsd: "", serviceFeePct: "0", handlingFeePct: "0" },
   },
   shipping: {
     pricingMethod: "fixed_size",
@@ -2856,6 +2856,7 @@ function mergeSystemSettings(saved) {
       parseLink: {
         cnyPerUsd: value.company?.parseLink?.cnyPerUsd ?? "",
         serviceFeePct: value.company?.parseLink?.serviceFeePct ?? "0",
+        handlingFeePct: value.company?.parseLink?.handlingFeePct ?? "0",
       },
       support: {
         serviceText: value.company?.support?.serviceText || "",
@@ -6400,6 +6401,10 @@ const visInterval = (fn, ms) =>
 //  1.70.1 (2026-12-30) Customer app shows prices in $ only (no CNY, no exchange rate)
 //  1.70.2 (2026-12-30) Parse Link order detail: order items show unit price, total and subtotal in $ with the CNY amount below
 //  1.70.3 (2026-12-30) iPhone: customer pages no longer move sideways (hidden photo input was wider than the screen)
+//  1.71.0 (2026-12-30) Customer Features: Shop from China can be switched per customer role
+//  1.72.0 (2026-12-30) Shop from China: Taobao beside 1688 (search, photo, categories); switched on in Settings once the API plan includes Taobao
+//  1.72.1 (2026-12-30) Platform switch readable in dark mode
+//  1.73.0 (2026-12-30) Parse Link: Handling fee % on every order (Customer Value or Settings) and an optional Service fee % the customer can switch on
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -6471,7 +6476,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.70.3";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.73.0";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -41007,6 +41012,8 @@ function DetailFinanceSummaryCard({
   chinaShipping = 0,
   serviceFee = 0,
   servicePct = null,
+  handlingFee = 0,
+  handlingPct = null,
   additional = 0,
   insurance = null,
   shippingFee = 0,
@@ -41018,6 +41025,10 @@ function DetailFinanceSummaryCard({
     { label: "Total Quantity", value: quantity ?? "—", keep: true },
     { label: `Goods${goodsNote ? ` (${goodsNote})` : ""}`, amount: n(goods) },
     { label: "China Shipping", amount: n(chinaShipping) },
+    {
+      label: `Handling Fee${handlingPct != null ? ` (${n(handlingPct)}%)` : ""}`,
+      amount: n(handlingFee),
+    },
     {
       label: `Service Fee${servicePct != null ? ` (${n(servicePct)}%)` : ""}`,
       amount: n(serviceFee),
@@ -41038,6 +41049,7 @@ function DetailFinanceSummaryCard({
     n(goods) +
     n(chinaShipping) +
     n(serviceFee) +
+    n(handlingFee) +
     n(additional) +
     n(shippingFee) +
     (insured ? n(insurance.fee) : 0);
@@ -49250,6 +49262,13 @@ const CUSTOMER_FEATURES = [
     label: "Parse Link Orders",
     kh: "ការបញ្ជាទិញពីចិន",
     desc: "Customer view of China purchase orders, payment and tracking status.",
+  },
+  {
+    group: "Bottom navigation",
+    key: "china_shop",
+    label: "Shop from China",
+    kh: "ទិញទំនិញពីចិន",
+    desc: "Search, photo search, paste a link, cart and ordering from 1688. Needs Parse Link Orders. Used when System Settings → Shop from China is on All customers; Selected customers there always see it.",
   },
   {
     group: "Bottom navigation",
@@ -64242,7 +64261,7 @@ const CustomerApp = (() => {
           const { data: ex } = await supabase
             .from("cn_orders")
             .select(
-              "domestic_shipping_usd,domestic_shipping_cny,service_fee_usd,additional_services_total_usd",
+              "domestic_shipping_usd,domestic_shipping_cny,service_fee_usd,handling_fee_usd,additional_services_total_usd",
             )
             .eq("id", data.id)
             .maybeSingle();
@@ -64561,12 +64580,13 @@ const CustomerApp = (() => {
           )
         : 0);
     const priceSvc = Number(priceExtra?.service_fee_usd) || 0;
+    const priceHand = Number(priceExtra?.handling_fee_usd) || 0;
     const priceAddl = Number(priceExtra?.additional_services_total_usd) || 0;
     const orderTotalUsd =
       Number(quotePending ? row.quote_est_usd : row.total_due_usd) || 0;
     const priceGoods = Math.max(
       0,
-      r2c(orderTotalUsd - priceDom - priceSvc - priceAddl),
+      r2c(orderTotalUsd - priceDom - priceSvc - priceHand - priceAddl),
     );
     const priceQty =
       Array.isArray(row.cn_order_items) && row.cn_order_items.length
@@ -64757,6 +64777,12 @@ const CustomerApp = (() => {
                     <DetailRow
                       label={tr("Additional services", "សេវាបន្ថែម")}
                       value={money(priceAddl)}
+                    />
+                  )}
+                  {priceHand > 0 && (
+                    <DetailRow
+                      label={tr("Handling fee", "ថ្លៃ Handling", "手续费")}
+                      value={money(priceHand)}
                     />
                   )}
                   {priceSvc > 0 && (
@@ -65209,8 +65235,9 @@ const CustomerApp = (() => {
     const d = useChinaHome(!!st?.enabled);
     const n = useChinaCart().rows?.length || 0;
     if (!st?.enabled) return null;
-    const browse = (tab) => {
+    const browse = (tab, ch) => {
       Object.assign(chSearch, {
+        ch: ch || chSearch.ch,
         q: "",
         rows: null,
         photo: "",
@@ -65241,7 +65268,26 @@ const CustomerApp = (() => {
             1688
           </b>
         ),
-        go: () => browse(d?.cats?.[0]?.id || ""),
+        go: () =>
+          browse(
+            d?.cats?.find((c) => (c.channel || "1688") === "1688")?.id || "",
+            "1688",
+          ),
+      },
+      st.taobao && {
+        k: "taobao",
+        t: tr("Retail", "ទំនិញលក់រាយ", "零售商品"),
+        s: tr("From 1 piece", "ចាប់ពី 1 មុខ", "一件起购"),
+        i: () => (
+          <b className="shrink-0 text-[19px] font-extrabold text-orange-500">
+            Taobao
+          </b>
+        ),
+        go: () =>
+          browse(
+            d?.cats?.find((c) => c.channel === "taobao")?.id || "",
+            "taobao",
+          ),
       },
       {
         k: "cart",
@@ -65644,6 +65690,7 @@ const CustomerApp = (() => {
         ? [
             {
               id: "pop",
+              ch: "",
               label: tr("Popular", "ពេញនិយម", "热门"),
               items: d.picks,
             },
@@ -65651,6 +65698,7 @@ const CustomerApp = (() => {
         : []),
       ...(d?.cats || []).map((c) => ({
         id: c.id,
+        ch: c.channel || "1688",
         label: tr(c.label, c.label_km || c.label),
         items: c.items || [],
       })),
@@ -65701,6 +65749,7 @@ const CustomerApp = (() => {
                 browse: true,
                 back: false,
                 tab: cur.id,
+                ch: cur.ch || chSearch.ch,
               });
               nav(P("/china"));
             }}
@@ -65725,6 +65774,7 @@ const CustomerApp = (() => {
     y: 0,
     photo: "",
     browse: false,
+    ch: "1688",
   }; // kept when coming back from a product
   function ChinaStartPage() {
     const { tr, me } = useApp();
@@ -65739,7 +65789,21 @@ const CustomerApp = (() => {
     const [words, setWords] = useState(() => chMem.get("words", me?.id) || []);
     const seen = useMemo(() => chMem.get("seen", me?.id) || [], [me?.id]);
     const [tab, setTab] = useState(chSearch.tab || "");
-    const tabs = chTabs(d, tr);
+    const taobao = !!useChinaShop()?.taobao;
+    const [ch, setCh] = useState(taobao ? chSearch.ch : "1688");
+    chSearch.ch = ch;
+    const tabs = chTabs(d, tr)
+      .map((t) =>
+        t.ch || !taobao
+          ? t
+          : {
+              ...t,
+              items: t.items.filter(
+                (x) => (x.platform === "1688") === (ch === "1688"),
+              ),
+            },
+      )
+      .filter((t) => (t.ch || ch) === ch && t.items.length);
     const cur = tabs.find((t) => t.id === tab) || tabs[0];
     const isLink = /https?:\/\//i.test(text);
     const keep = (o) => Object.assign(chSearch, o);
@@ -65770,7 +65834,16 @@ const CustomerApp = (() => {
             "ការស្វែងរកមិនដំណើរការពេលនេះទេ។ អ្នកនៅតែអាចបិទភ្ជាប់ link ទំនិញបាន។",
             "暂时无法搜索，您仍可粘贴商品链接。",
           );
-    async function byPhoto(file) {
+    const pickCh = (c) => {
+      if (c === ch || busy) return;
+      chSearch.ch = c;
+      setCh(c);
+      setErr("");
+      // The same words or photo are searched again on the other platform.
+      if (chSearch.photo) byPhoto(null, chSearch.photo);
+      else if (rows && chSearch.q) search(1, chSearch.q);
+    };
+    async function byPhoto(file, ready) {
       setErr("");
       setText("");
       setRows(null);
@@ -65779,7 +65852,7 @@ const CustomerApp = (() => {
       let res = null;
       let pic = "";
       try {
-        pic = await chShrink(file);
+        pic = ready || (await chShrink(file));
       } catch {
         setBusy("");
         return setErr(
@@ -65794,7 +65867,11 @@ const CustomerApp = (() => {
       try {
         res = (
           await supabase.functions.invoke("china-product", {
-            body: { action: "image", image: pic.split(",")[1] },
+            body: {
+              action: "image",
+              channel: chSearch.ch,
+              image: pic.split(",")[1],
+            },
           })
         ).data;
       } catch {
@@ -65839,7 +65916,7 @@ const CustomerApp = (() => {
       try {
         res = (
           await supabase.functions.invoke("china-product", {
-            body: { action: "search", keyword: q, page },
+            body: { action: "search", channel: chSearch.ch, keyword: q, page },
           })
         ).data;
       } catch {
@@ -66006,7 +66083,33 @@ const CustomerApp = (() => {
               </p>
             )}
           </form>
-          {(help || (d && !tabs.length && !rows && busy !== "search")) && (
+          {taobao && (
+            <div
+              role="radiogroup"
+              aria-label={tr("Platform", "វេទិកា", "平台")}
+              className="grid grid-cols-2 gap-1 rounded-2xl border border-slate-200 bg-white p-1"
+            >
+              {[
+                ["1688", "1688", tr("Wholesale", "បោះដុំ", "批发")],
+                ["taobao", "Taobao", tr("Retail", "លក់រាយ", "零售")],
+              ].map(([k, l, t]) => (
+                <button
+                  key={k}
+                  type="button"
+                  role="radio"
+                  aria-checked={ch === k}
+                  disabled={!!busy}
+                  onClick={() => pickCh(k)}
+                  className={`h-11 rounded-xl text-[15px] font-bold ${ch === k ? "text-white" : "text-slate-600"}`}
+                  style={ch === k ? { background: CH_ORANGE } : undefined}
+                >
+                  {l} <span className="text-[13px] font-medium">{t}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {(help ||
+            (d && !chTabs(d, tr).length && !rows && busy !== "search")) && (
             <Card className="p-4">
               <p className="font-semibold text-[15px]">
                 {tr("How to copy a link", "របៀបចម្លង link", "如何复制链接")}
@@ -66801,7 +66904,7 @@ const CustomerApp = (() => {
                       "无法自动加载该商品。请填写信息，我们会为您核对。",
                     )}
               </p>
-              {onRetry && d.reason !== "quota" && (
+              {onRetry && !["quota", "taobao_off"].includes(d.reason) && (
                 <button
                   type="button"
                   onClick={onRetry}
@@ -67261,15 +67364,18 @@ const CustomerApp = (() => {
       setBranch(hit || (list.length === 1 ? list[0].code : ""));
     }, [list.length, addrs?.length]); // eslint-disable-line react-hooks/exhaustive-deps
     const [news, setNews] = useState(null); // lines after the last price check
+    const [svc, setSvc] = useState(false); // optional service fee
     const lines =
       news || (d?.cartIds ? d.lines : d?.qty && d?.title ? [d] : []);
     if (!lines.length) return <Navigate to={P("/china")} replace />;
     const rate = Number(st?.rate) || 0;
-    const pct = Number(st?.fee_pct) || 0;
+    const pct = Number(st?.fee_pct) || 0; // optional service fee
+    const hp = Number(st?.handling_pct) || 0; // always charged
     const r2 = (n) => Math.round(n * 100) / 100;
     const lineUsd = (x) => (rate > 0 ? r2((x.unit * x.qty) / rate) : 0);
     const goods = r2(lines.reduce((t, x) => t + lineUsd(x), 0));
-    const fee = r2((goods * pct) / 100);
+    const fee = svc ? r2((goods * pct) / 100) : 0;
+    const hand = r2((goods * hp) / 100);
     const known = lines.every((x) => x.unit > 0);
     const shops = d.cartIds ? new Set(lines.map((x) => x.shop)).size : 1;
     const auto = !!st?.auto && known && lines.every((x) => x.key);
@@ -67368,6 +67474,7 @@ const CustomerApp = (() => {
           p_ship: ship,
           p_note: note.trim() || null,
           p_ref: idem.current,
+          p_service: svc && pct > 0,
         });
         if (error) {
           setBusy(false);
@@ -67410,6 +67517,7 @@ const CustomerApp = (() => {
           branch,
           ship,
           note: note.trim() || null,
+          service: svc && pct > 0,
         },
       });
       if (error) {
@@ -67538,6 +67646,45 @@ const CustomerApp = (() => {
               className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-[15px] outline-none focus:border-blue-500 focus:bg-white resize-none"
             />
           </Card>
+          {pct > 0 && (
+            <Card className="p-4">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={svc}
+                onClick={() => setSvc((v) => !v)}
+                className="flex w-full items-center gap-3 text-left"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[15px] font-semibold text-slate-900">
+                    {tr("Service fee", "ថ្លៃសេវា", "服务费")} ({pct}%)
+                  </span>
+                  <span className="mt-0.5 block text-[13px] text-slate-500">
+                    {tr(
+                      "Optional. Off = you are not charged.",
+                      "ជម្រើស។ បិទ = មិនគិតលុយ។",
+                      "可选。关闭则不收费。",
+                    )}
+                  </span>
+                </span>
+                {known && (
+                  <b
+                    className={`text-sm ${svc ? "text-slate-900" : "text-slate-400"}`}
+                  >
+                    +{money(r2((goods * pct) / 100))}
+                  </b>
+                )}
+                <span
+                  className={`relative h-[30px] w-[50px] shrink-0 rounded-full transition-colors ${svc ? "bg-orange-500" : "bg-slate-300"}`}
+                >
+                  <span
+                    className="absolute top-[3px] h-6 w-6 rounded-full shadow transition-all"
+                    style={{ left: svc ? 23 : 3, background: "#fff" }}
+                  />
+                </span>
+              </button>
+            </Card>
+          )}
           <DetailCard
             Card={Card}
             title={tr("Price Information", "ព័ត៌មានតម្លៃ", "价格信息")}
@@ -67551,7 +67698,17 @@ const CustomerApp = (() => {
                   : tr("Pending check", "រង់ចាំពិនិត្យ", "待核对")
               }
             />
-            {pct > 0 && (
+            {hp > 0 && (
+              <DetailRow
+                label={`${tr("Handling fee", "ថ្លៃ Handling", "手续费")} (${hp}%)`}
+                value={
+                  known
+                    ? money(hand)
+                    : tr("Pending check", "រង់ចាំពិនិត្យ", "待核对")
+                }
+              />
+            )}
+            {svc && pct > 0 && (
               <DetailRow
                 label={`${tr("Service fee", "ថ្លៃសេវា", "服务费")} (${pct}%)`}
                 value={
@@ -67580,7 +67737,7 @@ const CustomerApp = (() => {
             <DetailRow
               strong
               label={tr("Estimated total", "សរុបប៉ាន់ស្មាន", "预计合计")}
-              value={known ? money(goods + fee + cnShip) : "—"}
+              value={known ? money(goods + fee + hand + cnShip) : "—"}
             />
           </DetailCard>
           <p className="rounded-2xl bg-orange-50 px-4 py-3 text-[13px] text-orange-700">
@@ -82252,6 +82409,10 @@ function CnTotalsBox({ totals, rate, pricingMode = "cny" }) {
         <b>{money(totals.shippingUsd || 0)}</b>
       </div>
       <div className="flex justify-between text-slate-600">
+        <span>Handling fee (USD)</span>
+        <b>{money(totals.handlingFeeUsd || 0)}</b>
+      </div>
+      <div className="flex justify-between text-slate-600">
         <span>Service fee (USD)</span>
         <b>{money(totals.serviceFeeUsd)}</b>
       </div>
@@ -82266,8 +82427,9 @@ function CnTotalsBox({ totals, rate, pricingMode = "cny" }) {
         <b>{Number(rate) > 0 ? money(totals.totalDueUsd) : "—"}</b>
       </div>
       <p className="text-[11px] text-slate-400">
-        Goods + China shipping + service fee + additional services.
-        International freight is billed later from CBM/weight at Inbound.
+        Goods + China shipping + handling fee + service fee + additional
+        services. International freight is billed later from CBM/weight at
+        Inbound.
       </p>
     </div>
   );
@@ -83292,6 +83454,22 @@ function CnOrderCreateModal({ open, onClose, onSaved }) {
   const [additionalServices, setAdditionalServices] = useState([]);
   const [rate, setRate] = useState("");
   const [feePct, setFeePct] = useState("0");
+  const [svcOn, setSvcOn] = useState(false); // optional service fee
+  const [handPct, setHandPct] = useState(0); // from Customer Value / Settings
+  useEffect(() => {
+    if (!customer?.id || !supabase) return setHandPct(0);
+    let alive = true;
+    supabase
+      .rpc("cn_handling_pct", { p_customer: customer.id })
+      .then(({ data, error }) => {
+        if (!alive) return;
+        if (error) setError(`Handling fee could not be read: ${error.message}`);
+        setHandPct(error ? null : Number(data) || 0);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [customer?.id]);
   const [paidNow, setPaidNow] = useState(false);
   const [method, setMethod] = useState(CN_PAYMENT_METHODS[0]);
   const [ref, setRef] = useState("");
@@ -83341,6 +83519,7 @@ function CnOrderCreateModal({ open, onClose, onSaved }) {
     fetchSystemSettingsRemote()
       .then((st) => st && applyPl(st))
       .catch(() => {});
+    setSvcOn(false);
     setPaidNow(false);
     setMethod(CN_PAYMENT_METHODS[0]);
     setRef("");
@@ -83380,7 +83559,8 @@ function CnOrderCreateModal({ open, onClose, onSaved }) {
         : r > 0
           ? (Number(domShip) || 0) / r
           : 0;
-    const feeUsd = goodsUsd * ((Number(feePct) || 0) / 100);
+    const feeUsd = svcOn ? round(goodsUsd * ((Number(feePct) || 0) / 100)) : 0;
+    const handUsd = round(goodsUsd * ((Number(handPct) || 0) / 100));
     const totalQuantity = validLines.reduce((sum, item) => sum + item.q, 0);
     return {
       totalQuantity,
@@ -83388,9 +83568,10 @@ function CnOrderCreateModal({ open, onClose, onSaved }) {
       goodsUsd: round(goodsUsd),
       shippingUsd: round(shippingUsd),
       serviceFeeUsd: round(feeUsd),
+      handlingFeeUsd: handUsd,
       additionalServicesUsd: round(additionalServicesTotalUsd),
       totalDueUsd: round(
-        goodsUsd + shippingUsd + feeUsd + additionalServicesTotalUsd,
+        goodsUsd + shippingUsd + feeUsd + handUsd + additionalServicesTotalUsd,
       ),
     };
   })();
@@ -83452,6 +83633,10 @@ function CnOrderCreateModal({ open, onClose, onSaved }) {
       return setError("Exchange rate (CNY per 1 USD) is required.");
     if (!isDirect && (!Number.isFinite(fn) || fn < 0 || fn > 100))
       return setError("Service fee % must be between 0 and 100.");
+    if (!isDirect && handPct == null)
+      return setError(
+        "The handling fee of this customer could not be read. Choose the customer again.",
+      );
     setBusy(true);
     setError("");
     try {
@@ -83511,8 +83696,10 @@ function CnOrderCreateModal({ open, onClose, onSaved }) {
           quantity: Number(item.quantity) || 1,
           unit_price_usd: Number(item.unit_price_usd) || 0,
         })),
-        service_fee_pct: fn,
+        service_fee_pct: svcOn ? fn : 0,
         service_fee_usd: totals.serviceFeeUsd,
+        handling_fee_pct: Number(handPct) || 0,
+        handling_fee_usd: totals.handlingFeeUsd,
         additional_services_total_usd: totals.additionalServicesUsd,
         total_due_usd: totals.totalDueUsd,
         payment_status: paidEff ? "Paid" : "Unpaid",
@@ -83543,6 +83730,8 @@ function CnOrderCreateModal({ open, onClose, onSaved }) {
           domestic_shipping_cny: 0,
           service_fee_pct: 0,
           service_fee_usd: 0,
+          handling_fee_pct: 0,
+          handling_fee_usd: 0,
           total_due_usd: 0,
           payment_status: "Unpaid",
           amount_paid_usd: 0,
@@ -84037,19 +84226,31 @@ function CnOrderCreateModal({ open, onClose, onSaved }) {
           />
         </div>
         <div className={isDirect ? "hidden" : ""}>
-          <label className={LABEL_CLS}>Service Fee %</label>
+          <label className={LABEL_CLS}>Handling Fee %</label>
           <input
-            type="number"
-            min="0"
-            max="100"
-            step="0.01"
             className={`${INPUT_CLS} cursor-not-allowed bg-slate-50 text-slate-600`}
-            value={feePct}
+            value={customer ? (handPct ?? "—") : "—"}
             readOnly
             tabIndex={-1}
-            title="Set in Settings → Company → Parse Link Pricing"
+            title="Set in Customer Value or Settings → Company → Parse Link Pricing"
           />
-          <p className="mt-1 text-[11px] text-slate-400">Set in Settings</p>
+          <p className="mt-1 text-[11px] text-slate-400">
+            {customer
+              ? "From Customer Value / Settings"
+              : "Choose a customer first"}
+          </p>
+        </div>
+        <div className={isDirect || !(Number(feePct) > 0) ? "hidden" : ""}>
+          <span className={LABEL_CLS}>Service Fee {feePct}%</span>
+          <label className="flex h-11 cursor-pointer items-center gap-2 text-sm font-semibold text-slate-700">
+            <input
+              type="checkbox"
+              className="h-4 w-4 accent-blue-600"
+              checked={svcOn}
+              onChange={(e) => setSvcOn(e.target.checked)}
+            />
+            Add to this order
+          </label>
         </div>
       </div>
 
@@ -85019,9 +85220,10 @@ function ChinaHomeSettings({ cfg, setCfg, api, reasons, input, rowCls, head }) {
         p_label: cat.label,
         p_label_km: cat.km,
         p_keyword: cat.kw,
+        p_channel: cfg.taobao_on ? cat.ch || "1688" : "1688",
       });
       if (error) return error.message;
-      setCat({ label: "", km: "", kw: "" });
+      setCat({ label: "", km: "", kw: "", ch: cat.ch });
       return api ? call({ action: "refresh_cat", id: data }) : "";
     });
   };
@@ -85080,7 +85282,11 @@ function ChinaHomeSettings({ cfg, setCfg, api, reasons, input, rowCls, head }) {
             <input
               className={`${input} min-w-0 flex-1 basis-64`}
               aria-label="Popular product link"
-              placeholder="Paste a 1688 product link"
+              placeholder={
+                cfg.taobao_on
+                  ? "Paste a 1688 or Taobao product link"
+                  : "Paste a 1688 product link"
+              }
               value={link}
               onChange={(e) => setLink(e.target.value)}
             />
@@ -85136,7 +85342,8 @@ function ChinaHomeSettings({ cfg, setCfg, api, reasons, input, rowCls, head }) {
             Categories ({cats.length} of 15)
           </h4>
           <p className="mt-0.5 text-xs text-slate-500">
-            Each category is one 1688 search, renewed once a day (2 lookups
+            Each category is one search on 1688
+            {cfg.taobao_on ? " or Taobao" : ""}, renewed once a day (2 lookups
             each).
           </p>
           {cats.length > 0 && (
@@ -85151,7 +85358,8 @@ function ChinaHomeSettings({ cfg, setCfg, api, reasons, input, rowCls, head }) {
                       {[c.label, c.label_km].filter(Boolean).join(" / ")}
                     </span>
                     <span className="block text-slate-500">
-                      Search: {c.keyword} ·{" "}
+                      {c.channel === "taobao" ? "Taobao" : "1688"}: {c.keyword}{" "}
+                      ·{" "}
                       {c.n
                         ? `${c.n} products · ${formatDbTimestamp(c.fetched_at)}`
                         : "not loaded yet"}
@@ -85242,6 +85450,19 @@ function ChinaHomeSettings({ cfg, setCfg, api, reasons, input, rowCls, head }) {
               onSubmit={addCat}
               className="mt-3 flex flex-wrap items-end gap-2"
             >
+              {cfg.taobao_on && (
+                <label className="basis-28 text-xs font-semibold text-slate-600">
+                  Platform
+                  <select
+                    className={`${input} mt-1 w-full`}
+                    value={cat.ch || "1688"}
+                    onChange={(e) => setCat({ ...cat, ch: e.target.value })}
+                  >
+                    <option value="1688">1688</option>
+                    <option value="taobao">Taobao</option>
+                  </select>
+                </label>
+              )}
               {[
                 ["label", "Name (English)"],
                 ["km", "Name (Khmer)"],
@@ -85347,6 +85568,31 @@ function ChinaShopSettingsPanel() {
     setCfg(data);
     emitCBToast("ok", "Shop from China", "Saved.");
   };
+  const [tb, setTb] = useState(null); // last Taobao check
+  const switchTaobao = async (on) => {
+    setBusy(true);
+    setTb(null);
+    let r = null;
+    try {
+      r = (
+        await supabase.functions.invoke("china-product", {
+          body: { action: "taobao", on },
+        })
+      ).data;
+    } catch {
+      /* shown below */
+    }
+    const { data } = await supabase.rpc("china_shop_admin_get");
+    if (data) setCfg(data);
+    setBusy(false);
+    if (on || !r?.ok) setTb(r || { ok: false, reason: "error" });
+    if (r?.ok)
+      emitCBToast(
+        "ok",
+        "Shop from China",
+        on ? "Taobao is on." : "Taobao is off.",
+      );
+  };
   const saveAuto = async (patch) => {
     const n = { ...cfg, ...patch };
     setBusy(true);
@@ -85379,6 +85625,8 @@ function ChinaShopSettingsPanel() {
     not_configured: "The API key is not set yet.",
     not_allowed: "You do not have permission.",
     too_many: "You can have up to 40 popular products.",
+    paid_plan:
+      "Your HIOBuy plan does not include Taobao yet. Upgrade to Starter, then turn it on here.",
     api_error: "The product service did not return this product.",
     error: "The test could not run. Try again.",
   };
@@ -85415,12 +85663,15 @@ function ChinaShopSettingsPanel() {
       {cfg && (
         <>
           <div className={rowCls}>
-            {head("Who can use it", "Changes are saved immediately.")}
+            {head(
+              "Who can use it",
+              "Changes are saved immediately. Choose the roles in Customer Features.",
+            )}
             <div role="radiogroup" className="grid gap-2 sm:grid-cols-3">
               {[
                 ["off", "Off", "Nobody sees it"],
                 ["test", "Selected customers", "Only the customers below"],
-                ["all", "All customers", "Everyone in the app"],
+                ["all", "All customers", "By role, plus the customers below"],
               ].map(([k, l, s]) => (
                 <button
                   key={k}
@@ -85448,7 +85699,7 @@ function ChinaShopSettingsPanel() {
           <div className={rowCls}>
             {head(
               "Selected customers",
-              "Used only when Selected customers is on.",
+              "They always see it, unless it is Off.",
             )}
             <div className="space-y-3">
               <div className="flex flex-wrap gap-2">
@@ -85598,6 +85849,76 @@ function ChinaShopSettingsPanel() {
                     staff.
                   </p>
                 </>
+              )}
+            </div>
+          </div>
+          <div className={rowCls}>
+            {head(
+              "Taobao",
+              "Same rate, service fee and China shipping as 1688. Customers choose the platform on the search page.",
+            )}
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <b
+                  className={`text-sm ${cfg.taobao_on ? "text-emerald-700" : "text-slate-700"}`}
+                >
+                  {cfg.taobao_on ? "On" : "Off"}
+                </b>
+                <button
+                  type="button"
+                  disabled={busy || !api}
+                  onClick={() => switchTaobao(!cfg.taobao_on)}
+                  className={`h-11 rounded-xl px-5 text-sm font-bold disabled:opacity-50 ${cfg.taobao_on ? "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50" : "bg-blue-600 text-white hover:bg-blue-700"}`}
+                >
+                  {busy
+                    ? "Please wait…"
+                    : cfg.taobao_on
+                      ? "Turn off"
+                      : "Check and turn on"}
+                </button>
+              </div>
+              {!cfg.taobao_on && (
+                <p className="text-xs leading-relaxed text-slate-500">
+                  Needs a paid HIOBuy plan. The check makes one real search and
+                  opens one product (3 lookups). While it is off, customers can
+                  still order a Taobao link by filling in the details.
+                </p>
+              )}
+              {tb && !tb.ok && (
+                <p role="alert" className="text-sm font-semibold text-red-600">
+                  {REASON[tb.reason] || REASON.error}
+                  {tb.detail && (
+                    <span className="block break-words font-normal">
+                      {tb.detail}
+                    </span>
+                  )}
+                </p>
+              )}
+              {tb?.ok && tb.sample && (
+                <div className="flex gap-3 rounded-xl border border-slate-200 p-3">
+                  <AirImg
+                    src={tb.sample.image}
+                    className="h-16 w-16 rounded-lg"
+                    FallbackIcon={Icons.ShoppingBag}
+                  />
+                  <div className="min-w-0 text-sm">
+                    <a
+                      href={tb.sample.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="block break-words font-semibold text-blue-600 hover:underline"
+                    >
+                      {tb.sample.title}
+                    </a>
+                    <span className="block text-slate-600">
+                      {cnCny(tb.sample.price)} · {tb.sample.options} options ·{" "}
+                      {tb.found} products found
+                    </span>
+                    <span className="block text-slate-500">
+                      Open it and compare the price before customers use Taobao.
+                    </span>
+                  </div>
+                </div>
               )}
             </div>
           </div>
@@ -85774,6 +86095,7 @@ function CnConfirmPriceModal({ row, onClose, onSaved }) {
   const goodsUsd = rate > 0 ? goodsCny / rate : 0;
   const shipUsd = rate > 0 ? (Number(ship) || 0) / rate : 0;
   const fee = r2((goodsUsd * (Number(row.service_fee_pct) || 0)) / 100);
+  const hand = r2((goodsUsd * (Number(row.handling_fee_pct) || 0)) / 100);
   const extra = Number(row.additional_services_total_usd) || 0;
   async function submit(e) {
     e.preventDefault();
@@ -85870,8 +86192,9 @@ function CnConfirmPriceModal({ row, onClose, onSaved }) {
           productTotalCny: goodsCny,
           shippingUsd: r2(shipUsd),
           serviceFeeUsd: fee,
+          handlingFeeUsd: hand,
           additionalServicesUsd: extra,
-          totalDueUsd: r2(goodsUsd + shipUsd + fee + extra),
+          totalDueUsd: r2(goodsUsd + shipUsd + fee + hand + extra),
         }}
       />
     </CnModalShell>
@@ -85970,6 +86293,7 @@ function CnEditModal({ open, row, onClose, onSaved }) {
   const [note, setNote] = useState("");
   const [items, setItems] = useState([]);
   const [rate, setRate] = useState("");
+  const [handPct, setHandPct] = useState("0");
   const [feePct, setFeePct] = useState("0");
   const [domShip, setDomShip] = useState("");
   const [domShipUsd, setDomShipUsd] = useState("");
@@ -86016,6 +86340,7 @@ function CnEditModal({ open, row, onClose, onSaved }) {
     );
     setRate(String(row.cny_per_usd ?? ""));
     setFeePct(String(row.service_fee_pct ?? "0"));
+    setHandPct(String(row.handling_fee_pct ?? "0"));
     setDomShip(String(row.domestic_shipping_cny ?? ""));
     setDomShipUsd(String(row.domestic_shipping_usd ?? ""));
     setBusy(false);
@@ -86046,11 +86371,13 @@ function CnEditModal({ open, row, onClose, onSaved }) {
         : r > 0
           ? (Number(domShip) || 0) / r
           : 0;
-    const feeUsd = goodsUsd * ((Number(feePct) || 0) / 100);
+    const feeUsd = round(goodsUsd * ((Number(feePct) || 0) / 100));
+    const handUsd = round(goodsUsd * ((Number(handPct) || 0) / 100));
     return {
       productTotalCny: round(productTotalCny),
-      serviceFeeUsd: round(feeUsd),
-      totalDueUsd: round(goodsUsd + shipUsd + feeUsd + extrasUsd),
+      serviceFeeUsd: feeUsd,
+      handlingFeeUsd: handUsd,
+      totalDueUsd: round(goodsUsd + shipUsd + feeUsd + handUsd + extrasUsd),
       quantity: lines.reduce((t, x) => t + x.q, 0),
     };
   })();
@@ -86087,6 +86414,9 @@ function CnEditModal({ open, row, onClose, onSaved }) {
       const fee = Number(feePct);
       if (!Number.isFinite(fee) || fee < 0 || fee > 100)
         return setError("Service fee % must be between 0 and 100.");
+      const hand = Number(handPct);
+      if (!Number.isFinite(hand) || hand < 0 || hand > 100)
+        return setError("Handling fee % must be between 0 and 100.");
     }
     setBusy(true);
     setError("");
@@ -86141,6 +86471,8 @@ function CnEditModal({ open, row, onClose, onSaved }) {
             pricingMode === "usd" ? Number(domShipUsd) || 0 : 0,
           service_fee_pct: Number(feePct) || 0,
           service_fee_usd: totals.serviceFeeUsd,
+          handling_fee_pct: Number(handPct) || 0,
+          handling_fee_usd: totals.handlingFeeUsd,
           total_due_usd: totals.totalDueUsd,
         });
       }
@@ -86341,6 +86673,19 @@ function CnEditModal({ open, row, onClose, onSaved }) {
                   ? setDomShipUsd(e.target.value)
                   : setDomShip(e.target.value)
               }
+            />
+          </label>
+          <label className="text-xs font-semibold text-slate-500">
+            Handling fee %
+            <input
+              type="number"
+              min="0"
+              max="100"
+              step="0.01"
+              disabled={moneyLocked}
+              className={`${INPUT_CLS} mt-1 disabled:bg-slate-50`}
+              value={handPct}
+              onChange={(e) => setHandPct(e.target.value)}
             />
           </label>
           <label className="text-xs font-semibold text-slate-500">
@@ -91603,6 +91948,7 @@ function CnOrderDetailPage() {
         ) / 100
       : 0;
   const serviceUsd = Number(row.service_fee_usd) || 0;
+  const handlingUsd = Number(row.handling_fee_usd) || 0;
   const additionalUsd = Number(row.additional_services_total_usd) || 0;
   const orderRefunded = row.payment_status === "Refunded";
   const financePanel =
@@ -91614,12 +91960,15 @@ function CnOrderDetailPage() {
             (quotePending ? Number(row.quote_est_usd) || 0 : due) -
             chinaShipUsd -
             serviceUsd -
+            handlingUsd -
             additionalUsd
           }
           goodsNote={usdMode ? "" : cnCny(row.product_total_cny)}
           chinaShipping={chinaShipUsd}
           serviceFee={serviceUsd}
           servicePct={row.service_fee_pct ?? 0}
+          handlingFee={handlingUsd}
+          handlingPct={row.handling_fee_pct ?? 0}
           additional={additionalUsd}
           shippingFee={pageHidden("fee") ? 0 : shipSum.total}
         />
@@ -102203,7 +102552,7 @@ function SettingsPage() {
               )}
               {section(
                 "Parse Link Pricing",
-                "Exchange rate and service fee used by every new Parse Link order. Staff cannot change them in the order form.",
+                "Exchange rate and fees used by new Parse Link orders. Both fees are a percent of the goods value, without China shipping.",
                 <div className="grid gap-5 md:grid-cols-2">
                   {field(
                     "CNY per 1 USD",
@@ -102224,7 +102573,25 @@ function SettingsPage() {
                     "Applies to new orders only; existing orders keep their own rate.",
                   )}
                   {field(
-                    "Service fee %",
+                    "Handling fee %",
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.01"
+                      className={input}
+                      value={settings.company.parseLink?.handlingFeePct ?? "0"}
+                      onChange={(e) =>
+                        update("company", "parseLink", {
+                          ...settings.company.parseLink,
+                          handlingFeePct: e.target.value,
+                        })
+                      }
+                    />,
+                    "Always charged. A percent set in Customer Value (label or customer) is used instead of this one.",
+                  )}
+                  {field(
+                    "Service fee % (optional)",
                     <input
                       type="number"
                       min="0"
@@ -102239,7 +102606,7 @@ function SettingsPage() {
                         })
                       }
                     />,
-                    "Percent of goods value, 0–100.",
+                    "Charged only when it is switched on for the order: by the customer at checkout, or by staff. 0 = hide the option.",
                   )}
                 </div>,
               )}
@@ -107376,7 +107743,9 @@ function CustomerValuePage() {
                         </td>
                         <td className={td}>{rangeOf(l, i)}</td>
                         <td className={td}>
-                          {Number(l.handling_pct).toFixed(2)} %
+                          {Number(l.handling_pct) > 0
+                            ? `${Number(l.handling_pct).toFixed(2)} %`
+                            : "Settings"}
                         </td>
                         <td className={td}>{cvMoney(l.rate_cbm)}</td>
                         <td className={td}>{cvMoney(l.rate_cbm_sea)}</td>
@@ -107410,8 +107779,11 @@ function CustomerValuePage() {
             standard prices in Settings. Heavy goods: when the weight ÷ KG Per
             CBM is bigger than the real volume, the fee is charged by weight (KG
             ÷ KG Per CBM × the Normal or Sensitive CBM rate), the same rule as
-            Settings. Rate / KG is for small goods. Handling % is saved but not
-            used yet.
+            Settings. Rate / KG is for small goods. Handling % is charged on
+            every new Parse Link order (percent of the goods value). A label
+            with 0% uses the Handling fee % in Settings → Company → Parse Link
+            Pricing; 0% saved on one customer means no handling fee for that
+            customer.
           </p>
         </div>
       )}
@@ -107516,8 +107888,10 @@ function CustomerValueModal({ row, rows = [], levels, onClose, onSaved }) {
       ) || null
     : row;
   const lvOf = (id) => levels.find((l) => String(l.id) === String(id));
+  const handDefault =
+    Number(useSystemSettings()?.company?.parseLink?.handlingFeePct) || 0;
   const baseOf = (lv) => ({
-    handling_pct: lv?.handling_pct ?? 0,
+    handling_pct: Number(lv?.handling_pct) || handDefault,
     rate_cbm: lv?.rate_cbm ?? 0,
     rate_cbm_sea: lv?.rate_cbm_sea ?? 0,
     sensitive_rate_cbm: lv?.sensitive_rate_cbm ?? 0,
@@ -111974,6 +112348,12 @@ function BusinessOverviewPage() {
                   hint="Earned from paid Parse Link orders"
                 />
                 <BoKpi
+                  label="Parse Link Handling Fee"
+                  tone="green"
+                  value={boMoney(f.cn_handling_fee)}
+                  hint="Earned from paid Parse Link orders"
+                />
+                <BoKpi
                   label="Shipping Fee Collected"
                   value={boMoney(f.shipping_collected)}
                   hint="Shipments paid in period"
@@ -114570,6 +114950,8 @@ function cnInvoiceHtml({
             ? (Number(o.domestic_shipping_cny) || 0) / rate
             : 0;
       if (shipUsd > 0) addExtra("China Shipping", dash, dash, shipUsd);
+      if ((Number(o.handling_fee_usd) || 0) > 0)
+        addExtra("Handling Fee", dash, dash, Number(o.handling_fee_usd));
       if ((Number(o.service_fee_usd) || 0) > 0)
         addExtra("Service Fee", dash, dash, Number(o.service_fee_usd));
       (Array.isArray(o.additional_services)
@@ -114636,7 +115018,7 @@ function CnInvoiceModal({ row, onClose }) {
         let query = supabase
           .from("cn_orders")
           .select(
-            "id,order_id,customer,customer_id,product_name,product_url,shop_name,variant,quantity,total_due_usd,status,created_at,order_type,cn_order_items,pricing_mode,unit_price_cny,unit_price_usd,cny_per_usd,product_total_cny,domestic_shipping_cny,domestic_shipping_usd,service_fee_usd,additional_services,additional_services_total_usd",
+            "id,order_id,customer,customer_id,product_name,product_url,shop_name,variant,quantity,total_due_usd,status,created_at,order_type,cn_order_items,pricing_mode,unit_price_cny,unit_price_usd,cny_per_usd,product_total_cny,domestic_shipping_cny,domestic_shipping_usd,service_fee_usd,handling_fee_usd,additional_services,additional_services_total_usd",
           )
           .order("created_at", { ascending: false });
         query = row.customer_id
