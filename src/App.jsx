@@ -6393,6 +6393,11 @@ const visInterval = (fn, ms) =>
 //  1.67.0 (2026-12-30) Shop from China: 50 products per category page, more load while scrolling, up to 15 categories, hide products, prices marked "From"
 //  1.67.1 (2026-12-30) iPhone: product cards and other large tappable areas scroll freely (no haptic overlay); back-to-top no longer covers the Profile tab
 //  1.67.2 (2026-12-30) Shop from China: products are kept 24 hours, one lookup per opening, clear page (photo, price, reason, Try again) when a product cannot be loaded
+//  1.68.0 (2026-12-30) Shop from China: prices read from the shop are confirmed automatically after a waiting time (Settings), staff can still change them until payment; a customer never pays an amount they did not see
+//  1.68.1 (2026-12-30) Shop from China: waiting time can be 0, the customer can pay right after ordering
+//  1.69.0 (2026-12-30) Shop from China: shop stock of the chosen option is shown and limits the quantity (product page and cart)
+//  1.70.0 (2026-12-30) Home: product search bar (name, link or photo) in the header, service cards; search history and viewed products; price and stock are read again before an order is placed
+//  1.70.1 (2026-12-30) Customer app shows prices in $ only (no CNY, no exchange rate)
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -6464,7 +6469,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.67.2";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.70.1";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -49263,7 +49268,7 @@ const CUSTOMER_FEATURES = [
     key: "home_search",
     label: "Search box",
     kh: "ប្រអប់ស្វែងរក",
-    desc: "Search by tracking number / order ID on Home.",
+    desc: "Product search on Home when Shop from China is on, otherwise search by tracking number / order ID.",
   },
   {
     group: "Home dashboard",
@@ -51053,7 +51058,18 @@ const CustomerApp = (() => {
       if (!(await requestPin(amount))) return pinCancelledMsg();
       const { error } = await supabase.rpc("pay_cn_order_from_wallet", {
         p_order_id: orderId,
+        p_expected: Number.isFinite(Number(amount))
+          ? Math.round(Number(amount) * 100) / 100
+          : null,
       });
+      if (/PRICE_CHANGED/.test(error?.message || "")) {
+        await refreshMoney();
+        return tr(
+          "The price of this order was updated. Please check the new total, then pay again.",
+          "តម្លៃ Order នេះត្រូវបានកែ។ សូមពិនិត្យតម្លៃសរុបថ្មី រួចបង់ម្តងទៀត។",
+          "此订单价格已更新，请核对新的总额后再付款。",
+        );
+      }
       if (error)
         return /pin_required/i.test(error.message || "")
           ? pinMissingMsg()
@@ -54452,6 +54468,20 @@ const CustomerApp = (() => {
     const nav = useNavigate();
     const loyalty = useLoyalty();
     const [q, setQ] = useState("");
+    // Product search replaces the tracking search where Shop from China is on.
+    const chSt = useChinaShop();
+    const chinaBar =
+      feat("home_search") &&
+      feat("tab_cn_orders") &&
+      (chSt ? !!chSt.enabled : !!chMem.get("on", me?.id));
+    const [stuck, setStuck] = useState(false);
+    useEffect(() => {
+      if (!chinaBar) return undefined;
+      const on = () => setStuck((window.scrollY || 0) > 24);
+      on();
+      window.addEventListener("scroll", on, { passive: true });
+      return () => window.removeEventListener("scroll", on);
+    }, [chinaBar]);
     // Cards count only what this customer's role can actually open, so the
     // numbers always match the lists / feed below (AIR is retired: China only).
     const seaList = feat("tab_shipments") ? ships : [];
@@ -54578,28 +54608,45 @@ const CustomerApp = (() => {
     return (
       <>
         <header
-          className="sticky top-0 z-30 bg-white shadow-[0_2px_10px_-4px_rgba(15,40,90,.15)] px-4 pb-3.5 flex items-center justify-between"
-          style={{ paddingTop: "max(0.875rem, env(safe-area-inset-top))" }}
+          className="sticky z-30 bg-white shadow-[0_2px_10px_-4px_rgba(15,40,90,.15)] px-4 pb-3.5"
+          style={{
+            paddingTop: "max(0.875rem, env(safe-area-inset-top))",
+            top: chinaBar ? -56 : 0,
+          }}
         >
-          <div className="flex items-center min-w-0">
-            <BrandLockup brandName={brandName} brandLogo={brandLogo} />
+          <div
+            className="flex h-11 items-center justify-between transition-opacity duration-150"
+            style={
+              chinaBar && stuck
+                ? { opacity: 0, pointerEvents: "none" }
+                : undefined
+            }
+          >
+            <div className="flex items-center min-w-0">
+              <BrandLockup brandName={brandName} brandLogo={brandLogo} />
+            </div>
+            <div className="flex items-center gap-2">
+              <LangBtn pill />
+              {feat("notifications") && (
+                <button
+                  type="button"
+                  aria-label={tr("Notifications", "ការជូនដំណឹង")}
+                  onClick={() => nav(P("/notifications"))}
+                  className="relative w-10 h-10 grid place-items-center rounded-full text-[color:var(--jz-c-text,#14284b)]"
+                >
+                  <Bell size={26} strokeWidth={1.7} />
+                  {unread > 0 && (
+                    <span className="absolute top-1 right-1 w-2.5 h-2.5 rounded-full bg-orange-500 ring-2 ring-white" />
+                  )}
+                </button>
+              )}
+            </div>
           </div>
-          <div className="flex items-center gap-2">
-            <LangBtn pill />
-            {feat("notifications") && (
-              <button
-                type="button"
-                aria-label={tr("Notifications", "ការជូនដំណឹង")}
-                onClick={() => nav(P("/notifications"))}
-                className="relative w-10 h-10 grid place-items-center rounded-full text-[color:var(--jz-c-text,#14284b)]"
-              >
-                <Bell size={26} strokeWidth={1.7} />
-                {unread > 0 && (
-                  <span className="absolute top-1 right-1 w-2.5 h-2.5 rounded-full bg-orange-500 ring-2 ring-white" />
-                )}
-              </button>
-            )}
-          </div>
+          {chinaBar && (
+            <div className="mt-3">
+              <ChHomeSearch />
+            </div>
+          )}
         </header>
         <div className="px-4 pt-5 pb-1">
           <h1 className="text-[26px] font-extrabold leading-tight text-[color:var(--jz-c-text,#14284b)]">
@@ -54609,7 +54656,7 @@ const CustomerApp = (() => {
             {tr("Welcome back!", "សូមស្វាគមន៍ការត្រឡប់មកវិញ!")}
           </p>
           <InstallBanner />
-          {feat("home_search") && (
+          {feat("home_search") && !chinaBar && (
             <div className="mt-4 flex items-center gap-2 h-12 bg-white rounded-xl px-3.5 text-slate-900 shadow-[0_2px_12px_-4px_rgba(15,40,90,.12)]">
               <Search size={18} className="text-slate-400" />
               <input
@@ -54622,7 +54669,7 @@ const CustomerApp = (() => {
           )}
         </div>
         <div className="px-4 pt-3 space-y-4">
-          {q ? (
+          {q && !chinaBar ? (
             <div className="space-y-2.5 pt-10">
               {hit.length ? (
                 hit.map(renderItem)
@@ -54685,7 +54732,7 @@ const CustomerApp = (() => {
                   </div>
                 </div>
               )}
-              {feat("tab_cn_orders") && <ChinaEntryCard />}
+              {feat("tab_cn_orders") && <ChinaServices />}
               {(feat("wallet") || (loyalty.on && loyalty.data)) && (
                 <Card className="divide-y divide-slate-100 overflow-hidden">
                   {feat("wallet") && (
@@ -64178,7 +64225,7 @@ const CustomerApp = (() => {
       const { data } = await supabase
         .from("cn_orders")
         .select(
-          "id,order_id,order_type,product_name,product_url,shop_name,platform,variant,quantity,total_due_usd,amount_paid_usd,payment_status,payment_method,paid_at,status,customs_inspection_at,created_at,updated_at,cn_order_items,pricing_mode,unit_price_cny,unit_price_usd,cny_per_usd,source,quote_status,quote_est_usd,product_image_url",
+          "id,order_id,order_type,product_name,product_url,shop_name,platform,variant,quantity,total_due_usd,amount_paid_usd,payment_status,payment_method,paid_at,status,customs_inspection_at,created_at,updated_at,cn_order_items,pricing_mode,unit_price_cny,unit_price_usd,cny_per_usd,source,quote_status,quote_est_usd,quote_auto_at,product_image_url",
         )
         .eq("customer_id", me.id)
         .eq("order_id", id)
@@ -64399,6 +64446,20 @@ const CustomerApp = (() => {
       };
     }, [row?.id, load]);
 
+    // Automatic price check: look again when it should be ready.
+    const autoAt =
+      row?.quote_status === "pending" && row.quote_auto_at
+        ? new Date(row.quote_auto_at).getTime()
+        : 0;
+    useEffect(() => {
+      if (!autoAt) return undefined;
+      const t = setInterval(() => Date.now() > autoAt && load(), 15000);
+      return () => clearInterval(t);
+    }, [autoAt, load]);
+    const autoMin = autoAt
+      ? Math.max(1, Math.ceil((autoAt - Date.now()) / 60000))
+      : 0;
+
     const waitingPayment = cnNeedsCustomerWalletPayment(row);
     const cnOutstanding = Math.max(
       0,
@@ -64421,6 +64482,7 @@ const CustomerApp = (() => {
       try {
         const error = await payCnOrder(row.id, cnOutstanding);
         if (error) {
+          load(); // the total may have been changed by staff
           setWalletPayError(error);
           throw new Error(error);
         }
@@ -64591,11 +64653,17 @@ const CustomerApp = (() => {
               role="status"
               className="rounded-2xl bg-teal-50 px-4 py-3 text-sm text-teal-700"
             >
-              {tr(
-                "We are checking the price, stock and China shipping. You can pay here after we confirm.",
-                "យើងកំពុងពិនិត្យតម្លៃ ស្តុក និងថ្លៃដឹកក្នុងចិន។ អ្នកអាចបង់ប្រាក់នៅទីនេះ ក្រោយយើងបញ្ជាក់។",
-                "我们正在核对价格、库存和中国境内运费。确认后您可在此付款。",
-              )}
+              {autoMin
+                ? tr(
+                    `We are checking the price. You can pay here in about ${autoMin} min.`,
+                    `យើងកំពុងពិនិត្យតម្លៃ។ អ្នកអាចបង់ប្រាក់នៅទីនេះ ក្នុងរយៈពេលប្រហែល ${autoMin} នាទីទៀត។`,
+                    `我们正在核对价格，约 ${autoMin} 分钟后您可在此付款。`,
+                  )
+                : tr(
+                    "We are checking the price, stock and China shipping. You can pay here after we confirm.",
+                    "យើងកំពុងពិនិត្យតម្លៃ ស្តុក និងថ្លៃដឹកក្នុងចិន។ អ្នកអាចបង់ប្រាក់នៅទីនេះ ក្រោយយើងបញ្ជាក់។",
+                    "我们正在核对价格、库存和中国境内运费。确认后您可在此付款。",
+                  )}
             </p>
           )}
 
@@ -64978,6 +65046,267 @@ const CustomerApp = (() => {
   // Prices and totals are recalculated by the database (china_order_place).
   // ============================================================
   const chStore = { who: "", state: null };
+  // Small per-customer memory on this phone (search words, viewed products).
+  const chMem = {
+    get(k, who = chStore.who) {
+      try {
+        return JSON.parse(localStorage.getItem(`jz_ch_${k}_${who}`)) || null;
+      } catch {
+        return null;
+      }
+    },
+    set(k, v, who = chStore.who) {
+      if (!who) return;
+      try {
+        localStorage.setItem(`jz_ch_${k}_${who}`, JSON.stringify(v));
+      } catch {
+        /* private mode */
+      }
+    },
+    seen(x) {
+      if (!x?.id || !x.url || !x.image) return;
+      const it = {
+        id: String(x.id),
+        platform: x.platform || "1688",
+        url: x.url,
+        title: String(x.title || "").slice(0, 120),
+        image: x.image,
+        price: x.price || 0,
+      };
+      chMem.set(
+        "seen",
+        [it, ...(chMem.get("seen") || []).filter((o) => o.id !== it.id)].slice(
+          0,
+          12,
+        ),
+      );
+    },
+  };
+  // Photo from the camera or gallery -> small JPEG (base64 without prefix).
+  const chShrink = (file) =>
+    new Promise((ok, no) => {
+      const url = URL.createObjectURL(file);
+      const im = new Image();
+      im.onload = () => {
+        const k = Math.min(
+          1,
+          1024 / Math.max(im.naturalWidth, im.naturalHeight),
+        );
+        const c = document.createElement("canvas");
+        c.width = Math.max(1, Math.round(im.naturalWidth * k));
+        c.height = Math.max(1, Math.round(im.naturalHeight * k));
+        const g = c.getContext("2d");
+        g.fillStyle = "#fff";
+        g.fillRect(0, 0, c.width, c.height);
+        g.drawImage(im, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        ok(c.toDataURL("image/jpeg", 0.8));
+      };
+      im.onerror = () => {
+        URL.revokeObjectURL(url);
+        no(new Error("photo"));
+      };
+      im.src = url;
+    });
+  const CH_ORANGE = "linear-gradient(140deg,#ff9a3d,#ee6c12)";
+  function ChCamera({ onFile, plain, disabled }) {
+    const { tr } = useApp();
+    return (
+      <label
+        className={`relative grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-full active:opacity-70 ${plain ? "text-slate-700" : "text-white"} ${disabled ? "pointer-events-none opacity-50" : ""}`}
+        style={plain ? undefined : { background: CH_ORANGE }}
+      >
+        <Icons.Camera size={plain ? 23 : 21} strokeWidth={1.9} />
+        <input
+          type="file"
+          accept="image/*"
+          disabled={disabled}
+          aria-label={tr("Search with a photo", "ស្វែងរកតាមរូបថត", "拍照搜索")}
+          className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (f) onFile(f);
+          }}
+        />
+      </label>
+    );
+  }
+  const chPill =
+    "flex h-[52px] items-center rounded-full border-[1.5px] border-orange-500 bg-white shadow-[0_8px_22px_-12px_rgba(244,124,32,.55)]";
+  // Header search on Home: opens the search page; the camera searches by photo.
+  function ChHomeSearch() {
+    const { tr } = useApp();
+    const nav = useNavigate();
+    const open = (o) => {
+      Object.assign(
+        chSearch,
+        {
+          q: "",
+          rows: null,
+          photo: "",
+          page: 1,
+          more: false,
+          browse: false,
+          back: false,
+        },
+        o,
+      );
+      nav(P("/china"));
+    };
+    return (
+      <div className={`${chPill} pr-1.5`}>
+        <button
+          type="button"
+          data-haptic-soft
+          onClick={() => open({ focus: true })}
+          className="flex h-full min-w-0 flex-1 items-center gap-2.5 rounded-full pl-4 text-left text-[15px] text-slate-500"
+        >
+          <Search
+            size={21}
+            strokeWidth={2.2}
+            className="shrink-0 text-orange-500"
+          />
+          <span className="truncate">
+            {tr(
+              "Search products or paste a link",
+              "ស្វែងរកទំនិញ ឬបិទភ្ជាប់ link",
+              "搜索商品或粘贴链接",
+            )}
+          </span>
+        </button>
+        <ChCamera onFile={(file) => open({ file })} />
+      </div>
+    );
+  }
+  function ChFlame() {
+    return (
+      <svg
+        width="44"
+        height="48"
+        viewBox="0 0 50 54"
+        aria-hidden="true"
+        className="shrink-0"
+      >
+        <path
+          d="M27 2c2 9 16 15 16 30a18 18 0 0 1-36 0c0-8 5-11 6-18 4 2 5 5 5 8 5-4 9-11 9-20z"
+          fill="#fff"
+        />
+        <path
+          d="M26 27c1 5 8 7 8 14a9 9 0 0 1-18 0c0-4 2-5 3-9 2 1 3 2 3 4 3-2 4-5 4-9z"
+          fill="#e8650f"
+        />
+      </svg>
+    );
+  }
+  // Service cards on Home (swipe sideways).
+  function ChinaServices() {
+    const { tr } = useApp();
+    const nav = useNavigate();
+    const st = useChinaShop();
+    const d = useChinaHome(!!st?.enabled);
+    const n = useChinaCart().rows?.length || 0;
+    if (!st?.enabled) return null;
+    const browse = (tab) => {
+      Object.assign(chSearch, {
+        q: "",
+        rows: null,
+        photo: "",
+        page: 1,
+        more: false,
+        browse: true,
+        back: false,
+        tab,
+      });
+      nav(P("/china"));
+    };
+    const cards = [
+      d?.picks?.length > 0 && {
+        k: "pop",
+        t: tr("Best Sellers", "លក់ដាច់", "热销"),
+        s: tr("Picked by us", "ជ្រើសដោយយើង", "精选推荐"),
+        i: () => <ChFlame />,
+        go: () => browse("pop"),
+      },
+      {
+        k: "1688",
+        t: tr("Wholesale", "ទំនិញបោះដុំ", "批发商品"),
+        s: tr("From China shops", "ពីហាងនៅចិន", "中国店铺"),
+        i: (hot) => (
+          <b
+            className={`shrink-0 text-2xl font-extrabold ${hot ? "text-white" : "text-orange-500"}`}
+          >
+            1688
+          </b>
+        ),
+        go: () => browse(d?.cats?.[0]?.id || ""),
+      },
+      {
+        k: "cart",
+        t: tr("Cart", "កន្ត្រក", "购物车"),
+        s: n
+          ? tr(`${n} products`, `${n} មុខ`, `${n} 件`)
+          : tr("Empty", "ទទេ", "空"),
+        i: () => (
+          <Icons.ShoppingCart
+            size={30}
+            strokeWidth={1.8}
+            className="shrink-0 text-orange-500"
+          />
+        ),
+        go: () => nav(P("/china/cart")),
+      },
+    ].filter(Boolean);
+    return (
+      <section>
+        <div className="mb-2 flex items-center justify-between">
+          <p role="heading" aria-level={2} className="font-bold text-slate-900">
+            {tr("Shop from China", "ទិញទំនិញពីចិន", "代购中国商品")}
+          </p>
+          <button
+            type="button"
+            onClick={() => browse("")}
+            className="h-9 text-sm font-semibold text-orange-500"
+          >
+            {tr("View all", "មើលទាំងអស់", "查看全部")} ›
+          </button>
+        </div>
+        <div className="jz-svc-row -mx-4 flex gap-3 overflow-x-auto px-4 pb-4">
+          {cards.map((c, i) => (
+            <button
+              key={c.k}
+              type="button"
+              data-haptic-soft
+              onClick={c.go}
+              className={`flex min-h-[88px] w-[46%] min-w-[164px] flex-1 items-center justify-between gap-2 rounded-[20px] px-4 py-3 text-left ${i ? "bg-white shadow-[0_2px_12px_-4px_rgba(15,40,90,.12)]" : "text-white shadow-[0_12px_22px_-14px_rgba(232,101,15,.9)]"}`}
+              style={
+                i
+                  ? undefined
+                  : {
+                      background:
+                        "linear-gradient(135deg,#ff9a3d,#f0701a 60%,#d9550a)",
+                    }
+              }
+            >
+              <span className="min-w-0">
+                <b
+                  className={`block text-[15.5px] font-semibold leading-snug ${i ? "text-slate-900" : ""}`}
+                >
+                  {c.t}
+                </b>
+                <span
+                  className={`mt-0.5 block text-[12.5px] leading-snug ${i ? "text-slate-500" : "text-white"}`}
+                >
+                  {c.s}
+                </span>
+              </span>
+              {c.i(!i)}
+            </button>
+          ))}
+        </div>
+      </section>
+    );
+  }
   let chDraft = null; // product being ordered (kept while the app is open)
   function useChinaShop() {
     const { me } = useApp();
@@ -64989,6 +65318,7 @@ const CustomerApp = (() => {
         if (error || !data) return;
         chStore.who = me.id;
         chStore.state = data;
+        chMem.set("on", data.enabled ? 1 : 0, me.id);
         if (alive) setSt(data);
       });
       return () => {
@@ -65028,7 +65358,6 @@ const CustomerApp = (() => {
     const r = (p?.ranges || []).filter((x) => Number(x.min) <= qty).pop();
     return Number(r?.price || p?.ranges?.[0]?.price || p?.price) || 0;
   };
-  const chYuan = (v) => `¥${(Number(v) || 0).toFixed(2)}`;
   function chErr(error, tr) {
     const m = String(error?.message || "");
     if (/CHINA_OFF/.test(m))
@@ -65156,6 +65485,7 @@ const CustomerApp = (() => {
     return d;
   }
   const chOpenItem = (nav, x) => {
+    chMem.seen(x);
     chSearch.y = window.scrollY || 0;
     chSearch.back = /\/china\/?$/.test(
       window.location.pathname + window.location.hash,
@@ -65204,9 +65534,6 @@ const CustomerApp = (() => {
                       <b className="text-[15px] font-extrabold text-red-600">
                         {money(rate > 0 ? x.price / rate : 0)}
                       </b>
-                      <span className="text-xs text-slate-500">
-                        {chYuan(x.price)}
-                      </span>
                     </span>
                   </span>
                 </button>
@@ -65360,11 +65687,21 @@ const CustomerApp = (() => {
       <section className="space-y-2.5">
         <div className="flex items-center justify-between">
           <p role="heading" aria-level={2} className="font-bold text-slate-900">
-            {tr("Products from China", "ទំនិញពីចិន", "中国商品")}
+            {tr("Popular products", "ទំនិញពេញនិយម", "热门商品")}
           </p>
           <button
             type="button"
-            onClick={() => nav(P("/china"))}
+            onClick={() => {
+              Object.assign(chSearch, {
+                q: "",
+                rows: null,
+                photo: "",
+                browse: true,
+                back: false,
+                tab: cur.id,
+              });
+              nav(P("/china"));
+            }}
             className="h-9 text-sm font-semibold text-orange-500"
           >
             {tr("View all", "មើលទាំងអស់", "查看全部")} ›
@@ -65378,9 +65715,17 @@ const CustomerApp = (() => {
     );
   }
 
-  const chSearch = { q: "", rows: null, page: 1, more: false, y: 0 }; // kept when coming back from a product
+  const chSearch = {
+    q: "",
+    rows: null,
+    page: 1,
+    more: false,
+    y: 0,
+    photo: "",
+    browse: false,
+  }; // kept when coming back from a product
   function ChinaStartPage() {
-    const { tr } = useApp();
+    const { tr, me } = useApp();
     const nav = useNavigate();
     const d = useChinaHome(true);
     const [text, setText] = useState(chSearch.q);
@@ -65388,6 +65733,9 @@ const CustomerApp = (() => {
     const [err, setErr] = useState("");
     const [help, setHelp] = useState(false);
     const [rows, setRows] = useState(chSearch.rows);
+    const inputRef = useRef(null);
+    const [words, setWords] = useState(() => chMem.get("words", me?.id) || []);
+    const seen = useMemo(() => chMem.get("seen", me?.id) || [], [me?.id]);
     const [tab, setTab] = useState(chSearch.tab || "");
     const tabs = chTabs(d, tr);
     const cur = tabs.find((t) => t.id === tab) || tabs[0];
@@ -65397,12 +65745,67 @@ const CustomerApp = (() => {
     useLayoutEffect(() => {
       window.scrollTo(0, chSearch.back ? chSearch.y : 0);
       chSearch.back = false;
-    }, []);
+      if (chSearch.focus) inputRef.current?.focus({ preventScroll: true });
+      chSearch.focus = false;
+      if (chSearch.file) byPhoto(chSearch.file);
+      chSearch.file = null;
+    }, []); // eslint-disable-line react-hooks/exhaustive-deps
     function clear() {
       setText("");
       setRows(null);
       setErr("");
-      keep({ q: "", rows: null, page: 1, more: false });
+      keep({ q: "", rows: null, page: 1, more: false, photo: "" });
+    }
+    const failText = (reason) =>
+      reason === "quota"
+        ? tr(
+            "Search is used up for today. You can still paste a product link.",
+            "ការស្វែងរកថ្ងៃនេះអស់ហើយ។ អ្នកនៅតែអាចបិទភ្ជាប់ link ទំនិញបាន។",
+            "今日搜索次数已用完，您仍可粘贴商品链接。",
+          )
+        : tr(
+            "Search is not available right now. You can still paste a product link.",
+            "ការស្វែងរកមិនដំណើរការពេលនេះទេ។ អ្នកនៅតែអាចបិទភ្ជាប់ link ទំនិញបាន។",
+            "暂时无法搜索，您仍可粘贴商品链接。",
+          );
+    async function byPhoto(file) {
+      setErr("");
+      setText("");
+      setRows(null);
+      setBusy("search");
+      keep({ q: "", rows: null, page: 1, more: false, photo: "" });
+      let res = null;
+      let pic = "";
+      try {
+        pic = await chShrink(file);
+      } catch {
+        setBusy("");
+        return setErr(
+          tr(
+            "This photo could not be opened. Try another one.",
+            "បើករូបនេះមិនបានទេ។ សូមសាករូបផ្សេង។",
+            "无法打开此图片，请换一张。",
+          ),
+        );
+      }
+      keep({ photo: pic });
+      try {
+        res = (
+          await supabase.functions.invoke("china-product", {
+            body: { action: "image", image: pic.split(",")[1] },
+          })
+        ).data;
+      } catch {
+        /* shown below */
+      }
+      if (chSearch.photo !== pic) return;
+      setBusy("");
+      if (!res?.ok) {
+        keep({ photo: "" });
+        return setErr(failText(res?.reason));
+      }
+      keep({ rows: res.items, more: false });
+      setRows(res.items);
     }
     async function paste() {
       try {
@@ -65421,12 +65824,15 @@ const CustomerApp = (() => {
         );
       }
     }
-    async function search(page) {
-      const q = page === 1 ? text.trim() : chSearch.q;
+    async function search(page, word) {
+      const q = page === 1 ? (word || text).trim() : chSearch.q;
       if (!q || busy) return;
       setErr("");
       setBusy(page === 1 ? "search" : "more");
-      if (page === 1) setRows(null);
+      if (page === 1) {
+        setRows(null);
+        keep({ photo: "" });
+      }
       let res = null;
       try {
         res = (
@@ -65443,26 +65849,21 @@ const CustomerApp = (() => {
         keep({ more: false });
         return setRows((r) => [...r]);
       }
-      if (!res?.ok)
-        return setErr(
-          res?.reason === "quota"
-            ? tr(
-                "Search is used up for today. You can still paste a product link.",
-                "ការស្វែងរកថ្ងៃនេះអស់ហើយ។ អ្នកនៅតែអាចបិទភ្ជាប់ link ទំនិញបាន។",
-                "今日搜索次数已用完，您仍可粘贴商品链接。",
-              )
-            : tr(
-                "Search is not available right now. You can still paste a product link.",
-                "ការស្វែងរកមិនដំណើរការពេលនេះទេ។ អ្នកនៅតែអាចបិទភ្ជាប់ link ទំនិញបាន។",
-                "暂时无法搜索，您仍可粘贴商品链接。",
-              ),
-        );
+      if (!res?.ok) return setErr(failText(res?.reason));
       const old = page === 1 ? [] : chSearch.rows || [];
       const next = [
         ...old,
         ...res.items.filter((x) => !old.some((o) => o.id === x.id)),
       ];
       keep({ q, rows: next, page, more: !!res.has_next && page < 10 });
+      if (page === 1 && next.length) {
+        const w = [
+          q,
+          ...words.filter((x) => x.toLowerCase() !== q.toLowerCase()),
+        ].slice(0, 10);
+        chMem.set("words", w, me?.id);
+        setWords(w);
+      }
       setRows(next);
     }
     function go() {
@@ -65499,7 +65900,11 @@ const CustomerApp = (() => {
     return (
       <>
         <Top
-          title={tr("Shop from China", "ទិញទំនិញពីចិន", "代购中国商品")}
+          title={
+            chSearch.browse && !rows
+              ? tr("Shop from China", "ទិញទំនិញពីចិន", "代购中国商品")
+              : tr("Search products", "ស្វែងរកទំនិញ", "搜索商品")
+          }
           back
           onBack={() => (rows ? clear() : nav(P()))}
           right={
@@ -65530,10 +65935,15 @@ const CustomerApp = (() => {
             }}
             className="space-y-2"
           >
-            <div className="flex items-center gap-2 h-12 rounded-xl bg-white pl-3.5 pr-1.5 shadow-[0_2px_12px_-4px_rgba(15,40,90,.12)]">
-              <Search size={18} className="shrink-0 text-slate-400" />
+            <div className={`${chPill} gap-1 pl-4 pr-1.5`}>
+              <Search
+                size={20}
+                strokeWidth={2.2}
+                className="mr-1 shrink-0 text-orange-500"
+              />
               <input
                 id="ch-link"
+                ref={inputRef}
                 value={text}
                 enterKeyHint="search"
                 autoCapitalize="off"
@@ -65567,7 +65977,8 @@ const CustomerApp = (() => {
                   <button
                     type="submit"
                     disabled={!!busy}
-                    className="h-9 shrink-0 rounded-lg bg-blue-600 px-3.5 text-sm font-semibold text-white disabled:opacity-60"
+                    className="h-10 shrink-0 rounded-full px-4 text-sm font-semibold text-white disabled:opacity-60"
+                    style={{ background: CH_ORANGE }}
                   >
                     {isLink
                       ? tr("Open", "បើក", "打开")
@@ -65575,14 +65986,16 @@ const CustomerApp = (() => {
                   </button>
                 </>
               ) : (
-                <button
-                  type="button"
-                  onClick={paste}
-                  className="h-9 shrink-0 rounded-lg bg-slate-100 px-3 text-sm font-semibold text-slate-700 inline-flex items-center gap-1.5"
-                >
-                  <Icons.ClipboardPaste size={15} />{" "}
-                  {tr("Paste", "បិទភ្ជាប់", "粘贴")}
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={paste}
+                    className="h-9 shrink-0 rounded-full bg-slate-100 px-3 text-[13px] font-semibold text-slate-700"
+                  >
+                    {tr("Paste", "បិទភ្ជាប់", "粘贴")}
+                  </button>
+                  <ChCamera onFile={byPhoto} disabled={!!busy} />
+                </>
               )}
             </div>
             {err && (
@@ -65611,6 +66024,122 @@ const CustomerApp = (() => {
               </ol>
             </Card>
           )}
+          {chSearch.photo && (busy === "search" || rows) && (
+            <div className="flex items-center gap-3 rounded-2xl bg-white p-2.5">
+              <img
+                src={chSearch.photo}
+                alt=""
+                className="h-14 w-14 rounded-xl object-cover"
+              />
+              <p className="min-w-0 flex-1 text-sm font-semibold text-slate-900">
+                {busy === "search"
+                  ? tr(
+                      "Looking for similar products…",
+                      "កំពុងរកទំនិញស្រដៀង…",
+                      "正在查找相似商品…",
+                    )
+                  : tr("Similar products", "ទំនិញស្រដៀងគ្នា", "相似商品")}
+              </p>
+              {rows && (
+                <button
+                  type="button"
+                  onClick={clear}
+                  aria-label={tr("Clear", "លុប", "清除")}
+                  className="grid h-10 w-10 place-items-center text-slate-400"
+                >
+                  <Icons.X size={18} />
+                </button>
+              )}
+            </div>
+          )}
+          {!rows && !busy && !chSearch.browse && words.length > 0 && (
+            <section>
+              <div className="flex items-center justify-between">
+                <p
+                  role="heading"
+                  aria-level={2}
+                  className="font-bold text-slate-900"
+                >
+                  {tr("Recent searches", "ធ្លាប់ស្វែងរក", "搜索历史")}
+                </p>
+                <button
+                  type="button"
+                  aria-label={tr(
+                    "Clear search history",
+                    "លុបប្រវត្តិស្វែងរក",
+                    "清除搜索历史",
+                  )}
+                  onClick={() => {
+                    chMem.set("words", [], me?.id);
+                    setWords([]);
+                  }}
+                  className="-mr-2 grid h-11 w-11 place-items-center text-slate-500"
+                >
+                  <Icons.Trash2 size={18} />
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {words.map((w) => (
+                  <button
+                    key={w}
+                    type="button"
+                    onClick={() => {
+                      setText(w);
+                      search(1, w);
+                    }}
+                    className="h-10 max-w-full truncate rounded-full border border-slate-200 bg-white px-4 text-sm text-slate-700"
+                  >
+                    {w}
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+          {!rows && !busy && !chSearch.browse && seen.length > 0 && (
+            <section>
+              <p
+                role="heading"
+                aria-level={2}
+                className="mb-2 mt-2 font-bold text-slate-900"
+              >
+                {tr("Recently viewed", "ធ្លាប់មើល", "最近浏览")}
+              </p>
+              <div className="jz-svc-row -mx-4 flex gap-2.5 overflow-x-auto px-4 pb-2">
+                {seen.map((x) => (
+                  <button
+                    key={x.id}
+                    type="button"
+                    data-haptic-soft
+                    onClick={() => chOpenItem(nav, x)}
+                    className="w-[108px] shrink-0 text-left"
+                  >
+                    <AirImg
+                      src={x.image}
+                      alt=""
+                      className="aspect-square w-full rounded-2xl"
+                      FallbackIcon={Icons.ShoppingBag}
+                    />
+                    <span className="mt-1.5 line-clamp-1 break-all text-[13px] text-slate-700">
+                      {x.title}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+          {!rows &&
+            !busy &&
+            !chSearch.browse &&
+            (words.length > 0 || seen.length > 0) &&
+            tabs.length > 0 && (
+              <p
+                role="heading"
+                aria-level={2}
+                className="pt-1 font-bold text-slate-900"
+              >
+                {tr("Recommended for you", "ណែនាំសម្រាប់អ្នក", "为您推荐")}
+              </p>
+            )}
           {busy === "search" ? (
             <ChGridSkeleton />
           ) : rows ? (
@@ -65661,9 +66190,9 @@ const CustomerApp = (() => {
     );
   }
 
-  function ChQty({ value, min = 1, onChange }) {
+  function ChQty({ value, min = 1, max = 9999, onChange }) {
     const { tr } = useApp();
-    const set = (n) => onChange(Math.min(9999, Math.max(1, n || 1)));
+    const set = (n) => onChange(Math.min(max, 9999, Math.max(1, n || 1)));
     const b =
       "w-11 h-11 grid place-items-center rounded-xl text-slate-700 active:bg-slate-200 disabled:opacity-40";
     return (
@@ -65687,6 +66216,7 @@ const CustomerApp = (() => {
         <button
           type="button"
           className={b}
+          disabled={value >= max}
           onClick={() => set(value + 1)}
           aria-label={tr("More", "បន្ថែម", "增加")}
         >
@@ -65729,6 +66259,8 @@ const CustomerApp = (() => {
         }
         if (!alive || chDraft !== d) return;
         const pv = d.preview;
+        if (!pv && res?.ok && res.product)
+          chMem.seen({ ...res.product, image: res.product.images?.[0] });
         chDraft =
           res?.ok && res.product
             ? {
@@ -65961,6 +66493,7 @@ const CustomerApp = (() => {
           variant: x.variant,
           qty: x.qty,
           unit: chLineUnit(x),
+          key: x.key,
           image: x.image,
           shop: x.shop ? `${x.platform}|${x.shop}` : x.id,
         })),
@@ -66063,17 +66596,22 @@ const CustomerApp = (() => {
                           <span>
                             <b className="text-[15px] text-red-600">
                               {unit > 0 ? money(usd(unit)) : "—"}
-                            </b>{" "}
-                            {unit > 0 && (
-                              <span className="text-xs text-slate-500">
-                                {chYuan(unit)}
-                              </span>
-                            )}
+                            </b>
                           </span>
                           <ChQty
                             value={x.qty}
+                            max={Number(x.stock) > 0 ? Number(x.stock) : 9999}
                             onChange={(q) => setQty(x.id, q)}
                           />
+                          {Number(x.stock) > 0 && x.qty >= Number(x.stock) && (
+                            <span className="w-full text-right text-xs text-red-600">
+                              {tr(
+                                `Only ${x.stock} left in stock`,
+                                `ស្តុកនៅសល់តែ ${x.stock}`,
+                                `库存仅剩 ${x.stock} 件`,
+                              )}
+                            </span>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -66193,7 +66731,7 @@ const CustomerApp = (() => {
     const [qty, setQty] = useState(d?.qty || p?.minQty || 1);
     const [name, setName] = useState(d?.name || "");
     const [variant, setVariant] = useState(d?.variant || "");
-    const [price, setPrice] = useState(d?.price || "");
+    const [price] = useState(d?.price || "");
     const [err, setErr] = useState("");
     const [openViewer, viewerNode] = useShopViewer(p?.title);
     useEffect(() => {
@@ -66290,9 +66828,6 @@ const CustomerApp = (() => {
                       <b className="text-lg font-extrabold text-red-600">
                         {money(usd(Number(price) || 0))}
                       </b>
-                      <span className="text-xs text-slate-500">
-                        {chYuan(price)}
-                      </span>
                     </p>
                   </div>
                 </div>
@@ -66336,28 +66871,6 @@ const CustomerApp = (() => {
                   onChange={(e) => setVariant(e.target.value)}
                 />
               </label>
-              {!d.listed && (
-                <label className="block text-[13px] font-semibold text-slate-700">
-                  {tr(
-                    "Price of 1 item in ¥ (if you know it)",
-                    "តម្លៃ ¥ ក្នុង 1 មុខ (បើដឹង)",
-                    "单价 ¥（如已知）",
-                  )}
-                  <input
-                    className={input}
-                    inputMode="decimal"
-                    value={price}
-                    onChange={(e) =>
-                      setPrice(
-                        e.target.value
-                          .replace(/[^\d.]/g, "")
-                          .replace(/(\..*)\./g, "$1")
-                          .slice(0, 9),
-                      )
-                    }
-                  />
-                </label>
-              )}
               <div className="flex items-center justify-between">
                 <span className="text-[13px] font-semibold text-slate-700">
                   {tr("Quantity", "ចំនួន", "数量")}
@@ -66430,14 +66943,14 @@ const CustomerApp = (() => {
           {sku || lo === hi
             ? money(usd(sku ? unit : lo))
             : `${money(usd(lo))} – ${money(usd(hi))}`}
-        </b>{" "}
-        <span className="text-sm text-slate-500">
-          {sku || lo === hi
-            ? chYuan(sku ? unit : lo)
-            : `${chYuan(lo)} – ${chYuan(hi)}`}
-        </span>
+        </b>
       </span>
     );
+    const stock =
+      sku?.stock != null && Number.isFinite(Number(sku.stock))
+        ? Number(sku.stock)
+        : null;
+    const maxQty = stock > 0 ? stock : 9999;
     const proceed = async () => {
       if (groups.length && !complete)
         return setErr(
@@ -66463,6 +66976,16 @@ const CustomerApp = (() => {
             "该规格已售罄。",
           ),
         );
+      if (qty > maxQty) {
+        if (sheet === "cart" || maxQty >= minQty) setQty(maxQty);
+        return setErr(
+          tr(
+            `Only ${maxQty} left in stock.`,
+            `ស្តុកនៅសល់តែ ${maxQty}។`,
+            `库存仅剩 ${maxQty} 件。`,
+          ),
+        );
+      }
       chDraft = {
         ...d,
         pick,
@@ -66649,8 +67172,18 @@ const CustomerApp = (() => {
                         ({tr("min", "យ៉ាងតិច", "起订")} {minQty})
                       </span>
                     )}
+                    {stock != null && (
+                      <span
+                        className={`mt-0.5 block font-normal ${stock <= 10 ? "text-red-600" : "text-slate-500"}`}
+                      >
+                        {stock > 0
+                          ? `${tr("In stock", "ស្តុកនៅសល់", "库存")}: ${stock.toLocaleString("en-US")}`
+                          : tr("Sold out", "អស់ស្តុក", "已售罄")}
+                      </span>
+                    )}
                   </span>
                   <ChQty
+                    max={maxQty}
                     value={qty}
                     min={sheet === "cart" ? 1 : minQty}
                     onChange={setQty}
@@ -66725,17 +67258,90 @@ const CustomerApp = (() => {
       const hit = want.find((c) => c && list.some((b) => b.code === c));
       setBranch(hit || (list.length === 1 ? list[0].code : ""));
     }, [list.length, addrs?.length]); // eslint-disable-line react-hooks/exhaustive-deps
-    const lines = d?.cartIds ? d.lines : d?.qty && d?.title ? [d] : [];
+    const [news, setNews] = useState(null); // lines after the last price check
+    const lines =
+      news || (d?.cartIds ? d.lines : d?.qty && d?.title ? [d] : []);
     if (!lines.length) return <Navigate to={P("/china")} replace />;
     const rate = Number(st?.rate) || 0;
     const pct = Number(st?.fee_pct) || 0;
     const r2 = (n) => Math.round(n * 100) / 100;
     const lineUsd = (x) => (rate > 0 ? r2((x.unit * x.qty) / rate) : 0);
     const goods = r2(lines.reduce((t, x) => t + lineUsd(x), 0));
-    const goodsCny = lines.reduce((t, x) => t + x.unit * x.qty, 0);
     const fee = r2((goods * pct) / 100);
     const known = lines.every((x) => x.unit > 0);
     const shops = d.cartIds ? new Set(lines.map((x) => x.shop)).size : 1;
+    const auto = !!st?.auto && known && lines.every((x) => x.key);
+    const cnShipCny = auto ? (Number(st.auto_ship_cny) || 0) * shops : 0;
+    const cnShip = rate > 0 ? r2(cnShipCny / rate) : 0;
+    // Price and stock are read again from the shop just before ordering.
+    // Returns a message when the customer must look again, "" when all is the same.
+    async function recheck() {
+      const keys = [...new Set(lines.map((x) => x.key).filter(Boolean))];
+      if (!keys.length) return "";
+      let res = null;
+      try {
+        res = (
+          await supabase.functions.invoke("china-product", {
+            body: { action: "fresh", keys },
+          })
+        ).data;
+      } catch {
+        return ""; // the database still checks the order
+      }
+      if (!res?.ok) return "";
+      let next = lines;
+      if (d.cartIds) {
+        const { data } = await supabase.rpc("china_cart_get");
+        if (!data) return "";
+        chCartSet(me.id, data);
+        next = d.cartIds.map((id, i) => {
+          const r = data.find((x) => x.id === id);
+          return r
+            ? { ...lines[i], unit: chLineUnit(r), stock: r.stock }
+            : { ...lines[i], stock: 0 };
+        });
+      } else {
+        const p = res.products?.[d.key];
+        if (!p) return "";
+        const sku = (p.skus || []).find(
+          (x) => String(x.id) === String(d.skuId),
+        );
+        next = [
+          {
+            ...lines[0],
+            unit: chUnit(p, sku, d.qty) || lines[0].unit,
+            stock: (p.skus || []).length ? (sku ? sku.stock : 0) : null,
+          },
+        ];
+      }
+      const short = next.find(
+        (x) => x.stock != null && Number(x.stock) < x.qty,
+      );
+      if (short) {
+        const nm = short.title.slice(0, 40);
+        return Number(short.stock) > 0
+          ? tr(
+              `"${nm}": only ${short.stock} left in stock. Please go back and change the quantity.`,
+              `"${nm}" ស្តុកនៅសល់តែ ${short.stock}។ សូមត្រឡប់ទៅប្តូរចំនួន។`,
+              `"${nm}" 库存仅剩 ${short.stock} 件，请返回修改数量。`,
+            )
+          : tr(
+              `"${nm}" is sold out. Please go back and choose another option.`,
+              `"${nm}" អស់ស្តុកហើយ។ សូមត្រឡប់ទៅជ្រើសជម្រើសផ្សេង។`,
+              `"${nm}" 已售罄，请返回选择其他规格。`,
+            );
+      }
+      if (next.some((x, i) => Math.abs(x.unit - lines[i].unit) > 0.001)) {
+        d.unit = d.cartIds ? d.unit : next[0].unit;
+        setNews(next);
+        return tr(
+          "The shop changed the price. Please check the new total, then order again.",
+          "ហាងបានប្តូរតម្លៃ។ សូមពិនិត្យតម្លៃសរុបថ្មី រួចចុចបញ្ជាទិញម្តងទៀត។",
+          "店铺价格已变动，请核对新的总额后再提交。",
+        );
+      }
+      return "";
+    }
     async function place() {
       if (busy) return;
       if (!branch)
@@ -66748,6 +67354,11 @@ const CustomerApp = (() => {
         );
       setBusy(true);
       setErr("");
+      const look = await recheck();
+      if (look) {
+        setBusy(false);
+        return setErr(look);
+      }
       if (d.cartIds) {
         const { data, error } = await supabase.rpc("china_cart_checkout", {
           p_ids: d.cartIds,
@@ -66932,7 +67543,6 @@ const CustomerApp = (() => {
           >
             <DetailRow
               label={tr("Products", "តម្លៃទំនិញ", "商品")}
-              sub={known ? `${chYuan(goodsCny)} ÷ ${rate}` : ""}
               value={
                 known
                   ? money(goods)
@@ -66956,23 +67566,39 @@ const CustomerApp = (() => {
                 "中国境内运费",
               )}
               value={
-                <span className="text-orange-700">
-                  {tr("Pending check", "រង់ចាំពិនិត្យ", "待核对")}
-                </span>
+                cnShip > 0 ? (
+                  money(cnShip)
+                ) : (
+                  <span className="text-orange-700">
+                    {tr("Pending check", "រង់ចាំពិនិត្យ", "待核对")}
+                  </span>
+                )
               }
             />
             <DetailRow
               strong
               label={tr("Estimated total", "សរុបប៉ាន់ស្មាន", "预计合计")}
-              value={known ? money(goods + fee) : "—"}
+              value={known ? money(goods + fee + cnShip) : "—"}
             />
           </DetailCard>
           <p className="rounded-2xl bg-orange-50 px-4 py-3 text-[13px] text-orange-700">
-            {tr(
-              "Our team checks the price, stock and China shipping first. You pay after that. Shipping to Cambodia is charged separately.",
-              "បុគ្គលិកពិនិត្យតម្លៃ ស្តុក និងថ្លៃដឹកក្នុងចិនជាមុន រួចទើបអ្នកបង់ប្រាក់។ ថ្លៃដឹកមកកម្ពុជាគិតដាច់ដោយឡែក។",
-              "我们会先核对价格、库存和中国境内运费，之后您再付款。运至柬埔寨的费用另计。",
-            )}
+            {auto && !(Number(st.auto_minutes) > 0)
+              ? tr(
+                  "You can pay right after ordering. Until you pay, our team may still correct the price or China shipping. Shipping to Cambodia is charged separately.",
+                  "អ្នកអាចបង់ប្រាក់បានភ្លាម ក្រោយបញ្ជាទិញ។ មុនពេលបង់ បុគ្គលិកអាចកែតម្លៃ ឬថ្លៃដឹកក្នុងចិនបាន។ ថ្លៃដឹកមកកម្ពុជាគិតដាច់ដោយឡែក។",
+                  "下单后即可付款。付款前，工作人员仍可更正价格或中国境内运费。运至柬埔寨的费用另计。",
+                )
+              : auto
+                ? tr(
+                    `You can pay about ${st.auto_minutes} min after ordering. Our team may still correct the price or China shipping until you pay. Shipping to Cambodia is charged separately.`,
+                    `អ្នកអាចបង់ប្រាក់បាន ប្រហែល ${st.auto_minutes} នាទីក្រោយបញ្ជាទិញ។ មុនពេលបង់ បុគ្គលិកអាចកែតម្លៃ ឬថ្លៃដឹកក្នុងចិនបាន។ ថ្លៃដឹកមកកម្ពុជាគិតដាច់ដោយឡែក។`,
+                    `下单约 ${st.auto_minutes} 分钟后即可付款。付款前，工作人员仍可更正价格或中国境内运费。运至柬埔寨的费用另计。`,
+                  )
+                : tr(
+                    "Our team checks the price, stock and China shipping first. You pay after that. Shipping to Cambodia is charged separately.",
+                    "បុគ្គលិកពិនិត្យតម្លៃ ស្តុក និងថ្លៃដឹកក្នុងចិនជាមុន រួចទើបអ្នកបង់ប្រាក់។ ថ្លៃដឹកមកកម្ពុជាគិតដាច់ដោយឡែក។",
+                    "我们会先核对价格、库存和中国境内运费，之后您再付款。运至柬埔寨的费用另计。",
+                  )}
           </p>
           {err && (
             <p role="alert" className="text-sm font-semibold text-red-600">
@@ -84719,6 +85345,19 @@ function ChinaShopSettingsPanel() {
     setCfg(data);
     emitCBToast("ok", "Shop from China", "Saved.");
   };
+  const saveAuto = async (patch) => {
+    const n = { ...cfg, ...patch };
+    setBusy(true);
+    const { data, error } = await supabase.rpc("china_shop_auto_save", {
+      p_on: !!n.auto_confirm,
+      p_minutes: Math.round(Number(n.auto_minutes) || 0),
+      p_ship_cny: Number(n.auto_ship_cny) || 0,
+    });
+    setBusy(false);
+    if (error) return emitCBToast("err", "Not saved", error.message);
+    setCfg(data);
+    emitCBToast("ok", "Shop from China", "Saved.");
+  };
   const runTest = async () => {
     setTesting(true);
     setTest(null);
@@ -84870,6 +85509,93 @@ function ChinaShopSettingsPanel() {
                     );
                   })}
                 </div>
+              )}
+            </div>
+          </div>
+          <div className={rowCls}>
+            {head(
+              "Price confirmation",
+              "When an order changes from Checking Price to Waiting Order Payment.",
+            )}
+            <div className="space-y-4">
+              <div role="radiogroup" className="grid gap-2 sm:grid-cols-2">
+                {[
+                  [
+                    true,
+                    "Automatic",
+                    "The customer can pay without waiting for staff",
+                  ],
+                  [false, "By staff", "Staff confirm every order"],
+                ].map(([k, l, t]) => (
+                  <button
+                    key={l}
+                    type="button"
+                    role="radio"
+                    aria-checked={!!cfg.auto_confirm === k}
+                    disabled={busy}
+                    onClick={() =>
+                      !!cfg.auto_confirm !== k && saveAuto({ auto_confirm: k })
+                    }
+                    className={`rounded-xl border px-4 py-3 text-left disabled:opacity-60 ${!!cfg.auto_confirm === k ? "border-blue-600 bg-blue-50" : "border-slate-200 bg-white hover:bg-slate-50"}`}
+                  >
+                    <span className="block text-sm font-bold text-slate-900">
+                      {l}
+                    </span>
+                    <span className="block text-xs text-slate-500">{t}</span>
+                  </button>
+                ))}
+              </div>
+              {cfg.auto_confirm && (
+                <>
+                  <div className="flex flex-wrap items-end gap-3">
+                    <label className="text-sm font-semibold text-slate-700">
+                      Waiting time (minutes, 0 = pay at once)
+                      <input
+                        type="number"
+                        min="0"
+                        max="1440"
+                        className={`${input} mt-1.5 block w-44`}
+                        value={cfg.auto_minutes}
+                        onChange={(e) =>
+                          setCfg({ ...cfg, auto_minutes: e.target.value })
+                        }
+                      />
+                    </label>
+                    <label className="text-sm font-semibold text-slate-700">
+                      China shipping per order (CNY)
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        className={`${input} mt-1.5 block w-52`}
+                        value={cfg.auto_ship_cny}
+                        onChange={(e) =>
+                          setCfg({ ...cfg, auto_ship_cny: e.target.value })
+                        }
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => saveAuto({})}
+                      className="h-11 rounded-xl bg-blue-600 px-5 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+                    >
+                      Save
+                    </button>
+                  </div>
+                  {!(Number(cfg.auto_ship_cny) > 0) && (
+                    <p className="text-xs font-semibold text-amber-700">
+                      China shipping is 0, so a customer who pays before staff
+                      edit the order pays no China shipping.
+                    </p>
+                  )}
+                  <p className="text-xs leading-relaxed text-slate-500">
+                    Staff can change the price and China shipping until the
+                    customer pays. Orders with details typed by the customer,
+                    options out of stock or hidden products always wait for
+                    staff.
+                  </p>
+                </>
               )}
             </div>
           </div>
@@ -85028,7 +85754,11 @@ function CnConfirmPriceModal({ row, onClose, onSaved }) {
       Number(x.unit_price_cny) > 0 ? String(x.unit_price_cny) : "",
     ),
   );
-  const [ship, setShip] = useState("");
+  const [ship, setShip] = useState(
+    Number(row.domestic_shipping_cny) > 0
+      ? String(row.domestic_shipping_cny)
+      : "",
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const rate = Number(row.cny_per_usd) || 0;
@@ -85387,15 +86117,18 @@ function CnEditModal({ open, row, onClose, onSaved }) {
           total_due_usd: totals.totalDueUsd,
         });
       }
-      const { data, error: upErr } = await supabase
-        .from("cn_orders")
-        .update(patch)
-        .eq("id", row.id)
-        .select()
-        .maybeSingle();
+      let upd = supabase.from("cn_orders").update(patch).eq("id", row.id);
+      // The customer may pay while this form is open: prices never change after that.
+      if (!moneyLocked)
+        upd = upd.or("amount_paid_usd.is.null,amount_paid_usd.eq.0");
+      const { data, error: upErr } = await upd.select().maybeSingle();
       if (upErr) throw upErr;
       if (!data)
-        throw new Error("Order was not updated. Check your permission.");
+        throw new Error(
+          moneyLocked
+            ? "Order was not updated. Check your permission."
+            : "Order was not updated. The customer may have just paid. Reload the page.",
+        );
       // Best-effort audit trail (never blocks the edit).
       const changed =
         !moneyLocked &&
@@ -90954,8 +91687,15 @@ function CnOrderDetailPage() {
                 className="h-10 px-3.5 rounded-xl bg-emerald-600 text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 hover:bg-emerald-700"
               >
                 <Icons.BadgeCheck size={16} />
-                Confirm price
+                {row.quote_auto_at ? "Confirm now" : "Confirm price"}
               </button>
+            )}
+            {quotePending && (
+              <span className="self-center text-xs text-slate-500">
+                {row.quote_auto_at
+                  ? `Automatic at ${new Date(row.quote_auto_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`
+                  : "Needs a staff check"}
+              </span>
             )}
             {quoteOpen && quotePending && (
               <CnConfirmPriceModal
@@ -145946,6 +146686,7 @@ html.cb-admin-dark .cb-app :is(.cb-card,.cb-surface,.cbx-card){background:var(--
 .jz-customer .jz-nav-pill.is-anim{transition:transform .5s cubic-bezier(.22,1.15,.36,1),width .5s cubic-bezier(.22,1.15,.36,1),opacity .2s ease;}
 @media (prefers-reduced-motion:reduce){.jz-customer .jz-nav-pill.is-anim,.jz-customer .jz-bottom-nav a svg{transition-duration:.01ms;}}
 /* Sidebar menu: scrolls normally but hides the scrollbar track/thumb. */
+.jz-svc-row{scrollbar-width:none;-webkit-overflow-scrolling:touch;}.jz-svc-row::-webkit-scrollbar{display:none;}
 .cb-nav-noscrollbar{scrollbar-width:none;-ms-overflow-style:none;-webkit-overflow-scrolling:touch;}
 .cb-nav-noscrollbar::-webkit-scrollbar{display:none;width:0;height:0;}
 /* Status chip rows (Parse Link Orders / Shipments / AIR): same look, no visible scrollbar. */
