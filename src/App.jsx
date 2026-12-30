@@ -6392,6 +6392,7 @@ const visInterval = (fn, ms) =>
 //  1.66.0 (2026-12-30) Shop from China: product details of the shop (properties + detail photos); customers no longer see the original page link
 //  1.67.0 (2026-12-30) Shop from China: 50 products per category page, more load while scrolling, up to 15 categories, hide products, prices marked "From"
 //  1.67.1 (2026-12-30) iPhone: product cards and other large tappable areas scroll freely (no haptic overlay); back-to-top no longer covers the Profile tab
+//  1.67.2 (2026-12-30) Shop from China: products are kept 24 hours, one lookup per opening, clear page (photo, price, reason, Try again) when a product cannot be loaded
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -6463,7 +6464,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.67.1";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.67.2";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -65696,6 +65697,18 @@ const CustomerApp = (() => {
   }
 
   // Loads the product behind a link / card, showing what we already know.
+  // One request per link at a time (a second one would use another lookup).
+  const chAsk = new Map();
+  const chLookup = (url) => {
+    if (!chAsk.has(url))
+      chAsk.set(
+        url,
+        supabase.functions
+          .invoke("china-product", { body: { url } })
+          .finally(() => chAsk.delete(url)),
+      );
+    return chAsk.get(url);
+  };
   function ChinaItemPage() {
     const { tr } = useApp();
     const nav = useNavigate();
@@ -65710,11 +65723,7 @@ const CustomerApp = (() => {
       (async () => {
         let res = null;
         try {
-          res = (
-            await supabase.functions.invoke("china-product", {
-              body: { url: d.text || d.link.url },
-            })
-          ).data;
+          res = (await chLookup(d.text || d.link.url)).data;
         } catch {
           /* the customer can still fill in the details */
         }
@@ -65728,6 +65737,9 @@ const CustomerApp = (() => {
                 link: { platform: res.product.platform, url: res.product.url },
               }
             : {
+                retry: d,
+                reason: res?.reason || "",
+                listed: !!pv,
                 link: res?.link || d.link,
                 name: pv?.title || "",
                 price: pv?.price ? String(pv.price) : "",
@@ -65740,7 +65752,14 @@ const CustomerApp = (() => {
       };
     }, [d]);
     if (!d) return <Navigate to={P("/china")} replace />;
-    if (!d.loading) return <ChinaItemView key={d.key || d.link.url} />;
+    const again = d.retry
+      ? () => {
+          chDraft = { ...d.retry };
+          bump((n) => n + 1);
+        }
+      : null;
+    if (!d.loading)
+      return <ChinaItemView key={d.key || d.link.url} onRetry={again} />;
     return (
       <>
         <Top
@@ -66160,7 +66179,7 @@ const CustomerApp = (() => {
       </Card>
     );
   }
-  function ChinaItemView() {
+  function ChinaItemView({ onRetry }) {
     const { tr, me } = useApp();
     const [adding, setAdding] = useState(false);
     const st = useChinaShop();
@@ -66230,35 +66249,80 @@ const CustomerApp = (() => {
           <div className="px-4 pt-4 space-y-3">
             <Card className="p-4 space-y-4">
               <p className="text-sm text-slate-600">
-                {tr(
-                  "We could not load this product automatically. Fill in the details and we will check it for you.",
-                  "យើងទាញព័ត៌មានទំនិញនេះដោយស្វ័យប្រវត្តិមិនបានទេ។ សូមបំពេញព័ត៌មាន យើងនឹងពិនិត្យជូន។",
-                  "无法自动加载该商品。请填写信息，我们会为您核对。",
-                )}
+                {d.reason === "quota"
+                  ? tr(
+                      "Options cannot be loaded right now because today's product views are used up. Write the colour and size you want, and we will check it for you.",
+                      "ឥឡូវទាញជម្រើសមិនបានទេ ព្រោះចំនួនមើលទំនិញថ្ងៃនេះអស់ហើយ។ សូមសរសេរពណ៌ និងទំហំដែលចង់បាន យើងនឹងពិនិត្យជូន។",
+                      "今日商品查看次数已用完，暂时无法加载规格。请填写想要的颜色和尺寸，我们会为您核对。",
+                    )
+                  : tr(
+                      "We could not load this product automatically. Fill in the details and we will check it for you.",
+                      "យើងទាញព័ត៌មានទំនិញនេះដោយស្វ័យប្រវត្តិមិនបានទេ។ សូមបំពេញព័ត៌មាន យើងនឹងពិនិត្យជូន។",
+                      "无法自动加载该商品。请填写信息，我们会为您核对。",
+                    )}
               </p>
-              <a
-                href={d.link.url}
-                target="_blank"
-                rel="noreferrer"
-                className="flex items-center gap-2 rounded-xl bg-slate-50 px-3.5 py-3 text-sm text-blue-600"
-              >
-                <Icons.Link size={16} className="shrink-0" />
-                <span className="truncate">
-                  {d.link.platform} · {d.link.url}
-                </span>
-              </a>
-              <label className="block text-[13px] font-semibold text-slate-700">
-                {tr("Product name", "ឈ្មោះទំនិញ", "商品名称")}
-                <input
-                  className={input}
-                  value={name}
-                  maxLength={300}
-                  onChange={(e) => {
-                    setName(e.target.value);
-                    setErr("");
-                  }}
-                />
-              </label>
+              {onRetry && d.reason !== "quota" && (
+                <button
+                  type="button"
+                  onClick={onRetry}
+                  className="-mt-2 flex h-10 items-center gap-1.5 text-sm font-semibold text-blue-600"
+                >
+                  <Icons.RefreshCw size={16} />{" "}
+                  {tr("Try again", "សាកម្តងទៀត", "重试")}
+                </button>
+              )}
+              {d.listed ? (
+                <div className="flex items-start gap-3">
+                  <AirImg
+                    src={d.image}
+                    alt=""
+                    className="h-24 w-24 rounded-xl"
+                    FallbackIcon={Icons.ShoppingBag}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[15px] font-semibold leading-snug text-slate-900 break-words line-clamp-3">
+                      {name}
+                    </p>
+                    <p className="mt-1.5 flex flex-wrap items-baseline gap-x-1.5">
+                      <span className="text-xs text-slate-500">
+                        {tr("From", "ចាប់ពី", "起")}
+                      </span>
+                      <b className="text-lg font-extrabold text-red-600">
+                        {money(usd(Number(price) || 0))}
+                      </b>
+                      <span className="text-xs text-slate-500">
+                        {chYuan(price)}
+                      </span>
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <a
+                    href={d.link.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center gap-2 rounded-xl bg-slate-50 px-3.5 py-3 text-sm text-blue-600"
+                  >
+                    <Icons.Link size={16} className="shrink-0" />
+                    <span className="truncate">
+                      {d.link.platform} · {d.link.url}
+                    </span>
+                  </a>
+                  <label className="block text-[13px] font-semibold text-slate-700">
+                    {tr("Product name", "ឈ្មោះទំនិញ", "商品名称")}
+                    <input
+                      className={input}
+                      value={name}
+                      maxLength={300}
+                      onChange={(e) => {
+                        setName(e.target.value);
+                        setErr("");
+                      }}
+                    />
+                  </label>
+                </>
+              )}
               <label className="block text-[13px] font-semibold text-slate-700">
                 {tr(
                   "Colour, size or option",
@@ -66272,26 +66336,28 @@ const CustomerApp = (() => {
                   onChange={(e) => setVariant(e.target.value)}
                 />
               </label>
-              <label className="block text-[13px] font-semibold text-slate-700">
-                {tr(
-                  "Price of 1 item in ¥ (if you know it)",
-                  "តម្លៃ ¥ ក្នុង 1 មុខ (បើដឹង)",
-                  "单价 ¥（如已知）",
-                )}
-                <input
-                  className={input}
-                  inputMode="decimal"
-                  value={price}
-                  onChange={(e) =>
-                    setPrice(
-                      e.target.value
-                        .replace(/[^\d.]/g, "")
-                        .replace(/(\..*)\./g, "$1")
-                        .slice(0, 9),
-                    )
-                  }
-                />
-              </label>
+              {!d.listed && (
+                <label className="block text-[13px] font-semibold text-slate-700">
+                  {tr(
+                    "Price of 1 item in ¥ (if you know it)",
+                    "តម្លៃ ¥ ក្នុង 1 មុខ (បើដឹង)",
+                    "单价 ¥（如已知）",
+                  )}
+                  <input
+                    className={input}
+                    inputMode="decimal"
+                    value={price}
+                    onChange={(e) =>
+                      setPrice(
+                        e.target.value
+                          .replace(/[^\d.]/g, "")
+                          .replace(/(\..*)\./g, "$1")
+                          .slice(0, 9),
+                      )
+                    }
+                  />
+                </label>
+              )}
               <div className="flex items-center justify-between">
                 <span className="text-[13px] font-semibold text-slate-700">
                   {tr("Quantity", "ចំនួន", "数量")}
