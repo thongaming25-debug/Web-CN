@@ -6411,6 +6411,10 @@ const visInterval = (fn, ms) =>
 //  1.74.1 (2026-12-30) Back-to-top button removed from the customer app
 //  1.75.0 (2026-12-30) Shop from China: colours / sizes in the words of the shop everywhere; admin order items with vendor price (CNY) and price (USD) columns
 //  1.76.0 (2026-12-30) Shop from China: choose several colours / sizes at once (photo, price, stock and − 0 + per option); cart and checkout grouped by product
+//  1.77.0 (2026-12-30) Customer app: a confirmation card after changing the password, setting / changing the PIN and signing up (light and dark)
+//  1.78.1 (2026-12-30) Shop from China cards on Home: back to the earlier design (1.78.0 icon tiles and picture upload removed)
+//  1.79.0 (2026-12-30) Shop from China product page: full-width photo, glass buttons that hide while scrolling down, recommended products; Back returns to the product before
+//  1.80.0 (2026-12-30) Shop: product page, option sheet, cart and checkout in the new design (glass buttons, whole photo visible, recommended products); photo in the option sheet fixed
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -6482,7 +6486,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.76.0";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.80.0";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -50712,6 +50716,7 @@ const CustomerApp = (() => {
       setCurrentCustomerRole(me?.customer_role);
     }, [me]);
     const [toast, setToast] = useState("");
+    const [done, setDone] = useState(null); // success card: "password" | "pin" | "pin_set" | "signup" | "signup_login"
     const say = (m) => {
       setToast(m);
       setTimeout(() => setToast(""), 1800);
@@ -51450,6 +51455,7 @@ const CustomerApp = (() => {
           : tr("Unable to save account: ", "មិនអាចរក្សាទុកគណនីបានទេ៖ ") +
               insErr.message;
       }
+      setDone("signup"); // before loadMe: the PIN screen waits until OK
       await loadMe(data.user.id);
       await Promise.all([loadShips(), loadAddrs()]);
       return null;
@@ -51940,6 +51946,8 @@ const CustomerApp = (() => {
       setPinStatus,
       pinReq,
       setPinReq,
+      done,
+      setDone,
       requestPin,
       loadPinStatus,
       addrs,
@@ -51962,6 +51970,7 @@ const CustomerApp = (() => {
           {dark && <style>{CUST_DARK_CSS}</style>}
           {children}
           <PinLayer />
+          <DoneCard />
         </div>
       </Ctx.Provider>
     );
@@ -52530,7 +52539,7 @@ const CustomerApp = (() => {
 
   // ---------- Auth ----------
   function Auth() {
-    const { login, signup, me, tr } = useApp();
+    const { login, signup, me, tr, setDone } = useApp();
     // Brand (name + logo) comes from Admin → Settings → Company Profile.
     const brand = useSystemSettings()?.company;
     const brandName = brand?.name || "Cargo Bridge";
@@ -52683,12 +52692,7 @@ const CustomerApp = (() => {
         setOverlay(null);
         if (e === "signup-needs-confirm") {
           setMode("login");
-          setNotice(
-            tr(
-              "Account created. Please log in again.",
-              "គណនីបានបង្កើត សូមចូលម្ដងទៀត។",
-            ),
-          );
+          setDone("signup_login");
         } else if (
           mode === "login" &&
           /^Incorrect phone number|មិនត្រឹមត្រូវ/.test(String(e))
@@ -55366,16 +55370,118 @@ const CustomerApp = (() => {
     );
   }
 
+  // Confirmation card after a password / PIN change or a new account. Stays
+  // until OK. On <body>, so no page, popup or keypad can cover it.
+  function DoneCard() {
+    const { done, setDone, tr, lang, dark } = useApp();
+    if (!done) return null;
+    const c = {
+      password: [
+        Icons.KeyRound,
+        tr("Change Password", "ប្តូរលេខសម្ងាត់", "修改密码"),
+        tr(
+          "Your password has been changed successfully.",
+          "លេខសម្ងាត់របស់អ្នកត្រូវបានប្តូរដោយជោគជ័យ។",
+          "您的密码已修改成功。",
+        ),
+      ],
+      pin: [
+        Icons.Lock,
+        tr("Change PIN", "ប្តូរ PIN", "修改 PIN"),
+        tr(
+          "Your payment PIN has been changed successfully.",
+          "PIN បង់ប្រាក់របស់អ្នកត្រូវបានប្តូរដោយជោគជ័យ។",
+          "您的支付 PIN 已修改成功。",
+        ),
+      ],
+      pin_set: [
+        Icons.Lock,
+        tr("Payment PIN", "PIN បង់ប្រាក់", "支付 PIN"),
+        tr(
+          "Your payment PIN has been set successfully.",
+          "PIN បង់ប្រាក់របស់អ្នកត្រូវបានកំណត់ដោយជោគជ័យ។",
+          "您的支付 PIN 已设置成功。",
+        ),
+      ],
+      signup: [
+        Icons.UserCheck,
+        tr("Registration", "ចុះឈ្មោះ", "注册"),
+        tr(
+          "Your account has been created successfully.",
+          "គណនីរបស់អ្នកត្រូវបានបង្កើតដោយជោគជ័យ។",
+          "您的账户已创建成功。",
+        ),
+      ],
+      signup_login: [
+        Icons.UserCheck,
+        tr("Registration", "ចុះឈ្មោះ", "注册"),
+        tr(
+          "Your account has been created. Please log in.",
+          "គណនីរបស់អ្នកត្រូវបានបង្កើតហើយ។ សូមចូលគណនី។",
+          "您的账户已创建，请登录。",
+        ),
+      ],
+    }[done];
+    if (!c) return null;
+    const I = c[0];
+    return createPortal(
+      <div
+        lang={lang}
+        className={`jz-customer ${lang === "km" ? "cb-km" : lang === "zh" ? "cb-zh cb-en" : "cb-en"}${dark ? " cb-cust-dark" : ""}`}
+        style={{ ...FONTS[lang], minHeight: 0, background: "transparent" }}
+      >
+        <style>{`@keyframes jzDoneIn{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:none}}@keyframes jzDoneBg{from{opacity:0}to{opacity:1}}.jz-done{animation:jzDoneBg .18s ease-out}.jz-done>div{animation:jzDoneIn .26s cubic-bezier(.22,1,.36,1)}@media (prefers-reduced-motion:reduce){.jz-done,.jz-done>div{animation:none}}`}</style>
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="jz-done-t"
+          aria-describedby="jz-done-m"
+          className="jz-done fixed inset-0 z-[10000] grid place-items-center px-10"
+          style={{ background: "rgba(0,0,0,.7)" }}
+        >
+          <div className="w-full max-w-[320px] rounded-2xl bg-white px-5 pb-5 pt-6 text-center">
+            <span className="mx-auto grid h-20 w-20 place-items-center rounded-full bg-orange-50 text-orange-500">
+              <I size={32} strokeWidth={2.2} />
+            </span>
+            <p
+              id="jz-done-t"
+              className="mt-4 text-[17px] font-semibold text-slate-900"
+            >
+              {c[1]}
+            </p>
+            <p id="jz-done-m" className="mb-6 mt-2 text-[15px] text-slate-600">
+              {c[2]}
+            </p>
+            <Btn pay autoFocus data-haptic onClick={() => setDone(null)}>
+              {tr("OK", "យល់ព្រម", "确定")}
+            </Btn>
+          </div>
+        </div>
+      </div>,
+      document.body,
+    );
+  }
+
   // Mounted once inside the provider. Shows (1) the PIN prompt when a payment
   // asks for it, or (2) the mandatory "set your PIN" screen for any customer
   // who has no PIN yet (new sign-ups, and after an admin reset).
   function PinLayer() {
-    const { me, pinStatus, setPinStatus, pinReq, setPinReq, tr, say, logout } =
-      useApp();
+    const {
+      me,
+      pinStatus,
+      setPinStatus,
+      pinReq,
+      setPinReq,
+      tr,
+      done,
+      setDone,
+      logout,
+    } = useApp();
     const [step, setStep] = useState(0);
     const [first, setFirst] = useState("");
     if (!supabase || !me || !pinStatus || pinStatus.unavailable) return null;
     if (me.must_change_password) return null; // password screen comes first
+    if (done) return null; // the success card is read first
 
     if (pinReq)
       return (
@@ -55458,7 +55564,7 @@ const CustomerApp = (() => {
             setPinStatus({ has_pin: true, locked_seconds: 0 });
             setStep(0);
             setFirst("");
-            say(tr("PIN set successfully", "បានកំណត់ PIN ដោយជោគជ័យ"));
+            setDone("pin_set");
             return null;
           }}
         />
@@ -55468,7 +55574,7 @@ const CustomerApp = (() => {
 
   // Profile → Security → Change Payment PIN (old PIN → new → confirm)
   function ChangePin() {
-    const { tr, say, pinStatus } = useApp();
+    const { tr, setDone, pinStatus } = useApp();
     const nav = useNavigate();
     const [step, setStep] = useState(0);
     const [oldPin, setOldPin] = useState("");
@@ -55525,7 +55631,7 @@ const CustomerApp = (() => {
             setStep(0);
             return pinErrText(error ? null : data, tr);
           }
-          say(tr("PIN changed successfully", "បានប្តូរ PIN ដោយជោគជ័យ"));
+          setDone("pin");
           nav(P("/profile"), { replace: true });
           return null;
         }}
@@ -55535,7 +55641,7 @@ const CustomerApp = (() => {
 
   // ---------- Change password ----------
   function ChangePassword() {
-    const { changePassword, say, me, logout, tr } = useApp();
+    const { changePassword, setDone, me, logout, tr } = useApp();
     const feat = useCustomerFeatures();
     const nav = useNavigate();
     const forced = !!me?.must_change_password;
@@ -55573,7 +55679,7 @@ const CustomerApp = (() => {
       const e = await changePassword(f.cur, f.next);
       setBusy(false);
       if (e) return setErr(e);
-      say(tr("Password changed successfully", "បានប្តូរលេខសម្ងាត់ដោយជោគជ័យ"));
+      setDone("password");
       nav(P("/profile"), { replace: true });
     };
     // Voluntary change can be switched off by an admin; a forced one never is.
@@ -65489,6 +65595,15 @@ const CustomerApp = (() => {
     );
   }
   let chDraft = null; // product being ordered (kept while the app is open)
+  // One product can open another one, so every step in the browser history
+  // remembers its own product: Back shows the product before.
+  const chPages = new Map(); // history key -> draft
+  let chPage = "";
+  let chNew = null; // product just opened, not shown yet
+  const chKeep = (v) => {
+    chDraft = v;
+    if (chPage) chPages.set(chPage, v);
+  };
   function useChinaShop() {
     const { me } = useApp();
     const [st, setSt] = useState(chStore.who === me?.id ? chStore.state : null);
@@ -65667,11 +65782,12 @@ const CustomerApp = (() => {
   }
   const chOpenItem = (nav, x) => {
     chMem.seen(x);
-    chSearch.y = window.scrollY || 0;
-    chSearch.back = /\/china\/?$/.test(
-      window.location.pathname + window.location.hash,
-    );
-    chDraft = {
+    const at = window.location.pathname + window.location.hash;
+    if (!/\/china\/item\/?$/.test(at)) {
+      chSearch.y = window.scrollY || 0;
+      chSearch.back = /\/china\/?$/.test(at);
+    }
+    chNew = chDraft = {
       link: { platform: x.platform || "1688", url: x.url },
       preview: x,
       loading: true,
@@ -66100,7 +66216,7 @@ const CustomerApp = (() => {
             "未找到淘宝、天猫或1688链接。",
           ),
         );
-      chDraft = { link, text: text.slice(0, 2000), loading: true };
+      chNew = chDraft = { link, text: text.slice(0, 2000), loading: true };
       nav(P("/china/item"));
     }
     const steps = [
@@ -66503,10 +66619,17 @@ const CustomerApp = (() => {
     const { tr } = useApp();
     const nav = useNavigate();
     const [, bump] = useState(0);
+    const { key } = useLocation();
+    if (chPages.has(key)) chDraft = chPages.get(key);
+    else if (chNew || chDraft?.link)
+      chPages.set(key, (chDraft = chNew || chDraft));
+    else chDraft = null;
+    chNew = null;
+    chPage = key;
     const d = chDraft;
     useLayoutEffect(() => {
       window.scrollTo(0, 0);
-    }, []);
+    }, [key]);
     useEffect(() => {
       if (!d?.loading) return undefined;
       let alive = true;
@@ -66521,7 +66644,7 @@ const CustomerApp = (() => {
         const pv = d.preview;
         if (!pv && res?.ok && res.product)
           chMem.seen({ ...res.product, image: res.product.images?.[0] });
-        chDraft =
+        chKeep(
           res?.ok && res.product
             ? {
                 key: res.key,
@@ -66536,7 +66659,8 @@ const CustomerApp = (() => {
                 name: pv?.title || "",
                 price: pv?.price ? String(pv.price) : "",
                 image: pv?.image || "",
-              };
+              },
+        );
         bump((n) => n + 1);
       })();
       return () => {
@@ -66546,7 +66670,7 @@ const CustomerApp = (() => {
     if (!d) return <Navigate to={P("/china")} replace />;
     const again = d.retry
       ? () => {
-          chDraft = { ...d.retry };
+          chKeep({ ...d.retry });
           bump((n) => n + 1);
         }
       : null;
@@ -66554,11 +66678,7 @@ const CustomerApp = (() => {
       return <ChinaItemView key={d.key || d.link.url} onRetry={again} />;
     return (
       <>
-        <Top
-          title={tr("Product", "ផលិតផល", "商品")}
-          back
-          onBack={() => nav(-1)}
-        />
+        <ChGlassTop />
         <div
           role="status"
           aria-label={tr("Finding product…", "កំពុងរកទំនិញ…", "正在查找…")}
@@ -66567,30 +66687,28 @@ const CustomerApp = (() => {
             <AirImg
               src={d.preview.image}
               alt=""
-              className="w-full aspect-square max-h-[46vh]"
+              className="w-full aspect-square"
               FallbackIcon={Icons.ShoppingBag}
             />
           ) : (
-            <Skeleton className="w-full aspect-square max-h-[46vh]" />
+            <Skeleton className="w-full aspect-square !rounded-none" />
           )}
-          <div className="px-4 pt-3 space-y-3">
-            <Card className="p-4 space-y-3">
-              {d.preview?.title ? (
-                <p className="text-[17px] font-semibold leading-snug break-words text-slate-900">
-                  {d.preview.title}
-                </p>
-              ) : (
-                <Skeleton className="h-6 w-3/4 rounded-lg" />
-              )}
-              <p className="flex items-center gap-2 text-sm text-slate-500">
-                <AuthSpinner size={16} />{" "}
-                {tr(
-                  "Loading options and price…",
-                  "កំពុងទាញជម្រើស និងតម្លៃ…",
-                  "正在加载规格和价格…",
-                )}
+          <div className="space-y-3 bg-white px-4 py-4">
+            {d.preview?.title ? (
+              <p className="text-base font-semibold leading-relaxed break-words text-slate-900">
+                {d.preview.title}
               </p>
-            </Card>
+            ) : (
+              <Skeleton className="h-6 w-3/4 rounded-lg" />
+            )}
+            <p className="flex items-center gap-2 text-sm text-slate-500">
+              <AuthSpinner size={16} />{" "}
+              {tr(
+                "Loading options and price…",
+                "កំពុងទាញជម្រើស និងតម្លៃ…",
+                "正在加载规格和价格…",
+              )}
+            </p>
           </div>
         </div>
       </>
@@ -66930,6 +67048,249 @@ const CustomerApp = (() => {
     );
   }
 
+  // Floating glass buttons of the product page. On <body>: pull-to-refresh
+  // moves the page, and a moved parent would drag fixed buttons along.
+  function ChFloat({ children }) {
+    const { lang, dark } = useApp();
+    return createPortal(
+      <div
+        lang={lang}
+        className={`jz-customer ${lang === "km" ? "cb-km" : lang === "zh" ? "cb-zh cb-en" : "cb-en"}${dark ? " cb-cust-dark" : ""}`}
+        style={{ ...FONTS[lang], minHeight: 0, background: "transparent" }}
+      >
+        {children}
+      </div>,
+      document.body,
+    );
+  }
+  function GlassTop({ n = 0, cart }) {
+    const { tr } = useApp();
+    const nav = useNavigate();
+    return (
+      <ChFloat>
+        <div className="jz-gl-top">
+          <button
+            type="button"
+            data-haptic
+            onClick={() => nav(-1)}
+            aria-label={tr("Back", "ត្រឡប់", "返回")}
+            className="jz-gl"
+          >
+            <Icons.ChevronLeft size={24} />
+          </button>
+          <button
+            type="button"
+            data-haptic
+            onClick={() => nav(P(cart))}
+            aria-label={`${tr("Cart", "កន្ត្រក", "购物车")}${n ? ` (${n})` : ""}`}
+            className="jz-gl"
+          >
+            <Icons.ShoppingCart size={21} />
+            {n > 0 && <em key={n}>{n > 99 ? "99+" : n}</em>}
+          </button>
+        </div>
+      </ChFloat>
+    );
+  }
+  function ChGlassTop() {
+    return <GlassTop cart="/china/cart" n={useChinaCart().rows?.length || 0} />;
+  }
+  // true while the page moves down; false again as soon as it moves up.
+  function useScrollHide() {
+    const [hide, setHide] = useState(false);
+    useEffect(() => {
+      const top = () =>
+        Math.min(
+          Math.max(0, window.scrollY || 0),
+          Math.max(
+            0,
+            document.documentElement.scrollHeight - window.innerHeight,
+          ),
+        );
+      let y = top();
+      const f = () => {
+        const n = top(); // clamped: the bounce at both ends is not a scroll
+        if (n < 60) setHide(false);
+        else if (n > y + 8) setHide(true);
+        else if (n < y - 8) setHide(false);
+        else return;
+        y = n;
+      };
+      window.addEventListener("scroll", f, { passive: true });
+      return () => window.removeEventListener("scroll", f);
+    }, []);
+    return hide;
+  }
+  function GlassDock({ search, onCart, onBuy, added, soldOut }) {
+    const { tr } = useApp();
+    const nav = useNavigate();
+    const hide = useScrollHide();
+    return (
+      <ChFloat>
+        <div
+          className={`jz-gl-dock${hide ? " is-hidden" : ""}`}
+          aria-hidden={hide || undefined}
+        >
+          <button
+            type="button"
+            data-haptic
+            onClick={() => nav(P(search))}
+            aria-label={tr("Search products", "ស្វែងរកទំនិញ", "搜索商品")}
+            className="jz-gl"
+          >
+            <Icons.Search size={22} />
+          </button>
+          <div className="jz-gl jz-gl-pill">
+            {soldOut ? (
+              <span className="flex-1 text-center text-[14.5px] font-semibold">
+                {tr("Out of stock", "អស់ស្តុក", "已售罄")}
+              </span>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  data-haptic
+                  onClick={onCart}
+                  aria-live="polite"
+                >
+                  {added ? (
+                    <Icons.Check
+                      size={20}
+                      strokeWidth={2.6}
+                      className="text-emerald-600"
+                    />
+                  ) : (
+                    <Icons.ShoppingCart size={20} className="jz-gl-c" />
+                  )}{" "}
+                  {tr("Add to cart", "ដាក់កន្ត្រក", "加入购物车")}
+                </button>
+                <i aria-hidden="true" />
+                <button type="button" data-haptic onClick={onBuy}>
+                  <Icons.ShoppingBag size={20} className="jz-gl-b" />{" "}
+                  {tr("Buy now", "ទិញឥឡូវ", "立即购买")}
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      </ChFloat>
+    );
+  }
+  // Products we already have (last search, else the same Home category), so
+  // showing them uses no lookup.
+  function ChRecommend({ p }) {
+    const nav = useNavigate();
+    const st = useChinaShop();
+    const d = useChinaHome(!!st?.enabled);
+    const rate = Number(st?.rate) || 0;
+    const list = useMemo(() => {
+      const id = String(p.id || "");
+      const has = (l) => (l || []).some((x) => String(x.id) === id);
+      const cats = d?.cats || [];
+      const from = [
+        has(chSearch.rows) && chSearch.rows,
+        cats.find((c) => has(c.items))?.items,
+        chSearch.rows,
+        cats.find((c) => c.id === chSearch.tab)?.items,
+        ...cats.map((c) => c.items),
+      ]
+        .filter(Boolean)
+        .flat();
+      const seen = new Set([id]);
+      return from
+        .filter(
+          (x) =>
+            x?.url &&
+            x.image &&
+            !seen.has(String(x.id)) &&
+            seen.add(String(x.id)),
+        )
+        .slice(0, 9);
+    }, [p.id, d]);
+    if (!list.length || !(rate > 0)) return null;
+    return (
+      <RecGrid
+        items={list.map((x) => ({
+          id: x.id,
+          image: x.image,
+          title: x.title,
+          price: x.price / rate,
+          go: () => chOpenItem(nav, x),
+        }))}
+      />
+    );
+  }
+  function RecGrid({ items }) {
+    const { tr } = useApp();
+    return (
+      <section className="mt-2 bg-white px-4 pb-4 pt-3.5">
+        <p
+          role="heading"
+          aria-level={2}
+          className="pb-3 text-[15px] font-semibold text-slate-900"
+        >
+          {tr("Recommended products", "ទំនិញណែនាំ", "推荐商品")}
+        </p>
+        <div className="grid grid-cols-3 gap-x-2.5 gap-y-4">
+          {items.map((x) => (
+            <button
+              key={x.id}
+              type="button"
+              data-haptic-soft
+              onClick={x.go}
+              className="min-w-0 text-left active:opacity-80"
+            >
+              <AirImg
+                src={x.image}
+                alt=""
+                className="aspect-square w-full rounded-[13px]"
+                FallbackIcon={Icons.ShoppingBag}
+              />
+              <span className="mt-1.5 block truncate text-[13px] text-slate-800">
+                {x.title}
+              </span>
+              <b className="block text-sm font-bold text-red-600">
+                {money(x.price)}
+              </b>
+            </button>
+          ))}
+        </div>
+      </section>
+    );
+  }
+  // Bar with the total and one main button (cart, checkout).
+  function GlassBar({ label, total, children, ...p }) {
+    return (
+      <ChFloat>
+        <div className="jz-gl-dock jz-gl-sum">
+          <div className="jz-gl jz-gl-pill">
+            <p>
+              <span>{label}</span>
+              <b key={total} className="cb-shop-tick">
+                {total}
+              </b>
+            </p>
+            <GlassMain {...p}>{children}</GlassMain>
+          </div>
+        </div>
+      </ChFloat>
+    );
+  }
+  function GlassMain({ children, loading, disabled, onClick }) {
+    return (
+      <button
+        type="button"
+        data-haptic
+        disabled={disabled || loading}
+        onClick={onClick}
+        className="jz-gl-main"
+      >
+        {loading && <AuthSpinner size={18} />}
+        {children}
+      </button>
+    );
+  }
+
   // What the shop tells about the product: properties, then its long photos.
   function ChProductDetail({ p, onOpen }) {
     const { tr } = useApp();
@@ -66941,12 +67302,13 @@ const CustomerApp = (() => {
     const btn =
       "h-11 w-full inline-flex items-center justify-center gap-1.5 text-sm font-semibold text-blue-600";
     return (
-      <Card className="overflow-hidden">
+      <section className="mt-2 overflow-hidden bg-white">
         <p
           role="heading"
           aria-level={2}
-          className="px-4 pt-4 pb-1 text-[15px] font-semibold text-slate-900"
+          className="flex items-center gap-2 px-4 pb-3 pt-3.5 text-[15px] font-semibold text-slate-900"
         >
+          <Icons.LayoutList size={19} className="shrink-0 text-slate-500" />
           {tr("Product detail", "ព័ត៌មានលម្អិតទំនិញ", "商品详情")}
         </p>
         {specs.length > 0 && (
@@ -67001,7 +67363,7 @@ const CustomerApp = (() => {
             <Icons.ChevronDown size={16} />
           </button>
         )}
-      </Card>
+      </section>
     );
   }
   function ChinaItemView({ onRetry }) {
@@ -67048,7 +67410,7 @@ const CustomerApp = (() => {
               "请输入商品名称。",
             ),
           );
-        chDraft = {
+        chKeep({
           ...d,
           name: name.trim(),
           variant: variant.trim(),
@@ -67057,7 +67419,7 @@ const CustomerApp = (() => {
           unit: Number(price) || 0,
           title: name.trim(),
           image: d.image || "",
-        };
+        });
         if (cart) {
           setAdding(true);
           const bad = await chAddToCart(chDraft, me, tr);
@@ -67284,7 +67646,7 @@ const CustomerApp = (() => {
           ),
         );
       }
-      chDraft = {
+      chKeep({
         ...d,
         pick,
         many,
@@ -67309,7 +67671,7 @@ const CustomerApp = (() => {
               stock: s.stock,
             }))
           : undefined,
-      };
+      });
       if (sheet === "cart") {
         setAdding(true);
         const bad = await chAddToCart(chDraft, me, tr);
@@ -67322,13 +67684,9 @@ const CustomerApp = (() => {
     };
     return (
       <>
-        <Top
-          title={tr("Product", "ផលិតផល", "商品")}
-          back
-          onBack={() => nav(-1)}
-          right={<ChCartButton />}
-        />
+        <ChGlassTop />
         <ShopCGallery
+          full
           images={p.images || []}
           index={img}
           onIndex={setImg}
@@ -67336,24 +67694,22 @@ const CustomerApp = (() => {
           onOpen={(i) => openViewer(p.images, i)}
         />
         {viewerNode}
-        <div className="px-4 pt-3 space-y-3">
-          <Card className="p-4">
-            <span className="inline-block rounded-md bg-orange-50 px-2 py-0.5 text-xs font-semibold text-orange-700">
-              {p.platform}
-            </span>
+        <div className="pb-28">
+          <section className="bg-white px-4 pb-3 pt-3.5">
             <p
               role="heading"
               aria-level={1}
-              className="mt-2 text-[17px] font-semibold leading-snug break-words text-slate-900"
+              className="text-base font-semibold leading-relaxed break-words text-slate-900"
             >
+              <span className="mr-2 inline-block rounded-md bg-[#d9550a] px-2 text-[12.5px] font-semibold text-white">
+                {p.platform} ·{" "}
+                {p.platform === "1688"
+                  ? tr("Wholesale", "បោះដុំ", "批发")
+                  : tr("Retail", "លក់រាយ", "零售")}
+              </span>
               {p.title}
             </p>
-            <div className="mt-2">{priceLine(true)}</div>
-          </Card>
-          <Card className="px-4 py-1">
-            {p.shop && (
-              <DetailRow label={tr("Shop", "ហាង", "店铺")} value={p.shop} />
-            )}
+            <div className="mb-1 mt-2">{priceLine(true)}</div>
             <DetailRow
               label={tr(
                 "China shipping",
@@ -67372,33 +67728,30 @@ const CustomerApp = (() => {
                 value={minQty}
               />
             )}
-          </Card>
+            {p.shop && (
+              <DetailRow label={tr("Shop", "ហាង", "店铺")} value={p.shop} />
+            )}
+          </section>
+          <ChRecommend p={p} />
           <ChProductDetail
             p={p}
             onOpen={(i) => openViewer(p.detailImages, i)}
           />
         </div>
-        <div className="jz-shop-action-bar jz-shop-action-bar--flush z-30 flex items-center gap-2.5">
-          <Btn
-            ghost
-            onClick={() => {
+        {!sheet && (
+          <GlassDock
+            search="/china"
+            onCart={() => {
               setErr("");
               setSheet("cart");
             }}
-          >
-            {tr("Add to cart", "ដាក់ក្នុងកន្ត្រក", "加入购物车")}
-          </Btn>
-          <Btn
-            data-haptic
-            onClick={() => {
+            onBuy={() => {
               setErr("");
               setQty((q) => Math.max(q, minQty));
               setSheet("buy");
             }}
-          >
-            {tr("Buy now", "ទិញឥឡូវ", "立即购买")}
-          </Btn>
-        </div>
+          />
+        )}
         {sheet && (
           <div
             className="fixed inset-0 z-[70] flex items-end justify-center"
@@ -67814,6 +68167,7 @@ const CustomerApp = (() => {
           return setErr(chErr(error, tr));
         }
         chDraft = null;
+        chPages.clear();
         chCartSet(
           me.id,
           (chCart.rows || []).filter((x) => !d.cartIds.includes(x.id)),
@@ -67866,6 +68220,7 @@ const CustomerApp = (() => {
         return setErr(chErr(error, tr));
       }
       chDraft = null;
+      chPages.clear();
       try {
         await loadCnOrders();
       } catch {
@@ -68805,7 +69160,7 @@ const CustomerApp = (() => {
   }
 
   // Swipeable photo gallery (scroll-snap) with dots; taps on thumbnails scroll to the photo.
-  function ShopCGallery({ images, index, onIndex, alt, onOpen }) {
+  function ShopCGallery({ images, index, onIndex, alt, onOpen, full }) {
     const ref = useRef(null);
     const raf = useRef(0);
     const fromSwipe = useRef(-1); // index the user's own swipe just produced
@@ -68890,13 +69245,22 @@ const CustomerApp = (() => {
           {(images.length ? images : [null]).map((u, i) => (
             <div
               key={u || "none"}
-              className="w-full shrink-0"
+              className={`w-full shrink-0 ${full ? "relative overflow-hidden" : ""}`}
               style={{ scrollSnapAlign: "center" }}
             >
+              {full && u && Math.abs(i - index) < 2 && (
+                <img
+                  src={u}
+                  alt=""
+                  aria-hidden="true"
+                  referrerPolicy="no-referrer"
+                  className="jz-gfull-bg"
+                />
+              )}
               <AirImg
                 src={u}
                 alt={i === 0 ? alt : ""}
-                className="w-full aspect-square max-h-[46vh]"
+                className={`w-full aspect-square ${full ? "jz-gfull" : "max-h-[46vh]"}`}
                 fallbackSize={56}
                 FallbackIcon={Package}
                 onClick={onOpen ? () => onOpen(i) : undefined}
@@ -68904,7 +69268,15 @@ const CustomerApp = (() => {
             </div>
           ))}
         </div>
-        {images.length > 1 && (
+        {full && images.length > 1 && (
+          <span
+            className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full px-3 py-0.5 text-[13px] font-medium"
+            style={{ background: "rgba(0,0,0,.5)", color: "#fff" }}
+          >
+            {index + 1}/{images.length}
+          </span>
+        )}
+        {!full && images.length > 1 && (
           <div
             className="absolute bottom-3 inset-x-0 flex justify-center gap-1.5 pointer-events-none"
             aria-hidden="true"
@@ -69433,6 +69805,45 @@ const CustomerApp = (() => {
     shopCCartChanged();
   }
 
+  // Other products of the shop: same category first. Uses the lists already
+  // loaded; asks the database once when the page was opened directly.
+  function ShopCRecommend({ p }) {
+    const nav = useNavigate();
+    const [list, setList] = useState(() =>
+      [...shopCache.catalog.values()].flatMap((c) => c.items || []),
+    );
+    useEffect(() => {
+      if (list.length > 1) return undefined;
+      let alive = true;
+      supabase
+        .rpc("shop_catalog", { p_sort: "featured", p_limit: 40 })
+        .then(({ data }) => alive && data?.items && setList(data.items));
+      return () => {
+        alive = false;
+      };
+    }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    const seen = new Set([p.id]);
+    const uniq = list.filter(
+      (x) => x.in_stock && !seen.has(x.id) && seen.add(x.id),
+    );
+    const show = [
+      ...uniq.filter((x) => x.category_id === p.category_id),
+      ...uniq.filter((x) => x.category_id !== p.category_id),
+    ].slice(0, 9);
+    if (!show.length) return null;
+    return (
+      <RecGrid
+        items={show.map((x) => ({
+          id: x.id,
+          image: x.image,
+          title: x.name,
+          price: x.price_from,
+          go: () => nav(P(`/shop/p/${x.id}`)),
+        }))}
+      />
+    );
+  }
+
   function ShopCProductPage() {
     useShopCss();
     const { id } = useParams();
@@ -69627,9 +70038,9 @@ const CustomerApp = (() => {
     if (loading)
       return (
         <>
-          <Top title={tr("Product", "ផលិតផល")} back />
+          <GlassTop cart="/shop/cart" n={cartN} />
           <div className="space-y-3" aria-hidden="true">
-            <Skeleton className="w-full aspect-square max-h-[46vh]" />
+            <Skeleton className="w-full aspect-square !rounded-none" />
             <div className="px-4 space-y-3">
               <Skeleton className="h-6 w-2/3 rounded-lg" />
               <Skeleton className="h-7 w-1/3 rounded-lg" delay={80} />
@@ -69653,15 +70064,27 @@ const CustomerApp = (() => {
     const minP = prices.length ? Math.min(...prices) : 0;
     const maxP = prices.length ? Math.max(...prices) : 0;
     const minV = rows.find((v) => v.final_price === minP);
+    const same = (a, b) =>
+      String(a || "")
+        .trim()
+        .toLowerCase() ===
+      String(b || "")
+        .trim()
+        .toLowerCase();
+    const about = same(p.description, p.name) ? "" : p.description;
+    const specs = [
+      [tr("Brand", "ម៉ាក", "品牌"), p.brand],
+      [tr("Category", "ប្រភេទ", "分类"), p.category_name],
+      [tr("Weight", "ទម្ងន់", "重量"), p.weight_kg ? `${p.weight_kg} kg` : ""],
+      [tr("Size", "ទំហំ", "尺寸"), p.dimensions],
+    ].filter((x) => x[1]);
+    const left = vars.reduce((t, v) => t + (v.available || 0), 0);
     return (
       <>
-        <Top
-          title={tr("Product", "ផលិតផល")}
-          back
-          right={<ShopCCartLink count={cartN} />}
-        />
+        <GlassTop cart="/shop/cart" n={cartN} />
         <div>
           <ShopCGallery
+            full
             images={images}
             index={img}
             onIndex={setImg}
@@ -69669,89 +70092,118 @@ const CustomerApp = (() => {
             onOpen={(i) => openViewer(images, i)}
           />
           {viewerNode}
-          {images.length > 1 && (
-            <div className="cb-shop-hscroll flex gap-2 overflow-x-auto px-4 pt-3">
-              {images.map((u, i) => (
-                <button
-                  key={u}
-                  onClick={() => setImg(i)}
-                  aria-label={`${i + 1}`}
-                  className={`cb-shop-press shrink-0 rounded-xl overflow-hidden border-2 ${i === img ? "border-blue-600" : "border-transparent opacity-80"}`}
-                >
-                  <AirImg src={u} alt="" className="w-14 h-14" />
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="jz-shop-product-options px-4 pt-4 pb-4 space-y-5 cb-shop-up">
-            <div>
-              {p.brand && (
-                <p className="text-xs text-slate-400 font-semibold uppercase tracking-wide">
-                  {p.brand}
+          <div className="pb-28">
+            <section className="bg-white px-4 pb-3 pt-3.5">
+              <h1 className="text-[17px] font-semibold leading-relaxed break-words text-slate-900">
+                {p.name}
+              </h1>
+              {minV && (
+                <p className="mb-1 mt-1.5 flex flex-wrap items-baseline gap-x-2">
+                  <b className="text-[22px] font-extrabold text-red-600">
+                    {minP === maxP
+                      ? money(minP)
+                      : `${money(minP)} – ${money(maxP)}`}
+                  </b>
+                  {minP === maxP && minV.unit_discount > 0 && (
+                    <s className="text-sm text-slate-500">
+                      {money(minV.unit_price)}
+                    </s>
+                  )}
                 </p>
               )}
-              <h1 className="text-xl font-bold leading-snug">{p.name}</h1>
-              {minV && (
-                <div className="mt-1 flex items-center gap-2 flex-wrap">
-                  {minP === maxP ? (
-                    <ShopCPrice
-                      big
-                      final={minV.final_price}
-                      list={minV.unit_discount > 0 ? minV.unit_price : null}
-                    />
-                  ) : (
-                    <span className="text-[22px] font-extrabold">
-                      {money(minP)} – {money(maxP)}
+              <DetailRow
+                label={tr("Stock", "ស្តុក", "库存")}
+                value={
+                  soldOut ? (
+                    <span className="text-red-600">
+                      {tr("Out of stock", "អស់ស្តុក", "已售罄")}
                     </span>
-                  )}
-                </div>
+                  ) : left <= 5 ? (
+                    <span className="text-orange-700">
+                      {tr(
+                        `Only ${left} left`,
+                        `នៅសល់តែ ${left}`,
+                        `仅剩 ${left} 件`,
+                      )}
+                    </span>
+                  ) : (
+                    tr("In stock", "មានស្តុក", "有货")
+                  )
+                }
+              />
+              {vars.length > 1 && (
+                <DetailRow
+                  label={tr("Options", "ជម្រើស", "规格")}
+                  value={
+                    <button
+                      type="button"
+                      disabled={soldOut}
+                      onClick={() => setSheet("add")}
+                      className="-my-2 inline-flex min-h-[40px] items-center gap-1 font-semibold text-orange-700"
+                    >
+                      {tr(
+                        `Choose from ${vars.length}`,
+                        `ជ្រើសពី ${vars.length}`,
+                        `${vars.length} 种可选`,
+                      )}
+                      <Icons.ChevronRight size={16} />
+                    </button>
+                  }
+                />
               )}
-            </div>
-            {p.description && (
-              <p className="text-[14px] leading-relaxed text-slate-600 whitespace-pre-line">
-                {p.description}
-              </p>
-            )}
-            {(p.weight_kg || p.dimensions) && (
-              <p className="text-xs text-slate-400">
-                {[p.weight_kg ? `${p.weight_kg} kg` : "", p.dimensions]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </p>
-            )}
-            {msg && (
-              <p
-                role="alert"
-                className="text-sm font-semibold text-red-600 cb-shop-fade"
-              >
-                {msg}
-              </p>
+              {msg && (
+                <p
+                  role="alert"
+                  className="pt-2 text-sm font-semibold text-red-600"
+                >
+                  {msg}
+                </p>
+              )}
+            </section>
+            <ShopCRecommend p={p} />
+            {(about || specs.length > 0) && (
+              <section className="mt-2 bg-white px-4 pb-4">
+                <p
+                  role="heading"
+                  aria-level={2}
+                  className="flex items-center gap-2 pb-3 pt-3.5 text-[15px] font-semibold text-slate-900"
+                >
+                  <Icons.LayoutList
+                    size={19}
+                    className="shrink-0 text-slate-500"
+                  />
+                  {tr("Product detail", "ព័ត៌មានលម្អិតទំនិញ", "商品详情")}
+                </p>
+                {specs.map(([k, v]) => (
+                  <DetailRow
+                    key={k}
+                    label={k}
+                    value={<span className="break-words">{v}</span>}
+                  />
+                ))}
+                {about && (
+                  <p className="pt-2 text-[14.5px] leading-relaxed text-slate-700 whitespace-pre-line break-words">
+                    {about}
+                  </p>
+                )}
+              </section>
             )}
           </div>
-          {/* Always-visible action bar: the buttons never scroll out of reach. */}
-          <div
-            className="jz-shop-action-bar jz-shop-action-bar--flush jz-shop-product-actions z-30 flex items-center gap-2.5"
-            style={{ bottom: 0 }}
-          >
-            <button
-              type="button"
-              disabled={soldOut}
-              onClick={() => setSheet("add")}
-              aria-live="polite"
-              className={`cb-shop-press flex-1 h-12 rounded-xl border font-semibold text-[15px] flex items-center justify-center gap-2 disabled:opacity-50 ${added ? "border-emerald-300 bg-emerald-50 text-emerald-700" : "border-blue-200 bg-white text-blue-700 active:bg-blue-50"}`}
-            >
-              {added ? <ShopCCheck /> : <Icons.ShoppingCart size={18} />}
-              {tr("Add to cart", "ដាក់ក្នុងកន្ត្រក")}
-            </button>
-            <button
-              type="button"
-              disabled={soldOut}
-              onClick={() => setSheet("buy")}
-              className="cb-shop-press flex-1 h-12 rounded-xl bg-blue-600 text-white font-semibold text-[15px] shadow-[0_8px_20px_-8px_rgba(37,99,235,.65)] disabled:opacity-50 active:bg-blue-700"
-            >
-              {tr("Buy now", "ទិញឥឡូវ")}
-            </button>
-          </div>
+          {!sheet && (
+            <GlassDock
+              search="/shop"
+              added={added}
+              soldOut={soldOut}
+              onCart={() => {
+                setMsg("");
+                setSheet("add");
+              }}
+              onBuy={() => {
+                setMsg("");
+                setSheet("buy");
+              }}
+            />
+          )}
           {sheet && (
             <div
               className="fixed inset-0 z-[70] flex items-end justify-center"
@@ -69769,21 +70221,23 @@ const CustomerApp = (() => {
                 style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
               >
                 <div className="flex items-start gap-3 px-4 pt-4 pb-3">
-                  {sel?.image ? (
-                    <AirImg
-                      src={sel.image}
-                      alt=""
-                      className="w-20 h-20 shrink-0 rounded-xl"
-                    />
-                  ) : (
-                    <div className="w-20 h-20 shrink-0 rounded-xl bg-slate-100" />
-                  )}
+                  <AirImg
+                    src={sel?.image || p.images?.[0]}
+                    alt=""
+                    className="w-20 h-20 shrink-0 rounded-xl"
+                    FallbackIcon={Package}
+                  />
                   <div className="min-w-0 flex-1">
                     <p className="text-[22px] font-extrabold text-red-600 leading-tight">
                       {minP === maxP
                         ? money(minP)
                         : `${money(minP)} – ${money(maxP)}`}
                     </p>
+                    {!(colors.length > 0 && color) && (
+                      <p className="mt-1 text-[13px] text-slate-500 line-clamp-2 break-words">
+                        {p.name}
+                      </p>
+                    )}
                     {colors.length > 0 && color && (
                       <p className="mt-1 text-[13px] text-slate-500 break-words">
                         {tr("Color", "ពណ៌")}: {color}
@@ -69838,7 +70292,7 @@ const CustomerApp = (() => {
                                 type="button"
                                 aria-pressed={active}
                                 onClick={() => pickColor(c)}
-                                className={`cb-shop-press relative shrink-0 w-[92px] overflow-hidden rounded-xl border-2 text-left ${active ? "border-blue-600" : "border-slate-200"} ${anyStock ? "" : "opacity-50"}`}
+                                className={`cb-shop-press relative shrink-0 w-[92px] overflow-hidden rounded-xl border-2 text-left ${active ? "border-orange-500" : "border-slate-200"} ${anyStock ? "" : "opacity-50"}`}
                               >
                                 {cv?.image ? (
                                   <AirImg
@@ -69850,12 +70304,12 @@ const CustomerApp = (() => {
                                   <div className="w-full aspect-square bg-slate-100" />
                                 )}
                                 {n > 0 && (
-                                  <span className="absolute top-1 right-1 min-w-[20px] h-5 px-1 rounded-full bg-red-500 text-white text-[11px] font-bold grid place-items-center">
+                                  <span className="absolute top-1 right-1 min-w-[20px] h-5 px-1 rounded-full bg-orange-500 text-white text-[11px] font-bold grid place-items-center">
                                     {n}
                                   </span>
                                 )}
                                 <span
-                                  className={`block px-2 py-1.5 text-[12px] font-semibold leading-tight line-clamp-2 min-h-[2.4rem] ${active ? "bg-blue-600 text-white" : "bg-slate-50 text-slate-700"}`}
+                                  className={`block px-2 py-1.5 text-[12px] font-semibold leading-tight line-clamp-2 min-h-[2.4rem] ${active ? "bg-orange-50 text-orange-700" : "bg-slate-50 text-slate-700"}`}
                                 >
                                   {c}
                                 </span>
@@ -69877,7 +70331,7 @@ const CustomerApp = (() => {
                                 type="button"
                                 aria-pressed={active}
                                 onClick={() => pickColor(c)}
-                                className={`cb-shop-press max-w-full flex items-center gap-2 rounded-xl border-2 pr-3 text-left text-[13px] font-semibold ${active ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-slate-50 text-slate-700"}`}
+                                className={`cb-shop-press max-w-full flex items-center gap-2 rounded-xl border-2 pr-3 text-left text-[13px] font-semibold ${active ? "border-orange-500 bg-orange-50 text-orange-700" : "border-slate-200 bg-slate-50 text-slate-700"}`}
                               >
                                 {cv?.image ? (
                                   <AirImg
@@ -69890,7 +70344,7 @@ const CustomerApp = (() => {
                                 )}
                                 <span className="py-2 break-words">{c}</span>
                                 {n > 0 && (
-                                  <span className="ml-1 min-w-[20px] h-5 px-1 rounded-full bg-red-500 text-white text-[11px] font-bold grid place-items-center">
+                                  <span className="ml-1 min-w-[20px] h-5 px-1 rounded-full bg-orange-500 text-white text-[11px] font-bold grid place-items-center">
                                     {n}
                                   </span>
                                 )}
@@ -69948,7 +70402,7 @@ const CustomerApp = (() => {
                                 </p>
                               </div>
                               <div
-                                className="flex shrink-0 items-center gap-1"
+                                className="flex shrink-0 items-center rounded-xl bg-slate-100"
                                 aria-label={tr("Quantity", "ចំនួន")}
                               >
                                 <button
@@ -69957,7 +70411,7 @@ const CustomerApp = (() => {
                                   aria-label="-"
                                   disabled={q <= 0}
                                   onClick={() => setQ(v, q - 1)}
-                                  className="cb-shop-press w-10 h-10 rounded-xl bg-slate-100 grid place-items-center disabled:opacity-40"
+                                  className="cb-shop-press w-11 h-11 rounded-xl grid place-items-center disabled:opacity-40"
                                 >
                                   <Icons.Minus size={17} />
                                 </button>
@@ -69974,7 +70428,7 @@ const CustomerApp = (() => {
                                   aria-label="+"
                                   disabled={out || q >= v.available}
                                   onClick={() => setQ(v, q + 1)}
-                                  className="cb-shop-press w-10 h-10 rounded-xl bg-slate-100 grid place-items-center disabled:opacity-40"
+                                  className="cb-shop-press w-11 h-11 rounded-xl grid place-items-center disabled:opacity-40"
                                 >
                                   <Icons.Plus size={17} />
                                 </button>
@@ -70011,7 +70465,7 @@ const CustomerApp = (() => {
                     type="button"
                     disabled={!canBuy}
                     onClick={() => add(sheet === "buy")}
-                    className="cb-shop-press h-12 w-full rounded-xl bg-blue-600 text-[15px] font-semibold text-white shadow-[0_8px_20px_-8px_rgba(37,99,235,.65)] disabled:opacity-50 active:bg-blue-700"
+                    className="jz-cta cb-shop-press h-[52px] w-full rounded-full text-[16px] font-semibold disabled:opacity-50"
                   >
                     {busy
                       ? "…"
@@ -70089,7 +70543,7 @@ const CustomerApp = (() => {
     return (
       <div className="flex flex-col" style={SHOP_C_FILL}>
         <Top title={tr("My Cart", "កន្ត្រករបស់ខ្ញុំ")} back />
-        <div className="flex-1 px-4 pt-4 space-y-3 pb-4">
+        <div className="flex-1 px-4 pt-4 space-y-3 pb-32">
           {!cart && !err && (
             <div className="space-y-3" aria-hidden="true">
               <Skeleton className="h-28 rounded-2xl" />
@@ -70131,167 +70585,173 @@ const CustomerApp = (() => {
             </p>
           )}
           {viewerNode}
-          {items.map((i, k) => (
-            <div
-              key={i.variant_id}
-              className={`cb-shop-collapse ${removing[i.variant_id] ? "closing" : ""}`}
-            >
-              <div>
+          {items.length > 0 && (
+            <Card className="px-4">
+              {items.map((i, k) => (
                 <div
-                  className="cb-shop-up"
-                  style={{ "--d": `${Math.min(k, 6) * 50}ms` }}
+                  key={i.variant_id}
+                  className={`cb-shop-collapse ${removing[i.variant_id] ? "closing" : ""}`}
                 >
-                  <Card className="p-3 flex gap-3">
-                    <AirImg
-                      src={i.image}
-                      alt={i.name}
-                      className="w-20 h-20 rounded-xl"
-                      fallbackSize={24}
-                      FallbackIcon={Package}
-                      onClick={() => openViewer([i.image], 0)}
-                    />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-[14px] font-semibold leading-snug line-clamp-2">
-                        {i.name}
-                      </p>
-                      {shopCLabel(i) && (
-                        <p className="text-xs text-slate-500">
-                          {shopCLabel(i)}
-                        </p>
-                      )}
-                      <div className="mt-1 text-[13px]">
-                        <ShopCPrice
-                          final={i.final_price}
-                          list={i.unit_discount > 0 ? i.unit_price : null}
+                  <div>
+                    <div
+                      className="cb-shop-up"
+                      style={{ "--d": `${Math.min(k, 6) * 50}ms` }}
+                    >
+                      <div
+                        className={`flex gap-3 py-4 ${k ? "border-t border-slate-100" : ""}`}
+                      >
+                        <AirImg
+                          src={i.image}
+                          alt={i.name}
+                          className="w-20 h-20 rounded-xl"
+                          fallbackSize={24}
+                          FallbackIcon={Package}
+                          onClick={() => openViewer([i.image], 0)}
                         />
-                        {i.price_changed && (
-                          <span className="ml-2 text-[11px] font-semibold text-amber-600">
-                            {tr("was", "ពីមុន")} {money(i.price_at_add)}
-                          </span>
-                        )}
-                      </div>
-                      {!i.purchasable ? (
-                        <p className="text-[12px] font-semibold text-red-600 mt-1">
-                          {tr("No longer available", "មិនមានទៀតទេ")}
-                        </p>
-                      ) : i.quantity > i.available ? (
-                        <p className="text-[12px] font-semibold text-red-600 mt-1">
-                          {i.available > 0
-                            ? tr(
-                                `Only ${i.available} left`,
-                                `នៅសល់ត្រឹម ${i.available}`,
-                              )
-                            : tr("Out of stock", "អស់ស្តុក")}
-                        </p>
-                      ) : null}
-                      <div className="mt-2 flex items-center justify-between">
-                        <div className="flex items-center gap-1">
-                          <button
-                            data-haptic
-                            aria-label="-"
-                            disabled={busy || i.quantity <= 1}
-                            onClick={() => setQty(i.variant_id, i.quantity - 1)}
-                            className="cb-shop-press w-11 h-11 rounded-xl border border-slate-200 bg-white grid place-items-center disabled:opacity-40"
-                          >
-                            <Icons.Minus size={15} />
-                          </button>
-                          <span
-                            key={i.quantity}
-                            className="cb-shop-tick w-8 text-center font-bold text-[15px]"
-                          >
-                            {i.quantity}
-                          </span>
-                          <button
-                            data-haptic
-                            aria-label="+"
-                            disabled={busy || i.quantity >= i.available}
-                            onClick={() => setQty(i.variant_id, i.quantity + 1)}
-                            className="cb-shop-press w-11 h-11 rounded-xl border border-slate-200 bg-white grid place-items-center disabled:opacity-40"
-                          >
-                            <Icons.Plus size={15} />
-                          </button>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-start gap-1">
+                            <p className="min-w-0 flex-1 text-[14.5px] font-semibold leading-snug line-clamp-2 text-slate-900">
+                              {i.name}
+                            </p>
+                            <button
+                              aria-label={tr("Remove", "ដកចេញ")}
+                              disabled={busy}
+                              onClick={() => remove(i.variant_id)}
+                              className="cb-shop-press -mr-2.5 -mt-2.5 w-11 h-11 shrink-0 grid place-items-center rounded-xl text-slate-400 active:bg-slate-100"
+                            >
+                              <Icons.Trash2 size={17} />
+                            </button>
+                          </div>
+                          {shopCLabel(i) && (
+                            <p className="text-xs text-slate-500">
+                              {shopCLabel(i)}
+                            </p>
+                          )}
+                          <div className="mt-1 text-[13px]">
+                            <ShopCPrice
+                              final={i.final_price}
+                              list={i.unit_discount > 0 ? i.unit_price : null}
+                            />
+                            {i.price_changed && (
+                              <span className="ml-2 text-[11px] font-semibold text-amber-600">
+                                {tr("was", "ពីមុន")} {money(i.price_at_add)}
+                              </span>
+                            )}
+                          </div>
+                          {!i.purchasable ? (
+                            <p className="text-[12px] font-semibold text-red-600 mt-1">
+                              {tr("No longer available", "មិនមានទៀតទេ")}
+                            </p>
+                          ) : i.quantity > i.available ? (
+                            <p className="text-[12px] font-semibold text-red-600 mt-1">
+                              {i.available > 0
+                                ? tr(
+                                    `Only ${i.available} left`,
+                                    `នៅសល់ត្រឹម ${i.available}`,
+                                  )
+                                : tr("Out of stock", "អស់ស្តុក")}
+                            </p>
+                          ) : null}
+                          <div className="mt-2 flex items-center justify-between">
+                            <div className="flex items-center rounded-xl bg-slate-100">
+                              <button
+                                data-haptic
+                                aria-label="-"
+                                disabled={busy || i.quantity <= 1}
+                                onClick={() =>
+                                  setQty(i.variant_id, i.quantity - 1)
+                                }
+                                className="cb-shop-press w-11 h-11 rounded-xl grid place-items-center disabled:opacity-40"
+                              >
+                                <Icons.Minus size={15} />
+                              </button>
+                              <span
+                                key={i.quantity}
+                                className="cb-shop-tick w-8 text-center font-bold text-[15px]"
+                              >
+                                {i.quantity}
+                              </span>
+                              <button
+                                data-haptic
+                                aria-label="+"
+                                disabled={busy || i.quantity >= i.available}
+                                onClick={() =>
+                                  setQty(i.variant_id, i.quantity + 1)
+                                }
+                                className="cb-shop-press w-11 h-11 rounded-xl grid place-items-center disabled:opacity-40"
+                              >
+                                <Icons.Plus size={15} />
+                              </button>
+                            </div>
+                            <b
+                              key={i.line_total}
+                              className="cb-shop-tick text-[16px] text-red-600"
+                            >
+                              {money(i.line_total)}
+                            </b>
+                          </div>
                         </div>
-                        <b
-                          key={i.line_total}
-                          className="cb-shop-tick text-[15px]"
-                        >
-                          {money(i.line_total)}
-                        </b>
-                        <button
-                          aria-label={tr("Remove", "ដកចេញ")}
-                          disabled={busy}
-                          onClick={() => remove(i.variant_id)}
-                          className="cb-shop-press w-11 h-11 grid place-items-center rounded-xl text-red-500 active:bg-red-50"
-                        >
-                          <Icons.Trash2 size={18} />
-                        </button>
                       </div>
                     </div>
-                  </Card>
+                  </div>
                 </div>
-              </div>
-            </div>
-          ))}
+              ))}
+            </Card>
+          )}
           {items.length > 0 && (
-            <Card className="p-4 space-y-1.5 text-[14px] cb-shop-up">
-              <div className="flex justify-between">
-                <span className="text-slate-500">
-                  {tr("Subtotal", "សរុបរង")}
-                </span>
-                <span>{money(cart.subtotal)}</span>
-              </div>
+            <DetailCard
+              Card={Card}
+              title={tr("Price Information", "ព័ត៌មានតម្លៃ", "价格信息")}
+              icon={Icons.ReceiptText}
+            >
+              <DetailRow
+                label={tr("Subtotal", "សរុបរង", "小计")}
+                value={money(cart.subtotal)}
+              />
               {cart.discount_total > 0 && (
-                <div className="flex justify-between">
-                  <span className="text-slate-500">
-                    {tr("Discount", "បញ្ចុះតម្លៃ")}
-                  </span>
-                  <span className="text-emerald-600">
-                    −{money(cart.discount_total)}
-                  </span>
-                </div>
+                <DetailRow
+                  label={tr("Discount", "បញ្ចុះតម្លៃ", "优惠")}
+                  value={
+                    <span className="text-emerald-600">
+                      −{money(cart.discount_total)}
+                    </span>
+                  }
+                />
               )}
-              <p className="pt-1 text-[12px] text-slate-400">
-                {tr(
-                  "Delivery fee is added at checkout.",
-                  "ថ្លៃដឹកនឹងបន្ថែមនៅពេលទូទាត់។",
-                )}
-              </p>
+              <DetailRow
+                label={tr("Delivery fee", "ថ្លៃដឹក", "配送费")}
+                value={
+                  <span className="text-slate-500">
+                    {tr("At checkout", "គិតពេលទូទាត់", "结算时计算")}
+                  </span>
+                }
+              />
               {cart?.has_issues && (
-                <p className="text-[12px] text-red-600">
+                <p className="pb-3 text-[13px] text-red-600">
                   {tr(
                     "Fix the items marked in red to continue.",
                     "សូមកែទំនិញដែលមានសញ្ញាក្រហម។",
                   )}
                 </p>
               )}
-            </Card>
+            </DetailCard>
           )}
         </div>
         {items.length > 0 && (
-          <div
-            className="jz-shop-action-bar jz-shop-action-bar--flush z-30 flex items-center gap-3"
-            style={{ bottom: 0 }}
+          <GlassBar
+            label={tr(
+              `Total · ${units} item${units === 1 ? "" : "s"}`,
+              `សរុប · ${units} ទំនិញ`,
+              `合计 · ${units} 件`,
+            )}
+            total={money(cart.items_total)}
+            disabled={busy || cart.has_issues}
+            onClick={goCheckout}
           >
-            <div className="shrink-0 leading-tight">
-              <p className="text-[11px] text-slate-400">
-                {tr(`Total · ${units} items`, `សរុប · ${units} ទំនិញ`)}
-              </p>
-              <p
-                key={cart.items_total}
-                className="cb-shop-tick font-extrabold text-[18px]"
-              >
-                {money(cart.items_total)}
-              </p>
-            </div>
-            <Btn disabled={busy || cart.has_issues} onClick={goCheckout}>
-              {changed
-                ? tr(
-                    "Accept new prices & checkout",
-                    "ព្រមតាមតម្លៃថ្មី ហើយទូទាត់",
-                  )
-                : tr("Checkout", "ទូទាត់")}
-            </Btn>
-          </div>
+            {changed
+              ? tr("Accept new prices", "ព្រមតាមតម្លៃថ្មី", "接受新价格")
+              : tr("Checkout", "ទូទាត់", "结算")}
+          </GlassBar>
         )}
       </div>
     );
@@ -70415,22 +70875,27 @@ const CustomerApp = (() => {
         state: { placed: true },
       });
     }
-    const opt = (m, label, sub, disabled) => (
+    const opt = (m, I, label, sub, disabled) => (
       <button
         type="button"
         disabled={disabled}
         aria-pressed={method === m}
         onClick={() => setMethod(m)}
-        className={`cb-shop-press relative flex-1 min-h-[64px] p-3 rounded-xl border-2 text-left disabled:opacity-40 ${method === m ? "border-blue-600 bg-blue-50 shadow-[0_6px_16px_-10px_rgba(37,99,235,.8)]" : "border-slate-200 bg-white active:bg-slate-50"}`}
+        className={`cb-shop-press relative flex-1 min-h-[64px] p-3 rounded-xl border-2 text-left disabled:opacity-40 ${method === m ? "border-orange-500 bg-orange-50" : "border-slate-200 bg-white active:bg-slate-50"}`}
       >
         {method === m && (
           <span
-            className="cb-shop-pop absolute right-2 top-2 w-5 h-5 rounded-full bg-blue-600 text-white grid place-items-center"
+            className="cb-shop-pop absolute right-2 top-2 w-5 h-5 rounded-full bg-orange-500 text-white grid place-items-center"
             aria-hidden="true"
           >
             <Icons.Check size={12} strokeWidth={3} />
           </span>
         )}
+        <I
+          size={22}
+          strokeWidth={1.8}
+          className={`mb-1.5 ${method === m ? "text-orange-600" : "text-slate-500"}`}
+        />
         <p className="font-semibold text-[14px]">{label}</p>
         <p className="text-[12px] text-slate-500">{sub}</p>
       </button>
@@ -70438,7 +70903,7 @@ const CustomerApp = (() => {
     return (
       <>
         <Top title={tr("Checkout", "ទូទាត់")} back />
-        <div className="jz-shop-checkout-content px-4 pt-4 space-y-3 pb-4 cb-shop-fade">
+        <div className="jz-shop-checkout-content px-4 pt-4 space-y-3 !pb-32 cb-shop-fade">
           {noMethod && (
             <p
               role="alert"
@@ -70451,18 +70916,20 @@ const CustomerApp = (() => {
             </p>
           )}
           <Card className="p-4">
-            <p className="font-bold mb-2 text-[15px]">
+            <p className="mb-3 text-[15px] font-semibold text-slate-900">
               {tr("How do you want to receive it?", "តើអ្នកចង់ទទួលដោយរបៀបណា?")}
             </p>
             <div className="flex gap-2">
               {opt(
                 "Pickup",
+                Icons.Store,
                 tr("Pickup", "មកយកផ្ទាល់"),
                 tr("Free", "ឥតគិតថ្លៃ"),
                 !cfg.pickup_configured,
               )}
               {opt(
                 "Delivery",
+                Icons.Truck,
                 tr("Delivery", "ដឹកជូនដល់ផ្ទះ"),
                 cfg.delivery_configured ? `+${money(cfg.delivery_fee)}` : "—",
                 !cfg.delivery_configured,
@@ -70544,12 +71011,9 @@ const CustomerApp = (() => {
               className="mt-3 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-[14px]"
             />
           </Card>
-          <Card className="p-4 space-y-2">
+          <Card className="divide-y divide-slate-100 px-4">
             {cart.items.map((i) => (
-              <div
-                key={i.variant_id}
-                className="flex items-center gap-3 rounded-2xl bg-slate-50 p-2.5"
-              >
+              <div key={i.variant_id} className="flex gap-3 py-4">
                 <AirImg
                   src={i.image}
                   alt={i.name}
@@ -70557,67 +71021,74 @@ const CustomerApp = (() => {
                   fallbackSize={22}
                   FallbackIcon={Package}
                 />
-                <div className="flex-1 min-w-0">
-                  <p className="text-[13px] font-semibold leading-snug line-clamp-2">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold leading-snug line-clamp-2 text-slate-900">
                     {i.name}
                   </p>
                   {shopCLabel(i) && (
-                    <p className="text-[12px] text-slate-500 truncate">
+                    <p className="mt-0.5 truncate text-[13px] text-slate-500">
                       {shopCLabel(i)}
                     </p>
                   )}
-                  <p className="mt-0.5 text-[14px] font-bold">
+                  <p className="mt-1 text-[13px] text-slate-500">
                     {money(
                       i.final_price != null
                         ? i.final_price
                         : i.line_total / Math.max(1, i.quantity),
-                    )}
+                    )}{" "}
+                    × {i.quantity}
                   </p>
                 </div>
-                <span className="shrink-0 rounded-lg bg-white px-2.5 py-1 text-[13px] font-semibold">
-                  × {i.quantity}
-                </span>
+                <b className="shrink-0 text-[15px]">{money(i.line_total)}</b>
               </div>
             ))}
-            <div className="border-t border-slate-100 pt-2 space-y-1 text-[14px]">
-              <div className="flex justify-between">
-                <span className="text-slate-500">{tr("Items", "ទំនិញ")}</span>
-                <span>{money(cart.items_total)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">
-                  {tr("Delivery fee", "ថ្លៃដឹក")}
-                </span>
-                <span>{money(fee)}</span>
-              </div>
-              <div className="flex justify-between font-bold text-[17px]">
-                <span>{tr("Total", "សរុប")}</span>
-                <span>{money(total)}</span>
-              </div>
-            </div>
           </Card>
-          <Card className="p-4 text-[13px]">
-            <div className="flex justify-between">
-              <span className="text-slate-500">
-                {tr("Wallet balance", "សមតុល្យកាបូប")}
-              </span>
-              <b>{money(bal)}</b>
-            </div>
-            {bal + 0.005 < total && (
-              <p className="mt-2 text-amber-700 bg-amber-50 rounded-lg px-3 py-2">
-                {tr(
-                  "Your balance is lower than the total. You can still place the order and pay after topping up.",
-                  "សមតុល្យរបស់អ្នកទាបជាងតម្លៃសរុប។ អ្នកអាចបញ្ជាទិញបាន ហើយបង់ក្រោយពេលបញ្ចូលទឹកប្រាក់។",
-                )}
-              </p>
-            )}
-            <p className="mt-2 text-slate-400">
-              {tr(
-                "Nothing is charged now. You pay from your wallet on the next screen.",
-                "មិនទាន់កាត់លុយឥឡូវទេ។ អ្នកបង់ពីកាបូបនៅអេក្រង់បន្ទាប់។",
-              )}
+          <DetailCard
+            Card={Card}
+            title={tr("Price Information", "ព័ត៌មានតម្លៃ", "价格信息")}
+            icon={Icons.ReceiptText}
+          >
+            <DetailRow
+              label={tr("Items", "ទំនិញ", "商品")}
+              value={money(cart.items_total)}
+            />
+            <DetailRow
+              label={tr("Delivery fee", "ថ្លៃដឹក", "配送费")}
+              value={fee > 0 ? money(fee) : tr("Free", "ឥតគិតថ្លៃ", "免费")}
+            />
+            <DetailRow
+              strong
+              label={tr("Total", "សរុប", "合计")}
+              value={money(total)}
+            />
+          </DetailCard>
+          <DetailCard
+            Card={Card}
+            title={tr("Payment", "ការបង់ប្រាក់", "付款")}
+            icon={Icons.Wallet}
+          >
+            <DetailRow
+              label={tr("Wallet balance", "សមតុល្យកាបូប", "钱包余额")}
+              value={
+                <b className={bal + 0.005 < total ? "text-red-600" : ""}>
+                  {money(bal)}
+                </b>
+              }
+            />
+            <p className="pb-4 pt-1 text-[13px] leading-relaxed text-slate-500">
+              {bal + 0.005 < total
+                ? tr(
+                    "Your balance is lower than the total. You can still place the order and pay after topping up.",
+                    "សមតុល្យរបស់អ្នកទាបជាងតម្លៃសរុប។ អ្នកអាចបញ្ជាទិញបាន ហើយបង់ក្រោយពេលបញ្ចូលទឹកប្រាក់។",
+                    "余额低于总额。您仍可下单，充值后再付款。",
+                  )
+                : tr(
+                    "Nothing is charged now. You pay from your wallet on the next screen.",
+                    "មិនទាន់កាត់លុយឥឡូវទេ។ អ្នកបង់ពីកាបូបនៅអេក្រង់បន្ទាប់។",
+                    "现在不会扣款。您将在下一页用钱包付款。",
+                  )}
             </p>
-          </Card>
+          </DetailCard>
           {belowMin && (
             <p role="alert" className="text-sm text-red-600">
               {tr(
@@ -70638,18 +71109,15 @@ const CustomerApp = (() => {
             </p>
           )}
         </div>
-        <div
-          className="jz-shop-action-bar jz-shop-action-bar--flush z-30"
-          style={{ bottom: 0 }}
+        <GlassBar
+          label={tr("Total", "សរុប", "合计")}
+          total={money(total)}
+          loading={busy}
+          disabled={noMethod || belowMin || !method}
+          onClick={place}
         >
-          <Btn
-            loading={busy}
-            disabled={noMethod || belowMin || !method}
-            onClick={place}
-          >
-            {tr("Place order", "បញ្ជាទិញ")} · {money(total)}
-          </Btn>
-        </div>
+          {tr("Place order", "បញ្ជាទិញ", "提交订单")}
+        </GlassBar>
       </>
     );
   }
@@ -147530,6 +147998,36 @@ html.cb-admin-dark .cb-app :is(.cb-card,.cb-surface,.cbx-card){background:var(--
 .jz-customer button.jz-pay-btn:active{background:#fff4ea!important;}
 .jz-customer.cb-cust-dark button.jz-pay-btn{color:#ff9a4d!important;border-color:#ff8f3a!important;}
 .jz-customer.cb-cust-dark button.jz-pay-btn:active{background:#2a1c10!important;}
+/* Glass buttons of the China product page. */
+.jz-customer{--jz-gl:rgba(255,255,255,.64);--jz-gl-e:rgba(255,255,255,.95);--jz-gl-t:#17202e;--jz-gl-b:#1f3a7a;--jz-gl-f:rgba(255,255,255,.72);}
+.jz-customer.cb-cust-dark{--jz-gl:rgba(36,36,38,.62);--jz-gl-e:rgba(255,255,255,.22);--jz-gl-t:#f5f5f5;--jz-gl-b:#8db3ff;--jz-gl-f:rgba(0,0,0,.6);}
+.jz-gl{position:relative;display:grid;place-items:center;flex:none;border-radius:999px;background:var(--jz-gl);border:1px solid var(--jz-gl-e);color:var(--jz-gl-t);-webkit-backdrop-filter:blur(14px) saturate(180%);backdrop-filter:blur(14px) saturate(180%);box-shadow:0 8px 24px -8px rgba(0,0,0,.3),inset 0 1.5px 1px var(--jz-gl-e);}
+button.jz-gl:active{transform:scale(.94);}
+.jz-gl em{position:absolute;top:-4px;right:-4px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:#dc2626;color:#fff;font:700 11px/20px Poppins,sans-serif;text-align:center;}
+.jz-gl-top{position:fixed;z-index:40;top:0;left:0;right:0;max-width:448px;margin:0 auto;padding:calc(max(12px,env(safe-area-inset-top) + 6px)) 14px 0;display:flex;justify-content:space-between;pointer-events:none;}
+.jz-gl-top::before{content:"";position:absolute;inset:0 0 auto;height:env(safe-area-inset-top);background:linear-gradient(var(--jz-gl-f),transparent);}
+.jz-gl-top .jz-gl{width:46px;height:46px;pointer-events:auto;}
+.jz-gl-dock{position:fixed;z-index:40;left:0;right:0;bottom:0;max-width:448px;margin:0 auto;padding:44px 14px calc(14px + env(safe-area-inset-bottom));display:flex;gap:9px;pointer-events:none;transition:transform .32s cubic-bezier(.22,1,.36,1),opacity .2s ease,visibility 0s;}
+.jz-gl-dock::before{content:"";position:absolute;inset:0;background:linear-gradient(transparent,var(--jz-gl-f));z-index:-1;}
+.jz-gl-dock.is-hidden{transform:translate3d(0,110%,0);opacity:0;visibility:hidden;transition:transform .32s cubic-bezier(.4,0,1,1),opacity .28s ease,visibility 0s .32s;}
+.jz-gl-dock .jz-gl{height:58px;min-width:58px;pointer-events:auto;}
+.jz-gl-dock .jz-gl-pill{flex:1;display:flex;align-items:center;min-width:0;}
+.jz-gl-pill button{flex:1;min-width:0;height:100%;padding:0 8px;display:flex;align-items:center;justify-content:center;gap:7px;border-radius:999px;font-size:14.5px;font-weight:600;color:var(--jz-gl-t);}
+.jz-gl-pill button:active{background:rgba(128,128,128,.16);}
+.jz-gl-pill button svg{flex:none;}
+.jz-gl-pill i{width:1px;height:28px;background:rgba(120,125,135,.38);}
+.jz-gl-sum .jz-gl-pill{height:66px;padding:7px 7px 7px 22px;gap:12px;}
+.jz-gl-sum p{flex:none;line-height:1.3;}.jz-gl-sum p span{display:block;font-size:12px;opacity:.75;}.jz-gl-sum p b{display:block;font-size:19px;font-weight:800;}
+.jz-customer button.jz-cta{background:linear-gradient(180deg,#e2620f,#c94d06);color:#fff;box-shadow:0 8px 18px -8px rgba(201,77,6,.8);}
+.jz-customer.cb-cust-dark .text-orange-700{color:#ff9d52;}
+.jz-gl-pill button.jz-gl-main{background:linear-gradient(180deg,#e2620f,#c94d06);color:#fff;font-size:16px;box-shadow:0 8px 18px -8px rgba(201,77,6,.8);}
+.jz-gl-pill button.jz-gl-main:active{filter:brightness(.93);}.jz-gl-pill button.jz-gl-main:disabled{opacity:.5;}
+.jz-gfull{background:transparent!important;}.jz-gfull img{object-fit:contain!important;}
+.jz-gfull-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scale(1.25);filter:blur(26px) saturate(1.2);}
+.jz-gl-c{color:var(--jz-c-brand);}.jz-gl-b{color:var(--jz-gl-b);}
+.jz-gl:focus-visible,.jz-gl-pill button:focus-visible{outline:3px solid #60a5fa;outline-offset:2px;}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.jz-customer{--jz-gl:rgba(255,255,255,.95);}.jz-customer.cb-cust-dark{--jz-gl:rgba(36,36,38,.95);}}
+@media (prefers-reduced-motion:reduce){.jz-gl-dock,.jz-gl-dock.is-hidden{transition:none;}}
 .jz-svc-row{scrollbar-width:none;-webkit-overflow-scrolling:touch;}.jz-svc-row::-webkit-scrollbar{display:none;}
 .cb-nav-noscrollbar{scrollbar-width:none;-ms-overflow-style:none;-webkit-overflow-scrolling:touch;}
 .cb-nav-noscrollbar::-webkit-scrollbar{display:none;width:0;height:0;}
