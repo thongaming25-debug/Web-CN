@@ -6383,6 +6383,14 @@ const visInterval = (fn, ms) =>
 //  1.61.0 (2026-12-29) Role Management: new Page access table (open page, own Referral / all customers per page, show or hide summary cards, shipping fee, phone number, export); own / all is enforced by the database; Shipment Lookup finds phones typed as 069…, 69… or +855
 //  1.62.0 (2026-12-29) Role Management: Report access for Business Overview (open and Export per report; Order Sale Shipment / Parse Link and Aging can each show own Referral or all customers); company-wide reports stay closed for own-Referral roles unless switched on here
 //  1.62.1 (2026-12-29) Page access: Customer detail can show all customers to an own-Referral role (a customer found in Shipment Lookup opens with orders, wallet and shop history); the Customers list stays on own Referral
+//  1.63.0 (2026-12-30) Shop from China (phase 1): customers paste a Taobao/1688 link, order lands in Parse Link Orders as Checking Price, staff confirm the price before the customer can pay; System Settings → Shop from China
+//  1.63.1 (2026-12-30) Shop from China: product data now comes from HIOBuy (one key: HIOBUY_API_KEY)
+//  1.64.0 (2026-12-30) Products from China under the Home banner, View all with categories and 1688 search; System Settings → Shop from China → Home products
+//  1.64.1 (2026-12-30) Fix: leaving a China product page could crash; search results keep their place
+//  1.64.2 (2026-12-30) Shop from China orders: product photo opens large in the order detail; chosen colour / size shown clearly with the Chinese words
+//  1.65.0 (2026-12-30) Shop from China cart: add several products / colours, checkout together (one order per shop); staff confirm the price of each product
+//  1.66.0 (2026-12-30) Shop from China: product details of the shop (properties + detail photos); customers no longer see the original page link
+//  1.67.0 (2026-12-30) Shop from China: 50 products per category page, more load while scrolling, up to 15 categories, hide products, prices marked "From"
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -6454,7 +6462,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.62.1";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.67.0";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -19247,6 +19255,7 @@ const NOT_SUCCESS_RE =
 const STATUS_NEUTRAL_CLASS = "bg-slate-100 text-slate-600";
 // Labels that exist only in the Parse Link order flow (not shared with another module).
 const CN_ONLY_STATUSES = new Set([
+  "Checking Price",
   "Waiting Order Payment",
   "Approve Purchase",
   "Purchased",
@@ -20982,6 +20991,7 @@ const ADMIN_KM_EXTRA = {
   "Shipping to Branch": "កំពុងដឹកទៅសាខា",
   "Complete Order": "បញ្ចប់ការបញ្ជាទិញ",
   "Refund Order": "សងប្រាក់ការបញ្ជាទិញ",
+  "Checking Price": "កំពុងពិនិត្យតម្លៃ",
   "Approve Purchase": "បានយល់ព្រមបញ្ជាទិញ",
   Arrived: "បានមកដល់",
   Completed: "បានបញ្ចប់",
@@ -22530,6 +22540,7 @@ const ADMIN_ZH_ALL = {
   "Shipping to Branch": "运往分店",
   "Complete Order": "订单完成",
   "Refund Order": "订单退款",
+  "Checking Price": "核对价格中",
   "Approve Purchase": "批准采购",
   Arrived: "已到达",
   Delivery: "派送",
@@ -34500,11 +34511,13 @@ function CustomerChatPage() {
   }, [loadCanned]);
   async function addCanned() {
     if (!cTitle.trim() || !cBody.trim()) return;
-    const { error } = await supabase.from("support_canned").insert({
-      title: cTitle.trim(),
-      body: cBody.trim(),
-      sort: canned.length + 10,
-    });
+    const { error } = await supabase
+      .from("support_canned")
+      .insert({
+        title: cTitle.trim(),
+        body: cBody.trim(),
+        sort: canned.length + 10,
+      });
     if (error) return emitCBToast("err", "Could not save", error.message);
     setCTitle("");
     setCBody("");
@@ -50324,6 +50337,7 @@ const CustomerApp = (() => {
 
   // [English, Khmer] — one language is shown at a time (never mixed).
   const STATUS_TX = {
+    "Checking Price": ["Checking Price", "កំពុងពិនិត្យតម្លៃ", "核对价格中"],
     Processing: ["Processing", "កំពុងរៀបចំ"],
     "Customs Inspection": ["Customs Inspection", "កំពុងត្រួតពិនិត្យគយ"],
     "In Transit": ["In Transit", "កំពុងដឹកជញ្ជូន"],
@@ -50780,7 +50794,7 @@ const CustomerApp = (() => {
       const { data, error } = await supabase
         .from("cn_orders")
         .select(
-          "id,order_id,customer_id,order_type,product_name,product_url,shop_name,platform,variant,quantity,total_due_usd,amount_paid_usd,payment_status,payment_method,status,customs_inspection_at,created_at,updated_at,cn_order_items,pricing_mode,unit_price_cny,unit_price_usd,cny_per_usd",
+          "id,order_id,customer_id,order_type,product_name,product_url,shop_name,platform,variant,quantity,total_due_usd,amount_paid_usd,payment_status,payment_method,status,customs_inspection_at,created_at,updated_at,cn_order_items,pricing_mode,unit_price_cny,unit_price_usd,cny_per_usd,source,quote_status,quote_est_usd,product_image_url",
         )
         .eq("customer_id", customerId)
         .order("created_at", { ascending: false })
@@ -53725,6 +53739,7 @@ const CustomerApp = (() => {
     // China warehouse, change password / PIN) are detail pages too: no dock.
     const hideNav =
       /\/shop\/(p\/[^/]+|cart|checkout|orders\/[^/]+)\/?$/.test(pathname) ||
+      /\/customer\/china(\/|$)/.test(pathname) ||
       /\/(shipments|cn-orders)\/[^/]+\/?$/.test(pathname) ||
       /\/(wallet(\/[^/]+)?|points|addresses|notifications(\/[^/]+){0,2}|warehouse|chat|change-password|change-pin|search-tracking|profile\/(settings|help))\/?$/.test(
         pathname,
@@ -54667,6 +54682,7 @@ const CustomerApp = (() => {
                   </div>
                 </div>
               )}
+              {feat("tab_cn_orders") && <ChinaEntryCard />}
               {(feat("wallet") || (loyalty.on && loyalty.data)) && (
                 <Card className="divide-y divide-slate-100 overflow-hidden">
                   {feat("wallet") && (
@@ -54740,6 +54756,7 @@ const CustomerApp = (() => {
                     : tr("View details", "មើលព័ត៌មានលម្អិត")
                 }
               />
+              {feat("tab_cn_orders") && <ChinaHomeSection />}
               {feat("home_recent") && (
                 <section>
                   <div className="flex justify-between items-center mb-2.5">
@@ -63684,6 +63701,12 @@ const CustomerApp = (() => {
   const CN_TABS = [
     ["All", "All", "ទាំងអស់", null],
     // Unpaid orders (customer must pay from Wallet) - shown with a red count.
+    [
+      "Checking Price",
+      "Checking Price",
+      "កំពុងពិនិត្យតម្លៃ",
+      ["Checking Price"],
+    ],
     ["Waiting Payment", "Waiting Payment", "រង់ចាំបង់ប្រាក់", "pay"],
     // Waiting Order Payment and Approve Purchase remain Staff/Admin workflow
     // tabs only. Customer tabs begin at Purchased to match the customer-facing
@@ -63885,6 +63908,7 @@ const CustomerApp = (() => {
       <>
         <Top title={tr("My Parse Link Orders", "ការបញ្ជាទិញពីចិនរបស់ខ្ញុំ")} />
         <div className="px-4 pt-4 space-y-3">
+          <ChinaEntryCard />
           <ListSearch
             value={q}
             onChange={setQ}
@@ -64059,7 +64083,11 @@ const CustomerApp = (() => {
                         <span
                           className={`text-sm font-bold ${cnNeedsCustomerWalletPayment(r) ? "text-red-600" : "text-slate-900"}`}
                         >
-                          {money(r.total_due_usd)}
+                          {cnOrderTableStatus(r) === "Checking Price"
+                            ? Number(r.quote_est_usd) > 0
+                              ? `≈ ${money(r.quote_est_usd)}`
+                              : "—"
+                            : money(r.total_due_usd)}
                         </span>
                       )}
                     </div>
@@ -64147,7 +64175,7 @@ const CustomerApp = (() => {
       const { data } = await supabase
         .from("cn_orders")
         .select(
-          "id,order_id,order_type,product_name,product_url,shop_name,platform,variant,quantity,total_due_usd,amount_paid_usd,payment_status,payment_method,paid_at,status,customs_inspection_at,created_at,updated_at,cn_order_items,pricing_mode,unit_price_cny,unit_price_usd,cny_per_usd",
+          "id,order_id,order_type,product_name,product_url,shop_name,platform,variant,quantity,total_due_usd,amount_paid_usd,payment_status,payment_method,paid_at,status,customs_inspection_at,created_at,updated_at,cn_order_items,pricing_mode,unit_price_cny,unit_price_usd,cny_per_usd,source,quote_status,quote_est_usd,product_image_url",
         )
         .eq("customer_id", me.id)
         .eq("order_id", id)
@@ -64162,7 +64190,7 @@ const CustomerApp = (() => {
           const { data: ex } = await supabase
             .from("cn_orders")
             .select(
-              "domestic_shipping_usd,service_fee_usd,additional_services_total_usd",
+              "domestic_shipping_usd,domestic_shipping_cny,service_fee_usd,additional_services_total_usd",
             )
             .eq("id", data.id)
             .maybeSingle();
@@ -64456,10 +64484,19 @@ const CustomerApp = (() => {
 
     // ---- one combined price summary (goods + fees + shipping) ----
     const r2c = (v) => Math.round((Number(v) || 0) * 100) / 100;
-    const priceDom = Number(priceExtra?.domestic_shipping_usd) || 0;
+    const quotePending = cnOrderTableStatus(row) === "Checking Price";
+    const priceDom =
+      Number(priceExtra?.domestic_shipping_usd) ||
+      (row.pricing_mode === "cny" && Number(row.cny_per_usd) > 0
+        ? r2c(
+            (Number(priceExtra?.domestic_shipping_cny) || 0) /
+              Number(row.cny_per_usd),
+          )
+        : 0);
     const priceSvc = Number(priceExtra?.service_fee_usd) || 0;
     const priceAddl = Number(priceExtra?.additional_services_total_usd) || 0;
-    const orderTotalUsd = Number(row.total_due_usd) || 0;
+    const orderTotalUsd =
+      Number(quotePending ? row.quote_est_usd : row.total_due_usd) || 0;
     const priceGoods = Math.max(
       0,
       r2c(orderTotalUsd - priceDom - priceSvc - priceAddl),
@@ -64546,6 +64583,19 @@ const CustomerApp = (() => {
             </div>
           </Card>
 
+          {quotePending && (
+            <p
+              role="status"
+              className="rounded-2xl bg-teal-50 px-4 py-3 text-sm text-teal-700"
+            >
+              {tr(
+                "We are checking the price, stock and China shipping. You can pay here after we confirm.",
+                "យើងកំពុងពិនិត្យតម្លៃ ស្តុក និងថ្លៃដឹកក្នុងចិន។ អ្នកអាចបង់ប្រាក់នៅទីនេះ ក្រោយយើងបញ្ជាក់។",
+                "我们正在核对价格、库存和中国境内运费。确认后您可在此付款。",
+              )}
+            </p>
+          )}
+
           <CustomerWarehouseCard
             code={khBranch}
             branches={branches}
@@ -64557,7 +64607,7 @@ const CustomerApp = (() => {
 
           <CnProductInfoCard
             row={row}
-            images={cnImages}
+            images={cnShopPhotos(row, cnImages)}
             loading={cnImagesLoading}
             tr={tr}
             Card={Card}
@@ -64620,10 +64670,14 @@ const CustomerApp = (() => {
                     label={`${tr("Product price", "តម្លៃទំនិញ")} (${priceQty})`}
                     value={money(priceGoods)}
                   />
-                  {priceDom > 0 && (
+                  {(priceDom > 0 || quotePending) && (
                     <DetailRow
                       label={tr("China shipping", "ថ្លៃដឹកក្នុងប្រទេសចិន")}
-                      value={money(priceDom)}
+                      value={
+                        quotePending
+                          ? tr("Pending check", "រង់ចាំពិនិត្យ", "待核对")
+                          : money(priceDom)
+                      }
                     />
                   )}
                   {priceAddl > 0 && (
@@ -64651,8 +64705,12 @@ const CustomerApp = (() => {
               )}
               <DetailRow
                 strong
-                label={tr("Grand Total", "សរុបទាំងអស់")}
-                value={money(priceGrand)}
+                label={
+                  quotePending
+                    ? tr("Estimated total", "សរុបប៉ាន់ស្មាន", "预计合计")
+                    : tr("Grand Total", "សរុបទាំងអស់")
+                }
+                value={quotePending && !orderTotalUsd ? "—" : money(priceGrand)}
               />
               {pricePaid > 0.005 && priceRemain > 0.005 && !priceVoid && (
                 <DetailRow
@@ -64662,183 +64720,188 @@ const CustomerApp = (() => {
               )}
             </DetailCard>
           )}
-          {(row.order_type !== "direct" || shipFees.length > 0) && (
-            <DetailCard
-              Card={Card}
-              title={tr("Payment Information", "ព័ត៌មានបង់ប្រាក់")}
-              icon={Icons.Wallet}
-            >
-              {row.order_type !== "direct" && (
-                <>
-                  <DetailRow
-                    strong
-                    label={tr("Product order", "ថ្លៃទំនិញ")}
-                    sub={
-                      cnIsCancelledUnpaid(row)
-                        ? tr("Order cancelled", "Order បានបោះបង់")
-                        : [
-                            !waitingPayment &&
-                              Number(row.amount_paid_usd || 0) > 0 &&
-                              row.paid_at &&
-                              formatDbTimestamp(row.paid_at),
-                            !waitingPayment && row.payment_method,
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")
-                    }
-                    value={
-                      cnIsCancelledUnpaid(row) ? (
-                        money(row.total_due_usd)
-                      ) : (
-                        <DetailPay
-                          amount={row.total_due_usd}
-                          state={
-                            priceVoid
-                              ? "refunded"
-                              : String(
-                                    row.payment_status || "",
-                                  ).toLowerCase() === "paid" ||
-                                  (Number(row.total_due_usd) > 0 &&
-                                    cnOutstanding <= 0.005)
-                                ? "paid"
-                                : waitingPayment
-                                  ? "due"
-                                  : "wait"
-                          }
-                          tr={tr}
-                        />
-                      )
-                    }
-                  />
-                  <div className="jz-dx">
-                    {!priceVoid &&
-                      Number(row.amount_paid_usd || 0) > 0.005 &&
-                      cnOutstanding > 0.005 && (
-                        <p className="text-xs text-slate-500">
-                          {tr("Paid", "បានបង់")}: {money(row.amount_paid_usd)}
-                        </p>
-                      )}
-                    {waitingPayment && (
-                      <div className="space-y-1 text-sm">
-                        <div className="flex justify-between gap-3">
-                          <span className="text-slate-500">
-                            {tr("Amount due", "ទឹកប្រាក់ត្រូវបង់")}
-                          </span>
-                          <b className="text-red-600">{money(cnOutstanding)}</b>
-                        </div>
-                        <div className="flex justify-between gap-3">
-                          <span className="text-slate-500">
-                            {tr("My wallet", "កាបូបរបស់ខ្ញុំ")}
-                          </span>
-                          <b className={walletCanPay ? "" : "text-red-600"}>
-                            {money(wallet?.balance || 0)}
-                          </b>
-                        </div>
-                      </div>
-                    )}
-                    {waitingPayment && canPayCnOrder && (
-                      <>
-                        {!walletCanPay && (
-                          <p className="mt-3 rounded-xl bg-amber-50 text-amber-700 text-xs px-3 py-2.5">
-                            {tr(
-                              `Your wallet balance is not enough. You need ${money(cnOutstanding - Number(wallet?.balance || 0))} more — please top up your wallet with our staff, then come back to pay.`,
-                              `សមតុល្យកាបូបរបស់អ្នកមិនគ្រប់គ្រាន់ទេ។ អ្នកត្រូវការបន្ថែម ${money(cnOutstanding - Number(wallet?.balance || 0))} — សូមបញ្ចូលទឹកប្រាក់ក្នុងកាបូបជាមួយបុគ្គលិក រួចត្រឡប់មកបង់ម្តងទៀត។`,
-                            )}
-                          </p>
-                        )}
-                        {walletPayError && (
-                          <p
-                            role="alert"
-                            className="mt-2 text-xs font-semibold text-red-600"
-                          >
-                            {walletPayError}
-                          </p>
-                        )}
-                      </>
-                    )}
-                    {waitingPayment && !canPayCnOrder && (
-                      <p className="mt-3 rounded-xl bg-slate-50 text-slate-600 text-xs px-3 py-2.5">
-                        {tr(
-                          "Wallet payment for Parse Link orders is currently disabled. Please contact staff for assistance.",
-                          "ការបង់ប្រាក់ Parse Link Order ពី Wallet ត្រូវបានបិទ។ សូមទាក់ទងបុគ្គលិកសម្រាប់ជំនួយ។",
-                        )}
-                      </p>
-                    )}
-                  </div>
-                </>
-              )}
-              {shipFees.map((r) => {
-                const canPay =
-                  Number(wallet?.balance || 0) + 0.005 >= r.fee.due;
-                return (
-                  <React.Fragment key={r.tk}>
+          {!quotePending &&
+            (row.order_type !== "direct" || shipFees.length > 0) && (
+              <DetailCard
+                Card={Card}
+                title={tr("Payment Information", "ព័ត៌មានបង់ប្រាក់")}
+                icon={Icons.Wallet}
+              >
+                {row.order_type !== "direct" && (
+                  <>
                     <DetailRow
                       strong
-                      label={tr("Shipping Fee", "ថ្លៃដឹកជញ្ជូន")}
-                      sub={r.tk}
+                      label={tr("Product order", "ថ្លៃទំនិញ")}
+                      sub={
+                        cnIsCancelledUnpaid(row)
+                          ? tr("Order cancelled", "Order បានបោះបង់")
+                          : [
+                              !waitingPayment &&
+                                Number(row.amount_paid_usd || 0) > 0 &&
+                                row.paid_at &&
+                                formatDbTimestamp(row.paid_at),
+                              !waitingPayment && row.payment_method,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")
+                      }
                       value={
-                        <DetailPay
-                          amount={r.fee.total}
-                          state={
-                            r.fee.state === "paid"
-                              ? "paid"
-                              : r.payable
-                                ? "due"
-                                : "wait"
-                          }
-                          tr={tr}
-                        />
+                        cnIsCancelledUnpaid(row) ? (
+                          money(row.total_due_usd)
+                        ) : (
+                          <DetailPay
+                            amount={row.total_due_usd}
+                            state={
+                              priceVoid
+                                ? "refunded"
+                                : String(
+                                      row.payment_status || "",
+                                    ).toLowerCase() === "paid" ||
+                                    (Number(row.total_due_usd) > 0 &&
+                                      cnOutstanding <= 0.005)
+                                  ? "paid"
+                                  : waitingPayment
+                                    ? "due"
+                                    : "wait"
+                            }
+                            tr={tr}
+                          />
+                        )
                       }
                     />
                     <div className="jz-dx">
-                      {r.fee.state === "due" && !r.payable && (
-                        <p className="mt-2 rounded-xl bg-slate-50 text-slate-500 text-xs px-3 py-2.5">
-                          {tr(
-                            "Payment is not open yet. We will request the shipping payment soon — you can pay it here once requested.",
-                            "ការបង់ប្រាក់មិនទាន់បើកទេ។ យើងនឹងស្នើសុំការបង់ថ្លៃដឹកក្នុងពេលឆាប់ៗ — អ្នកអាចបង់នៅទីនេះបន្ទាប់ពីមានការស្នើសុំ។",
-                          )}
-                        </p>
-                      )}
-                      {r.fee.state === "due" && r.payable && (
-                        <div className="mt-2">
-                          <div className="flex justify-between gap-3 text-xs text-slate-500">
-                            <span>{tr("Amount due", "ទឹកប្រាក់ត្រូវបង់")}</span>
-                            <b className="text-red-600">{money(r.fee.due)}</b>
+                      {!priceVoid &&
+                        Number(row.amount_paid_usd || 0) > 0.005 &&
+                        cnOutstanding > 0.005 && (
+                          <p className="text-xs text-slate-500">
+                            {tr("Paid", "បានបង់")}: {money(row.amount_paid_usd)}
+                          </p>
+                        )}
+                      {waitingPayment && (
+                        <div className="space-y-1 text-sm">
+                          <div className="flex justify-between gap-3">
+                            <span className="text-slate-500">
+                              {tr("Amount due", "ទឹកប្រាក់ត្រូវបង់")}
+                            </span>
+                            <b className="text-red-600">
+                              {money(cnOutstanding)}
+                            </b>
                           </div>
-                          <div className="flex justify-between gap-3 text-xs text-slate-500 mt-1">
-                            <span>{tr("My wallet", "កាបូបរបស់ខ្ញុំ")}</span>
-                            <b
-                              className={
-                                canPay ? "text-slate-900" : "text-red-600"
-                              }
-                            >
+                          <div className="flex justify-between gap-3">
+                            <span className="text-slate-500">
+                              {tr("My wallet", "កាបូបរបស់ខ្ញុំ")}
+                            </span>
+                            <b className={walletCanPay ? "" : "text-red-600"}>
                               {money(wallet?.balance || 0)}
                             </b>
                           </div>
-                          {!canPay && (
-                            <p className="mt-2 rounded-xl bg-amber-50 text-amber-700 text-xs px-3 py-2.5">
+                        </div>
+                      )}
+                      {waitingPayment && canPayCnOrder && (
+                        <>
+                          {!walletCanPay && (
+                            <p className="mt-3 rounded-xl bg-amber-50 text-amber-700 text-xs px-3 py-2.5">
                               {tr(
-                                `Your wallet balance is not enough. You need ${money(r.fee.due - Number(wallet?.balance || 0))} more — please top up your wallet with our staff, then come back to pay.`,
-                                `សមតុល្យកាបូបរបស់អ្នកមិនគ្រប់គ្រាន់ទេ។ អ្នកត្រូវការបន្ថែម ${money(r.fee.due - Number(wallet?.balance || 0))} — សូមបញ្ចូលទឹកប្រាក់ក្នុងកាបូបជាមួយបុគ្គលិក រួចត្រឡប់មកបង់ម្តងទៀត។`,
+                                `Your wallet balance is not enough. You need ${money(cnOutstanding - Number(wallet?.balance || 0))} more — please top up your wallet with our staff, then come back to pay.`,
+                                `សមតុល្យកាបូបរបស់អ្នកមិនគ្រប់គ្រាន់ទេ។ អ្នកត្រូវការបន្ថែម ${money(cnOutstanding - Number(wallet?.balance || 0))} — សូមបញ្ចូលទឹកប្រាក់ក្នុងកាបូបជាមួយបុគ្គលិក រួចត្រឡប់មកបង់ម្តងទៀត។`,
                               )}
                             </p>
                           )}
-                        </div>
+                          {walletPayError && (
+                            <p
+                              role="alert"
+                              className="mt-2 text-xs font-semibold text-red-600"
+                            >
+                              {walletPayError}
+                            </p>
+                          )}
+                        </>
+                      )}
+                      {waitingPayment && !canPayCnOrder && (
+                        <p className="mt-3 rounded-xl bg-slate-50 text-slate-600 text-xs px-3 py-2.5">
+                          {tr(
+                            "Wallet payment for Parse Link orders is currently disabled. Please contact staff for assistance.",
+                            "ការបង់ប្រាក់ Parse Link Order ពី Wallet ត្រូវបានបិទ។ សូមទាក់ទងបុគ្គលិកសម្រាប់ជំនួយ។",
+                          )}
+                        </p>
                       )}
                     </div>
-                  </React.Fragment>
-                );
-              })}
-              {shipPayError && (
-                <p role="alert" className="jz-dn font-semibold !text-red-600">
-                  {shipPayError}
-                </p>
-              )}
-            </DetailCard>
-          )}
+                  </>
+                )}
+                {shipFees.map((r) => {
+                  const canPay =
+                    Number(wallet?.balance || 0) + 0.005 >= r.fee.due;
+                  return (
+                    <React.Fragment key={r.tk}>
+                      <DetailRow
+                        strong
+                        label={tr("Shipping Fee", "ថ្លៃដឹកជញ្ជូន")}
+                        sub={r.tk}
+                        value={
+                          <DetailPay
+                            amount={r.fee.total}
+                            state={
+                              r.fee.state === "paid"
+                                ? "paid"
+                                : r.payable
+                                  ? "due"
+                                  : "wait"
+                            }
+                            tr={tr}
+                          />
+                        }
+                      />
+                      <div className="jz-dx">
+                        {r.fee.state === "due" && !r.payable && (
+                          <p className="mt-2 rounded-xl bg-slate-50 text-slate-500 text-xs px-3 py-2.5">
+                            {tr(
+                              "Payment is not open yet. We will request the shipping payment soon — you can pay it here once requested.",
+                              "ការបង់ប្រាក់មិនទាន់បើកទេ។ យើងនឹងស្នើសុំការបង់ថ្លៃដឹកក្នុងពេលឆាប់ៗ — អ្នកអាចបង់នៅទីនេះបន្ទាប់ពីមានការស្នើសុំ។",
+                            )}
+                          </p>
+                        )}
+                        {r.fee.state === "due" && r.payable && (
+                          <div className="mt-2">
+                            <div className="flex justify-between gap-3 text-xs text-slate-500">
+                              <span>
+                                {tr("Amount due", "ទឹកប្រាក់ត្រូវបង់")}
+                              </span>
+                              <b className="text-red-600">{money(r.fee.due)}</b>
+                            </div>
+                            <div className="flex justify-between gap-3 text-xs text-slate-500 mt-1">
+                              <span>{tr("My wallet", "កាបូបរបស់ខ្ញុំ")}</span>
+                              <b
+                                className={
+                                  canPay ? "text-slate-900" : "text-red-600"
+                                }
+                              >
+                                {money(wallet?.balance || 0)}
+                              </b>
+                            </div>
+                            {!canPay && (
+                              <p className="mt-2 rounded-xl bg-amber-50 text-amber-700 text-xs px-3 py-2.5">
+                                {tr(
+                                  `Your wallet balance is not enough. You need ${money(r.fee.due - Number(wallet?.balance || 0))} more — please top up your wallet with our staff, then come back to pay.`,
+                                  `សមតុល្យកាបូបរបស់អ្នកមិនគ្រប់គ្រាន់ទេ។ អ្នកត្រូវការបន្ថែម ${money(r.fee.due - Number(wallet?.balance || 0))} — សូមបញ្ចូលទឹកប្រាក់ក្នុងកាបូបជាមួយបុគ្គលិក រួចត្រឡប់មកបង់ម្តងទៀត។`,
+                                )}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </React.Fragment>
+                  );
+                })}
+                {shipPayError && (
+                  <p role="alert" className="jz-dn font-semibold !text-red-600">
+                    {shipPayError}
+                  </p>
+                )}
+              </DetailCard>
+            )}
           {/* Keep payment waiting state in the Parse Link Orders list only. The order
               workflow timeline becomes visible after the customer has paid. */}
-          {!waitingPayment && (
+          {!waitingPayment && !quotePending && (
             <Card className="p-4">
               <h2 className="jz-dc-h !min-h-0 mb-4">
                 {tr("Order status", "ស្ថានភាពការបញ្ជាទិញ")}
@@ -64901,6 +64964,1959 @@ const CustomerApp = (() => {
             </div>
           )
         )}
+      </>
+    );
+  }
+
+  // ============================================================
+  // SHOP FROM CHINA — customer pastes a Taobao / Tmall / 1688 link, we buy it.
+  // The order lands in Parse Link Orders as "Checking Price": staff confirm
+  // the price and China shipping, only then can the customer pay.
+  // Prices and totals are recalculated by the database (china_order_place).
+  // ============================================================
+  const chStore = { who: "", state: null };
+  let chDraft = null; // product being ordered (kept while the app is open)
+  function useChinaShop() {
+    const { me } = useApp();
+    const [st, setSt] = useState(chStore.who === me?.id ? chStore.state : null);
+    useEffect(() => {
+      if (!supabase || !me?.id) return undefined;
+      let alive = true;
+      supabase.rpc("china_shop_my_state").then(({ data, error }) => {
+        if (error || !data) return;
+        chStore.who = me.id;
+        chStore.state = data;
+        if (alive) setSt(data);
+      });
+      return () => {
+        alive = false;
+      };
+    }, [me?.id]);
+    return st;
+  }
+  // Same link rules as the server (china-product). Null = not supported.
+  function chParseLink(text) {
+    const m = String(text || "").match(
+      /https?:\/\/[^\s"'<>\u3000-\u9fff\uff00-\uffef]+/i,
+    );
+    if (!m) return null;
+    try {
+      const u = new URL(m[0]);
+      const h = u.hostname.toLowerCase();
+      const hit = [
+        "1688.com",
+        "taobao.com",
+        "tmall.com",
+        "tmall.hk",
+        "tb.cn",
+      ].find((d) => h === d || h.endsWith("." + d));
+      if (!hit) return null;
+      return {
+        platform:
+          hit === "1688.com" ? "1688" : /tmall/.test(hit) ? "Tmall" : "Taobao",
+        url: `https://${h}${u.pathname}${u.search}`,
+      };
+    } catch {
+      return null;
+    }
+  }
+  const chUnit = (p, sku, qty) => {
+    if (sku?.price) return Number(sku.price);
+    const r = (p?.ranges || []).filter((x) => Number(x.min) <= qty).pop();
+    return Number(r?.price || p?.ranges?.[0]?.price || p?.price) || 0;
+  };
+  const chYuan = (v) => `¥${(Number(v) || 0).toFixed(2)}`;
+  function chErr(error, tr) {
+    const m = String(error?.message || "");
+    if (/CHINA_OFF/.test(m))
+      return tr(
+        "This service is not available right now.",
+        "សេវានេះមិនទាន់អាចប្រើបានទេ។",
+        "此服务暂不可用。",
+      );
+    if (/BAD_LINK/.test(m))
+      return tr(
+        "Please use a Taobao, Tmall or 1688 link.",
+        "សូមប្រើ link ពី Taobao, Tmall ឬ 1688។",
+        "请使用淘宝、天猫或1688链接。",
+      );
+    if (/TOO_MANY/.test(m))
+      return tr(
+        "Please wait until we check your current requests.",
+        "សូមរង់ចាំយើងពិនិត្យសំណើដែលមានស្រាប់សិន។",
+        "请等待我们核对您现有的请求。",
+      );
+    if (/CART_FULL/.test(m))
+      return tr(
+        "Your cart is full. Please checkout or remove some products.",
+        "កន្ត្រកពេញហើយ។ សូមទូទាត់ ឬលុបទំនិញខ្លះ។",
+        "购物车已满，请先结算或删除部分商品。",
+      );
+    if (/CART_EMPTY/.test(m))
+      return tr(
+        "These products are no longer in your cart.",
+        "ទំនិញទាំងនេះលែងមានក្នុងកន្ត្រកហើយ។",
+        "这些商品已不在购物车中。",
+      );
+    if (/BAD_BRANCH/.test(m))
+      return tr(
+        "Please choose a receiving branch.",
+        "សូមជ្រើសរើសសាខាទទួលទំនិញ។",
+        "请选择收货分店。",
+      );
+    return (
+      m.replace(/^[A-Z_]+: /, "") ||
+      tr(
+        "Something went wrong. Please try again.",
+        "មានបញ្ហា សូមព្យាយាមម្តងទៀត។",
+        "出错了，请重试。",
+      )
+    );
+  }
+  function ChinaGate({ children }) {
+    const st = useChinaShop();
+    if (!st)
+      return (
+        <div className="p-4 space-y-3" aria-hidden="true">
+          <Skeleton className="h-14 rounded-2xl" />
+          <Skeleton className="h-40 rounded-2xl" delay={80} />
+        </div>
+      );
+    return st.enabled ? children : <Navigate to={P()} replace />;
+  }
+  function ChinaEntryCard({ className = "" }) {
+    const { tr } = useApp();
+    const nav = useNavigate();
+    const st = useChinaShop();
+    if (!st?.enabled) return null;
+    return (
+      <Card
+        data-haptic
+        role="button"
+        onClick={() => nav(P("/china"))}
+        className={`p-4 flex items-center gap-3 cursor-pointer active:bg-slate-50 ${className}`}
+      >
+        <span className="w-11 h-11 rounded-xl grid place-items-center shrink-0 bg-orange-50 text-orange-500">
+          <Icons.ShoppingBag size={22} />
+        </span>
+        <div className="flex-1 min-w-0">
+          <b className="text-[15px]">
+            {tr("Shop from China", "ទិញទំនិញពីចិន", "代购中国商品")}
+          </b>
+          <p className="text-[13px] text-slate-500">
+            {tr(
+              "Paste a Taobao or 1688 link, we buy it for you",
+              "បិទភ្ជាប់ link Taobao ឬ 1688 យើងទិញជូន",
+              "粘贴淘宝或1688链接，我们代您购买",
+            )}
+          </p>
+        </div>
+        <ChevronRight size={18} className="text-slate-300" />
+      </Card>
+    );
+  }
+
+  // Product lists (home page, View all, search). Tapping a card opens the
+  // product at once with its photo and price while the full details load.
+  const chHome = { who: "", data: null, asked: 0 };
+  function useChinaHome(on) {
+    const { me } = useApp();
+    const [d, setD] = useState(chHome.who === me?.id ? chHome.data : null);
+    useEffect(() => {
+      if (!on || !supabase || !me?.id) return undefined;
+      let alive = true;
+      const load = async () => {
+        const { data } = await supabase.rpc("china_shop_home");
+        if (!data) return null;
+        chHome.who = me.id;
+        chHome.data = data;
+        if (alive) setD(data);
+        return data;
+      };
+      load().then(async (data) => {
+        // Lists older than a day are renewed in the background, once.
+        if (!data?.due || Date.now() - chHome.asked < 600000) return;
+        chHome.asked = Date.now();
+        try {
+          const { data: r } = await supabase.functions.invoke("china-product", {
+            body: { action: "home_refresh" },
+          });
+          if (r?.updated) await load();
+        } catch {
+          /* the old lists stay */
+        }
+      });
+      return () => {
+        alive = false;
+      };
+    }, [on, me?.id]);
+    return d;
+  }
+  const chOpenItem = (nav, x) => {
+    chSearch.y = window.scrollY || 0;
+    chSearch.back = /\/china\/?$/.test(
+      window.location.pathname + window.location.hash,
+    );
+    chDraft = {
+      link: { platform: x.platform || "1688", url: x.url },
+      preview: x,
+      loading: true,
+    };
+    nav(P("/china/item"));
+  };
+  function ChGrid({ items }) {
+    const { tr } = useApp();
+    const st = useChinaShop();
+    const nav = useNavigate();
+    const rate = Number(st?.rate) || 0;
+    // Two columns filled left / right in turn, so the order stays readable.
+    return (
+      <div className="flex items-start gap-2.5">
+        {[0, 1].map((c) => (
+          <div key={c} className="flex-1 min-w-0 space-y-2.5">
+            {items
+              .filter((_, i) => i % 2 === c)
+              .map((x) => (
+                <button
+                  key={x.id}
+                  type="button"
+                  data-haptic
+                  onClick={() => chOpenItem(nav, x)}
+                  className="block w-full overflow-hidden rounded-2xl bg-white text-left shadow-[0_2px_12px_-4px_rgba(15,40,90,.12)] active:opacity-80"
+                >
+                  <AirImg
+                    src={x.image}
+                    alt=""
+                    className="w-full aspect-square"
+                    FallbackIcon={Icons.ShoppingBag}
+                  />
+                  <span className="block px-3 pt-2 pb-3">
+                    <span className="line-clamp-2 text-[13px] leading-snug text-slate-800 break-words">
+                      {x.title}
+                    </span>
+                    <span className="mt-1 flex flex-wrap items-baseline gap-x-1.5">
+                      <span className="text-xs text-slate-500">
+                        {tr("From", "ចាប់ពី", "起")}
+                      </span>
+                      <b className="text-[15px] font-extrabold text-red-600">
+                        {money(rate > 0 ? x.price / rate : 0)}
+                      </b>
+                      <span className="text-xs text-slate-500">
+                        {chYuan(x.price)}
+                      </span>
+                    </span>
+                  </span>
+                </button>
+              ))}
+          </div>
+        ))}
+      </div>
+    );
+  }
+  // Loads the next products when the end of the list comes near.
+  function ChMore({ on, k, load }) {
+    const { tr } = useApp();
+    const ref = useRef(null);
+    const fn = useRef(load);
+    fn.current = load;
+    useEffect(() => {
+      const el = ref.current;
+      if (!on || !el || typeof IntersectionObserver === "undefined")
+        return undefined;
+      const io = new IntersectionObserver(
+        (e) => e[0].isIntersecting && fn.current(),
+        { rootMargin: "500px 0px" },
+      );
+      io.observe(el);
+      return () => io.disconnect();
+    }, [on, k]);
+    if (!on) return null;
+    return (
+      <button
+        ref={ref}
+        type="button"
+        onClick={() => fn.current()}
+        className="flex h-14 w-full items-center justify-center gap-2 text-sm text-slate-500"
+      >
+        <AuthSpinner size={18} />{" "}
+        {tr("Loading more…", "កំពុងទាញបន្ថែម…", "加载更多…")}
+      </button>
+    );
+  }
+  // Categories: 20 products come with the page, then the stored rest, then new pages.
+  const chCats = new Map(); // id -> { items, page, end }
+  function ChCategory({ cat }) {
+    const [, bump] = useState(0);
+    const busy = useRef(false);
+    const live = useRef(true);
+    useEffect(() => {
+      live.current = true;
+      return () => {
+        live.current = false;
+      };
+    }, []);
+    const s = chCats.get(cat.id) || {
+      items: cat.items,
+      page: 0,
+      end: cat.id === "pop",
+    };
+    async function more() {
+      if (busy.current || s.end) return;
+      busy.current = true;
+      let got = null;
+      try {
+        got =
+          s.page === 0
+            ? {
+                items:
+                  (await supabase.rpc("china_cat_items", { p_id: cat.id }))
+                    .data || [],
+                has_next: true,
+              }
+            : (
+                await supabase.functions.invoke("china-product", {
+                  body: { action: "cat_page", id: cat.id, page: s.page + 1 },
+                })
+              ).data;
+      } catch {
+        /* the list simply ends here */
+      }
+      const add = (got?.items || []).filter(
+        (x) => !s.items.some((o) => o.id === x.id),
+      );
+      chCats.set(cat.id, {
+        items: [...s.items, ...add],
+        page: s.page + 1,
+        end: !got?.items || !got.has_next,
+      });
+      busy.current = false;
+      if (live.current) bump((n) => n + 1);
+    }
+    return (
+      <>
+        <ChGrid items={s.items} />
+        <ChMore on={!s.end} k={`${cat.id}:${s.page}`} load={more} />
+      </>
+    );
+  }
+  const ChGridSkeleton = () => (
+    <div className="grid grid-cols-2 gap-2.5" aria-hidden="true">
+      {[0, 1, 2, 3].map((i) => (
+        <Skeleton key={i} className="h-56 rounded-2xl" delay={i * 80} />
+      ))}
+    </div>
+  );
+  function chTabs(d, tr) {
+    return [
+      ...(d?.picks?.length
+        ? [
+            {
+              id: "pop",
+              label: tr("Popular", "ពេញនិយម", "热门"),
+              items: d.picks,
+            },
+          ]
+        : []),
+      ...(d?.cats || []).map((c) => ({
+        id: c.id,
+        label: tr(c.label, c.label_km || c.label),
+        items: c.items || [],
+      })),
+    ];
+  }
+  function ChChips({ tabs, cur, onPick }) {
+    return (
+      <div
+        className="jz-chip-row flex gap-2 overflow-x-auto pb-1"
+        data-haptic-tabs
+      >
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            aria-pressed={cur === t.id}
+            onClick={() => onPick(t.id)}
+            className={`shrink-0 px-4 h-9 rounded-full text-[13px] font-semibold whitespace-nowrap ${cur === t.id ? "bg-blue-600 text-white" : "bg-white text-slate-600"}`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+    );
+  }
+  function ChinaHomeSection() {
+    const { tr } = useApp();
+    const nav = useNavigate();
+    const st = useChinaShop();
+    const d = useChinaHome(!!st?.enabled);
+    const [tab, setTab] = useState("");
+    const tabs = chTabs(d, tr);
+    if (!st?.enabled || !tabs.length) return null;
+    const cur = tabs.find((t) => t.id === tab) || tabs[0];
+    return (
+      <section className="space-y-2.5">
+        <div className="flex items-center justify-between">
+          <p role="heading" aria-level={2} className="font-bold text-slate-900">
+            {tr("Products from China", "ទំនិញពីចិន", "中国商品")}
+          </p>
+          <button
+            type="button"
+            onClick={() => nav(P("/china"))}
+            className="h-9 text-sm font-semibold text-orange-500"
+          >
+            {tr("View all", "មើលទាំងអស់", "查看全部")} ›
+          </button>
+        </div>
+        {tabs.length > 1 && (
+          <ChChips tabs={tabs} cur={cur.id} onPick={setTab} />
+        )}
+        <ChGrid items={cur.items.slice(0, 10)} />
+      </section>
+    );
+  }
+
+  const chSearch = { q: "", rows: null, page: 1, more: false, y: 0 }; // kept when coming back from a product
+  function ChinaStartPage() {
+    const { tr } = useApp();
+    const nav = useNavigate();
+    const d = useChinaHome(true);
+    const [text, setText] = useState(chSearch.q);
+    const [busy, setBusy] = useState("");
+    const [err, setErr] = useState("");
+    const [help, setHelp] = useState(false);
+    const [rows, setRows] = useState(chSearch.rows);
+    const [tab, setTab] = useState(chSearch.tab || "");
+    const tabs = chTabs(d, tr);
+    const cur = tabs.find((t) => t.id === tab) || tabs[0];
+    const isLink = /https?:\/\//i.test(text);
+    const keep = (o) => Object.assign(chSearch, o);
+    // Back from a product: same place in the results. Otherwise start at the top.
+    useLayoutEffect(() => {
+      window.scrollTo(0, chSearch.back ? chSearch.y : 0);
+      chSearch.back = false;
+    }, []);
+    function clear() {
+      setText("");
+      setRows(null);
+      setErr("");
+      keep({ q: "", rows: null, page: 1, more: false });
+    }
+    async function paste() {
+      try {
+        const t = await navigator.clipboard.readText();
+        if (t) {
+          setText(t.slice(0, 2000));
+          setErr("");
+        }
+      } catch {
+        setErr(
+          tr(
+            "Please press and hold in the box, then choose Paste.",
+            "សូមចុចឱ្យជាប់ក្នុងប្រអប់ រួចជ្រើស Paste។",
+            "请长按输入框，然后选择粘贴。",
+          ),
+        );
+      }
+    }
+    async function search(page) {
+      const q = page === 1 ? text.trim() : chSearch.q;
+      if (!q || busy) return;
+      setErr("");
+      setBusy(page === 1 ? "search" : "more");
+      if (page === 1) setRows(null);
+      let res = null;
+      try {
+        res = (
+          await supabase.functions.invoke("china-product", {
+            body: { action: "search", keyword: q, page },
+          })
+        ).data;
+      } catch {
+        /* shown below */
+      }
+      setBusy("");
+      if (!res?.ok && page > 1) {
+        // The results already shown stay; the list ends here.
+        keep({ more: false });
+        return setRows((r) => [...r]);
+      }
+      if (!res?.ok)
+        return setErr(
+          res?.reason === "quota"
+            ? tr(
+                "Search is used up for today. You can still paste a product link.",
+                "ការស្វែងរកថ្ងៃនេះអស់ហើយ។ អ្នកនៅតែអាចបិទភ្ជាប់ link ទំនិញបាន។",
+                "今日搜索次数已用完，您仍可粘贴商品链接。",
+              )
+            : tr(
+                "Search is not available right now. You can still paste a product link.",
+                "ការស្វែងរកមិនដំណើរការពេលនេះទេ។ អ្នកនៅតែអាចបិទភ្ជាប់ link ទំនិញបាន។",
+                "暂时无法搜索，您仍可粘贴商品链接。",
+              ),
+        );
+      const old = page === 1 ? [] : chSearch.rows || [];
+      const next = [
+        ...old,
+        ...res.items.filter((x) => !old.some((o) => o.id === x.id)),
+      ];
+      keep({ q, rows: next, page, more: !!res.has_next && page < 10 });
+      setRows(next);
+    }
+    function go() {
+      if (!isLink) return search(1);
+      const link = chParseLink(text);
+      if (!link)
+        return setErr(
+          tr(
+            "No Taobao, Tmall or 1688 link found in this text.",
+            "រកមិនឃើញ link Taobao, Tmall ឬ 1688 ទេ។",
+            "未找到淘宝、天猫或1688链接。",
+          ),
+        );
+      chDraft = { link, text: text.slice(0, 2000), loading: true };
+      nav(P("/china/item"));
+    }
+    const steps = [
+      tr(
+        "Open the product in Taobao or 1688",
+        "បើកទំនិញក្នុង Taobao ឬ 1688",
+        "在淘宝或1688打开商品",
+      ),
+      tr(
+        "Tap Share, then Copy link",
+        "ចុច Share (分享) រួច Copy link (复制链接)",
+        "点击分享，然后复制链接",
+      ),
+      tr(
+        "Come back here and paste it",
+        "ត្រឡប់មកទីនេះ ហើយបិទភ្ជាប់",
+        "回到这里粘贴",
+      ),
+    ];
+    return (
+      <>
+        <Top
+          title={tr("Shop from China", "ទិញទំនិញពីចិន", "代购中国商品")}
+          back
+          onBack={() => (rows ? clear() : nav(P()))}
+          right={
+            <span className="flex items-center gap-1.5">
+              <button
+                type="button"
+                aria-expanded={help}
+                aria-label={tr(
+                  "How to copy a link",
+                  "របៀបចម្លង link",
+                  "如何复制链接",
+                )}
+                onClick={() => setHelp((v) => !v)}
+                className="w-11 h-11 -mr-1 grid place-items-center rounded-full bg-white/15 active:bg-white/30 transition-colors"
+              >
+                <Icons.CircleHelp size={22} />
+              </button>
+              <ChCartButton />
+            </span>
+          }
+        />
+        <div className="px-4 pt-4 pb-6 space-y-3">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              document.activeElement?.blur?.();
+              go();
+            }}
+            className="space-y-2"
+          >
+            <div className="flex items-center gap-2 h-12 rounded-xl bg-white pl-3.5 pr-1.5 shadow-[0_2px_12px_-4px_rgba(15,40,90,.12)]">
+              <Search size={18} className="shrink-0 text-slate-400" />
+              <input
+                id="ch-link"
+                value={text}
+                enterKeyHint="search"
+                autoCapitalize="off"
+                autoCorrect="off"
+                onChange={(e) => {
+                  setText(e.target.value);
+                  setErr("");
+                }}
+                aria-label={tr(
+                  "Search or paste a link",
+                  "ស្វែងរក ឬបិទភ្ជាប់ link",
+                  "搜索或粘贴链接",
+                )}
+                placeholder={tr(
+                  "Search or paste a link",
+                  "ស្វែងរក ឬបិទភ្ជាប់ link",
+                  "搜索或粘贴链接",
+                )}
+                className="min-w-0 flex-1 bg-transparent text-[15px] outline-none"
+              />
+              {text ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={clear}
+                    aria-label={tr("Clear", "លុប", "清除")}
+                    className="w-9 h-9 grid place-items-center text-slate-400"
+                  >
+                    <Icons.X size={17} />
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!!busy}
+                    className="h-9 shrink-0 rounded-lg bg-blue-600 px-3.5 text-sm font-semibold text-white disabled:opacity-60"
+                  >
+                    {isLink
+                      ? tr("Open", "បើក", "打开")
+                      : tr("Search", "ស្វែងរក", "搜索")}
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={paste}
+                  className="h-9 shrink-0 rounded-lg bg-slate-100 px-3 text-sm font-semibold text-slate-700 inline-flex items-center gap-1.5"
+                >
+                  <Icons.ClipboardPaste size={15} />{" "}
+                  {tr("Paste", "បិទភ្ជាប់", "粘贴")}
+                </button>
+              )}
+            </div>
+            {err && (
+              <p role="alert" className="text-sm font-semibold text-red-600">
+                {err}
+              </p>
+            )}
+          </form>
+          {(help || (d && !tabs.length && !rows && busy !== "search")) && (
+            <Card className="p-4">
+              <p className="font-semibold text-[15px]">
+                {tr("How to copy a link", "របៀបចម្លង link", "如何复制链接")}
+              </p>
+              <ol className="mt-3 space-y-3">
+                {steps.map((s, i) => (
+                  <li
+                    key={s}
+                    className="flex items-start gap-3 text-sm text-slate-700"
+                  >
+                    <span className="w-6 h-6 shrink-0 rounded-full bg-slate-100 text-slate-700 text-xs font-bold grid place-items-center">
+                      {i + 1}
+                    </span>
+                    <span className="pt-0.5">{s}</span>
+                  </li>
+                ))}
+              </ol>
+            </Card>
+          )}
+          {busy === "search" ? (
+            <ChGridSkeleton />
+          ) : rows ? (
+            rows.length ? (
+              <>
+                <ChGrid items={rows} />
+                <ChMore
+                  on={chSearch.more}
+                  k={chSearch.page}
+                  load={() => search(chSearch.page + 1)}
+                />
+              </>
+            ) : (
+              <Card className="p-6 text-center">
+                <p className="font-semibold">
+                  {tr("No products found", "រកមិនឃើញទំនិញទេ", "未找到商品")}
+                </p>
+                <p className="mt-1 text-sm text-slate-500">
+                  {tr(
+                    "Try another word, in English or Chinese.",
+                    "សាកពាក្យផ្សេង ជាភាសាអង់គ្លេស ឬចិន។",
+                    "请换个关键词试试。",
+                  )}
+                </p>
+              </Card>
+            )
+          ) : !d ? (
+            <ChGridSkeleton />
+          ) : (
+            cur && (
+              <>
+                {tabs.length > 1 && (
+                  <ChChips
+                    tabs={tabs}
+                    cur={cur.id}
+                    onPick={(id) => {
+                      chSearch.tab = id;
+                      setTab(id);
+                    }}
+                  />
+                )}
+                <ChCategory key={cur.id} cat={cur} />
+              </>
+            )
+          )}
+        </div>
+      </>
+    );
+  }
+
+  function ChQty({ value, min = 1, onChange }) {
+    const { tr } = useApp();
+    const set = (n) => onChange(Math.min(9999, Math.max(1, n || 1)));
+    const b =
+      "w-11 h-11 grid place-items-center rounded-xl text-slate-700 active:bg-slate-200 disabled:opacity-40";
+    return (
+      <span className="inline-flex items-center rounded-xl bg-slate-100">
+        <button
+          type="button"
+          className={b}
+          disabled={value <= min}
+          onClick={() => set(value - 1)}
+          aria-label={tr("Less", "បន្ថយ", "减少")}
+        >
+          <Icons.Minus size={16} />
+        </button>
+        <input
+          inputMode="numeric"
+          aria-label={tr("Quantity", "ចំនួន", "数量")}
+          value={value}
+          onChange={(e) => set(parseInt(e.target.value.replace(/\D/g, ""), 10))}
+          className="w-12 bg-transparent text-center font-semibold outline-none"
+        />
+        <button
+          type="button"
+          className={b}
+          onClick={() => set(value + 1)}
+          aria-label={tr("More", "បន្ថែម", "增加")}
+        >
+          <Icons.Plus size={16} />
+        </button>
+      </span>
+    );
+  }
+
+  // Loads the product behind a link / card, showing what we already know.
+  function ChinaItemPage() {
+    const { tr } = useApp();
+    const nav = useNavigate();
+    const [, bump] = useState(0);
+    const d = chDraft;
+    useLayoutEffect(() => {
+      window.scrollTo(0, 0);
+    }, []);
+    useEffect(() => {
+      if (!d?.loading) return undefined;
+      let alive = true;
+      (async () => {
+        let res = null;
+        try {
+          res = (
+            await supabase.functions.invoke("china-product", {
+              body: { url: d.text || d.link.url },
+            })
+          ).data;
+        } catch {
+          /* the customer can still fill in the details */
+        }
+        if (!alive || chDraft !== d) return;
+        const pv = d.preview;
+        chDraft =
+          res?.ok && res.product
+            ? {
+                key: res.key,
+                product: res.product,
+                link: { platform: res.product.platform, url: res.product.url },
+              }
+            : {
+                link: res?.link || d.link,
+                name: pv?.title || "",
+                price: pv?.price ? String(pv.price) : "",
+                image: pv?.image || "",
+              };
+        bump((n) => n + 1);
+      })();
+      return () => {
+        alive = false;
+      };
+    }, [d]);
+    if (!d) return <Navigate to={P("/china")} replace />;
+    if (!d.loading) return <ChinaItemView key={d.key || d.link.url} />;
+    return (
+      <>
+        <Top
+          title={tr("Product", "ផលិតផល", "商品")}
+          back
+          onBack={() => nav(-1)}
+        />
+        <div
+          role="status"
+          aria-label={tr("Finding product…", "កំពុងរកទំនិញ…", "正在查找…")}
+        >
+          {d.preview?.image ? (
+            <AirImg
+              src={d.preview.image}
+              alt=""
+              className="w-full aspect-square max-h-[46vh]"
+              FallbackIcon={Icons.ShoppingBag}
+            />
+          ) : (
+            <Skeleton className="w-full aspect-square max-h-[46vh]" />
+          )}
+          <div className="px-4 pt-3 space-y-3">
+            <Card className="p-4 space-y-3">
+              {d.preview?.title ? (
+                <p className="text-[17px] font-semibold leading-snug break-words text-slate-900">
+                  {d.preview.title}
+                </p>
+              ) : (
+                <Skeleton className="h-6 w-3/4 rounded-lg" />
+              )}
+              <p className="flex items-center gap-2 text-sm text-slate-500">
+                <AuthSpinner size={16} />{" "}
+                {tr(
+                  "Loading options and price…",
+                  "កំពុងទាញជម្រើស និងតម្លៃ…",
+                  "正在加载规格和价格…",
+                )}
+              </p>
+            </Card>
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  // ---------- China cart (kept on the server, same on every phone) ----------
+  const chCart = { who: "", rows: null };
+  const chCartSet = (who, rows) => {
+    chCart.who = who;
+    chCart.rows = rows;
+    window.dispatchEvent(new Event("cb-china-cart"));
+  };
+  function useChinaCart() {
+    const { me } = useApp();
+    const [rows, setRows] = useState(
+      chCart.who === me?.id ? chCart.rows : null,
+    );
+    const load = React.useCallback(async () => {
+      if (!supabase || !me?.id) return;
+      const { data, error } = await supabase.rpc("china_cart_get");
+      if (!error) chCartSet(me.id, data || []);
+    }, [me?.id]);
+    useEffect(() => {
+      const f = () => setRows(chCart.who === me?.id ? chCart.rows : null);
+      window.addEventListener("cb-china-cart", f);
+      load();
+      return () => window.removeEventListener("cb-china-cart", f);
+    }, [load, me?.id]);
+    return { rows, load };
+  }
+  // Same rule as the database: option price, else the quantity break, else the shop price.
+  const chLineUnit = (l) =>
+    chUnit(
+      { ranges: l.ranges, price: l.price },
+      l.sku_price ? { price: l.sku_price } : null,
+      l.qty,
+    );
+  function ChCartButton() {
+    const { tr } = useApp();
+    const nav = useNavigate();
+    const n = useChinaCart().rows?.length || 0;
+    return (
+      <button
+        type="button"
+        onClick={() => nav(P("/china/cart"))}
+        aria-label={`${tr("Cart", "កន្ត្រក", "购物车")}${n ? ` (${n})` : ""}`}
+        className="relative w-11 h-11 -mr-1 grid place-items-center rounded-full bg-white/15 active:bg-white/30 transition-colors"
+      >
+        <Icons.ShoppingCart size={20} />
+        {n > 0 && (
+          <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-bold grid place-items-center">
+            {n}
+          </span>
+        )}
+      </button>
+    );
+  }
+  async function chAddToCart(d, me, tr) {
+    const { data, error } = await supabase.rpc("china_cart_add", {
+      p: {
+        key: d.key || null,
+        sku: d.skuId || null,
+        url: d.link.url,
+        name: d.title,
+        variant: d.variant || null,
+        price_cny: String(d.unit || 0),
+        qty: d.qty,
+      },
+    });
+    if (error) return chErr(error, tr);
+    chCartSet(me.id, data || []);
+    emitCBToast(
+      "ok",
+      tr("Added to cart", "បានដាក់ក្នុងកន្ត្រក", "已加入购物车"),
+      "",
+    );
+    return "";
+  }
+  function ChinaCartPage() {
+    const { tr } = useApp();
+    const st = useChinaShop();
+    const nav = useNavigate();
+    const { rows, load } = useChinaCart();
+    const [off, setOff] = useState(() => new Set()); // unticked lines
+    const [err, setErr] = useState("");
+    const timers = useRef({});
+    const rate = Number(st?.rate) || 0;
+    const usd = (cny) => (rate > 0 ? Math.round((cny / rate) * 100) / 100 : 0);
+    const patch = (fn) => chCartSet(chCart.who, fn(chCart.rows || []));
+    const save = (id, qty) => {
+      clearTimeout(timers.current[id]);
+      timers.current[id] = setTimeout(
+        async () => {
+          delete timers.current[id];
+          const { error } = await supabase.rpc("china_cart_set", {
+            p_id: id,
+            p_qty: qty,
+          });
+          if (error) {
+            setErr(chErr(error, tr));
+            load();
+          }
+        },
+        qty ? 400 : 0,
+      );
+    };
+    const setQty = (id, qty) => {
+      setErr("");
+      patch((r) => r.map((x) => (x.id === id ? { ...x, qty } : x)));
+      save(id, qty);
+    };
+    const remove = (id) => {
+      patch((r) => r.filter((x) => x.id !== id));
+      save(id, 0);
+    };
+    const list = rows || [];
+    const on = list.filter((x) => !off.has(x.id));
+    const total = on.reduce((s, x) => s + usd(chLineUnit(x) * x.qty), 0);
+    const groups = [];
+    list.forEach((x) => {
+      const k = x.shop ? `${x.platform}|${x.shop}` : x.id;
+      const g = groups.find((y) => y.k === k);
+      if (g) g.items.push(x);
+      else groups.push({ k, shop: x.shop, platform: x.platform, items: [x] });
+    });
+    async function checkout() {
+      setErr("");
+      // The shop's minimum counts all colours / sizes of one product together.
+      const sum = {};
+      on.forEach(
+        (x) => (sum[x.key || x.id] = (sum[x.key || x.id] || 0) + x.qty),
+      );
+      const low = on.find((x) => sum[x.key || x.id] < (x.min || 1));
+      if (low)
+        return setErr(
+          tr(
+            `"${low.name.slice(0, 40)}" needs at least ${low.min} pieces.`,
+            `"${low.name.slice(0, 40)}" ត្រូវទិញយ៉ាងតិច ${low.min}។`,
+            `"${low.name.slice(0, 40)}" 起订量为 ${low.min}。`,
+          ),
+        );
+      // Quantities still waiting to be saved go first.
+      const wait = Object.keys(timers.current);
+      wait.forEach((id) => clearTimeout(timers.current[id]));
+      timers.current = {};
+      const done = await Promise.all(
+        on
+          .filter((x) => wait.includes(x.id))
+          .map((x) =>
+            supabase.rpc("china_cart_set", { p_id: x.id, p_qty: x.qty }),
+          ),
+      );
+      const bad = done.find((r) => r.error);
+      if (bad) return setErr(chErr(bad.error, tr));
+      chDraft = {
+        cartIds: on.map((x) => x.id),
+        lines: on.map((x) => ({
+          title: x.name,
+          variant: x.variant,
+          qty: x.qty,
+          unit: chLineUnit(x),
+          image: x.image,
+          shop: x.shop ? `${x.platform}|${x.shop}` : x.id,
+        })),
+      };
+      nav(P("/china/checkout"));
+    }
+    return (
+      <>
+        <Top
+          title={tr("Cart", "កន្ត្រក", "购物车")}
+          back
+          onBack={() => nav(-1)}
+        />
+        <div className="px-4 pt-4 pb-6 space-y-3">
+          {!rows ? (
+            [0, 1].map((i) => (
+              <Skeleton key={i} className="h-32 rounded-2xl" delay={i * 80} />
+            ))
+          ) : !list.length ? (
+            <Card className="p-8 text-center">
+              <Icons.ShoppingCart
+                size={34}
+                className="mx-auto text-slate-300"
+              />
+              <p className="mt-3 font-semibold">
+                {tr("Your cart is empty", "កន្ត្រករបស់អ្នកទទេ", "购物车是空的")}
+              </p>
+              <button
+                type="button"
+                onClick={() => nav(P("/china"), { replace: true })}
+                className="mt-3 h-11 px-4 font-semibold text-blue-600"
+              >
+                {tr("Find products", "រកទំនិញ", "去选购")}
+              </button>
+            </Card>
+          ) : (
+            groups.map((g) => (
+              <Card key={g.k} className="px-4 py-1">
+                <p className="flex items-center gap-2 pt-3 pb-1 text-[13px] font-semibold text-slate-600">
+                  <Icons.Store size={15} className="shrink-0" />
+                  <span className="truncate">
+                    {[g.platform, g.shop].filter(Boolean).join(" · ")}
+                  </span>
+                </p>
+                {g.items.map((x) => {
+                  const ticked = !off.has(x.id);
+                  const unit = chLineUnit(x);
+                  return (
+                    <div
+                      key={x.id}
+                      className="flex items-start gap-2 border-t border-slate-100 py-3 first-of-type:border-0"
+                    >
+                      <button
+                        type="button"
+                        role="checkbox"
+                        aria-checked={ticked}
+                        aria-label={x.name}
+                        onClick={() =>
+                          setOff((s) => {
+                            const n = new Set(s);
+                            if (ticked) n.add(x.id);
+                            else n.delete(x.id);
+                            return n;
+                          })
+                        }
+                        className="-ml-2 w-9 h-16 shrink-0 grid place-items-center"
+                      >
+                        <span
+                          className={`w-5 h-5 rounded-md grid place-items-center border-[1.5px] ${ticked ? "bg-orange-500 border-orange-500 text-white" : "border-slate-300"}`}
+                        >
+                          {ticked && <Check size={14} strokeWidth={3} />}
+                        </span>
+                      </button>
+                      <AirImg
+                        src={x.image}
+                        alt=""
+                        className="w-16 h-16 rounded-xl"
+                        FallbackIcon={Icons.ShoppingBag}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start gap-1">
+                          <p className="min-w-0 flex-1 text-sm font-semibold leading-snug line-clamp-2 break-words text-slate-900">
+                            {x.name}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => remove(x.id)}
+                            aria-label={tr("Remove", "លុប", "删除")}
+                            className="-mt-2 -mr-2 w-10 h-10 shrink-0 grid place-items-center text-slate-400"
+                          >
+                            <Icons.Trash2 size={16} />
+                          </button>
+                        </div>
+                        {x.variant && (
+                          <p className="mt-0.5 text-[13px] text-slate-500 break-words">
+                            {x.variant}
+                          </p>
+                        )}
+                        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+                          <span>
+                            <b className="text-[15px] text-red-600">
+                              {unit > 0 ? money(usd(unit)) : "—"}
+                            </b>{" "}
+                            {unit > 0 && (
+                              <span className="text-xs text-slate-500">
+                                {chYuan(unit)}
+                              </span>
+                            )}
+                          </span>
+                          <ChQty
+                            value={x.qty}
+                            onChange={(q) => setQty(x.id, q)}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </Card>
+            ))
+          )}
+          {err && (
+            <p role="alert" className="text-sm font-semibold text-red-600">
+              {err}
+            </p>
+          )}
+        </div>
+        {list.length > 0 && (
+          <div className="jz-shop-action-bar jz-shop-action-bar--flush z-30 flex items-center gap-3">
+            <span className="shrink-0">
+              <span className="block text-xs text-slate-500">
+                {tr("Estimated total", "សរុបប៉ាន់ស្មាន", "预计合计")}
+              </span>
+              <b className="text-lg text-slate-900">{money(total)}</b>
+            </span>
+            <Btn data-haptic disabled={!on.length} onClick={checkout}>
+              {tr("Checkout", "ទូទាត់", "结算")} ({on.length})
+            </Btn>
+          </div>
+        )}
+      </>
+    );
+  }
+
+  // What the shop tells about the product: properties, then its long photos.
+  function ChProductDetail({ p, onOpen }) {
+    const { tr } = useApp();
+    const [all, setAll] = useState(false);
+    const [more, setMore] = useState(false);
+    const specs = p.specs || [];
+    const pics = p.detailImages || [];
+    if (!specs.length && !pics.length) return null;
+    const btn =
+      "h-11 w-full inline-flex items-center justify-center gap-1.5 text-sm font-semibold text-blue-600";
+    return (
+      <Card className="overflow-hidden">
+        <p
+          role="heading"
+          aria-level={2}
+          className="px-4 pt-4 pb-1 text-[15px] font-semibold text-slate-900"
+        >
+          {tr("Product detail", "ព័ត៌មានលម្អិតទំនិញ", "商品详情")}
+        </p>
+        {specs.length > 0 && (
+          <div className="px-4 pb-2">
+            {(all ? specs : specs.slice(0, 6)).map((x) => (
+              <DetailRow
+                key={x.name}
+                label={x.name}
+                value={<span className="break-words">{x.value}</span>}
+              />
+            ))}
+            {specs.length > 6 && (
+              <button
+                type="button"
+                aria-expanded={all}
+                onClick={() => setAll((v) => !v)}
+                className={btn}
+              >
+                {all
+                  ? tr("Show less", "បង្ហាញតិច", "收起")
+                  : tr("Show all", "បង្ហាញទាំងអស់", "展开全部")}
+                <Icons.ChevronDown
+                  size={16}
+                  className={all ? "rotate-180" : ""}
+                />
+              </button>
+            )}
+          </div>
+        )}
+        {(more ? pics : pics.slice(0, 3)).map((u, i) => (
+          <img
+            key={u}
+            src={u}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            referrerPolicy="no-referrer"
+            onClick={() => onOpen(i)}
+            onError={(e) => {
+              e.currentTarget.style.display = "none";
+            }}
+            className="block w-full"
+          />
+        ))}
+        {!more && pics.length > 3 && (
+          <button type="button" onClick={() => setMore(true)} className={btn}>
+            {tr(
+              `Show all ${pics.length} photos`,
+              `បង្ហាញរូបទាំង ${pics.length}`,
+              `查看全部 ${pics.length} 张图片`,
+            )}
+            <Icons.ChevronDown size={16} />
+          </button>
+        )}
+      </Card>
+    );
+  }
+  function ChinaItemView() {
+    const { tr, me } = useApp();
+    const [adding, setAdding] = useState(false);
+    const st = useChinaShop();
+    const nav = useNavigate();
+    useShopCss();
+    const d = chDraft;
+    const p = d?.product;
+    const [img, setImg] = useState(0);
+    const [sheet, setSheet] = useState(false);
+    const [pick, setPick] = useState(d?.pick || {});
+    const [qty, setQty] = useState(d?.qty || p?.minQty || 1);
+    const [name, setName] = useState(d?.name || "");
+    const [variant, setVariant] = useState(d?.variant || "");
+    const [price, setPrice] = useState(d?.price || "");
+    const [err, setErr] = useState("");
+    const [openViewer, viewerNode] = useShopViewer(p?.title);
+    useEffect(() => {
+      if (!sheet) return undefined;
+      const prev = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+      return () => {
+        document.body.style.overflow = prev;
+      };
+    }, [sheet]);
+    if (!d) return <Navigate to={P("/china")} replace />;
+    const rate = Number(st?.rate) || 0;
+    const usd = (cny) => (rate > 0 ? cny / rate : 0);
+
+    // ----- product data not available: the customer fills in the details -----
+    if (!p) {
+      const input =
+        "mt-1.5 w-full h-12 rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-[15px] outline-none focus:border-blue-500 focus:bg-white";
+      const next = async (cart) => {
+        if (!name.trim())
+          return setErr(
+            tr(
+              "Please enter the product name.",
+              "សូមបញ្ចូលឈ្មោះទំនិញ។",
+              "请输入商品名称。",
+            ),
+          );
+        chDraft = {
+          ...d,
+          name: name.trim(),
+          variant: variant.trim(),
+          price,
+          qty,
+          unit: Number(price) || 0,
+          title: name.trim(),
+          image: d.image || "",
+        };
+        if (cart) {
+          setAdding(true);
+          const bad = await chAddToCart(chDraft, me, tr);
+          setAdding(false);
+          return bad && setErr(bad);
+        }
+        nav(P("/china/checkout"));
+      };
+      return (
+        <>
+          <Top
+            title={tr("Product details", "ព័ត៌មានទំនិញ", "商品信息")}
+            back
+            right={<ChCartButton />}
+          />
+          <div className="px-4 pt-4 space-y-3">
+            <Card className="p-4 space-y-4">
+              <p className="text-sm text-slate-600">
+                {tr(
+                  "We could not load this product automatically. Fill in the details and we will check it for you.",
+                  "យើងទាញព័ត៌មានទំនិញនេះដោយស្វ័យប្រវត្តិមិនបានទេ។ សូមបំពេញព័ត៌មាន យើងនឹងពិនិត្យជូន។",
+                  "无法自动加载该商品。请填写信息，我们会为您核对。",
+                )}
+              </p>
+              <a
+                href={d.link.url}
+                target="_blank"
+                rel="noreferrer"
+                className="flex items-center gap-2 rounded-xl bg-slate-50 px-3.5 py-3 text-sm text-blue-600"
+              >
+                <Icons.Link size={16} className="shrink-0" />
+                <span className="truncate">
+                  {d.link.platform} · {d.link.url}
+                </span>
+              </a>
+              <label className="block text-[13px] font-semibold text-slate-700">
+                {tr("Product name", "ឈ្មោះទំនិញ", "商品名称")}
+                <input
+                  className={input}
+                  value={name}
+                  maxLength={300}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    setErr("");
+                  }}
+                />
+              </label>
+              <label className="block text-[13px] font-semibold text-slate-700">
+                {tr(
+                  "Colour, size or option",
+                  "ពណ៌ ទំហំ ឬជម្រើស",
+                  "颜色、尺寸或规格",
+                )}
+                <input
+                  className={input}
+                  value={variant}
+                  maxLength={300}
+                  onChange={(e) => setVariant(e.target.value)}
+                />
+              </label>
+              <label className="block text-[13px] font-semibold text-slate-700">
+                {tr(
+                  "Price of 1 item in ¥ (if you know it)",
+                  "តម្លៃ ¥ ក្នុង 1 មុខ (បើដឹង)",
+                  "单价 ¥（如已知）",
+                )}
+                <input
+                  className={input}
+                  inputMode="decimal"
+                  value={price}
+                  onChange={(e) =>
+                    setPrice(
+                      e.target.value
+                        .replace(/[^\d.]/g, "")
+                        .replace(/(\..*)\./g, "$1")
+                        .slice(0, 9),
+                    )
+                  }
+                />
+              </label>
+              <div className="flex items-center justify-between">
+                <span className="text-[13px] font-semibold text-slate-700">
+                  {tr("Quantity", "ចំនួន", "数量")}
+                </span>
+                <ChQty value={qty} onChange={setQty} />
+              </div>
+              {err && (
+                <p role="alert" className="text-sm font-semibold text-red-600">
+                  {err}
+                </p>
+              )}
+            </Card>
+          </div>
+          <div className="jz-shop-action-bar jz-shop-action-bar--flush z-30 flex items-center gap-2.5">
+            <Btn ghost loading={adding} onClick={() => next(true)}>
+              {tr("Add to cart", "ដាក់ក្នុងកន្ត្រក", "加入购物车")}
+            </Btn>
+            <Btn data-haptic disabled={adding} onClick={() => next(false)}>
+              {tr("Buy now", "ទិញឥឡូវ", "立即购买")}
+            </Btn>
+          </div>
+        </>
+      );
+    }
+
+    // ----- product loaded from the link -----
+    const skus = p.skus || [];
+    const groups = [];
+    skus.forEach((s) =>
+      (s.attrs || []).forEach((a) => {
+        let g = groups.find((x) => x.name === a.name);
+        if (!g) groups.push((g = { name: a.name, values: [] }));
+        if (!g.values.some((v) => v.value === a.value))
+          g.values.push({
+            value: a.value,
+            image: (g === groups[0] && s.image) || "",
+          });
+      }),
+    );
+    const matches = (s, sel) =>
+      Object.entries(sel).every(([n, v]) =>
+        (s.attrs || []).some((a) => a.name === n && a.value === v),
+      );
+    const complete = groups.every((g) => pick[g.name]);
+    const sku = groups.length
+      ? complete
+        ? skus.find((s) => matches(s, pick))
+        : null
+      : skus[0] || null;
+    const soldOut = (s) => s && s.stock != null && Number(s.stock) <= 0;
+    const minQty = Math.max(1, Number(p.minQty) || 1);
+    const prices = skus.map((s) => Number(s.price)).filter((x) => x > 0);
+    const lo = prices.length ? Math.min(...prices) : chUnit(p, null, minQty);
+    const hi = prices.length ? Math.max(...prices) : lo;
+    const unit = chUnit(p, sku, qty);
+    const picURL =
+      sku?.image ||
+      groups[0]?.values.find((v) => v.value === pick[groups[0].name])?.image ||
+      p.images?.[0] ||
+      "";
+    const varText = groups
+      .map((g) => pick[g.name])
+      .filter(Boolean)
+      .join(" / ");
+    const priceLine = (big) => (
+      <span>
+        <b
+          className={`text-red-600 font-extrabold ${big ? "text-[22px]" : "text-lg"}`}
+        >
+          {sku || lo === hi
+            ? money(usd(sku ? unit : lo))
+            : `${money(usd(lo))} – ${money(usd(hi))}`}
+        </b>{" "}
+        <span className="text-sm text-slate-500">
+          {sku || lo === hi
+            ? chYuan(sku ? unit : lo)
+            : `${chYuan(lo)} – ${chYuan(hi)}`}
+        </span>
+      </span>
+    );
+    const proceed = async () => {
+      if (groups.length && !complete)
+        return setErr(
+          tr(
+            "Please choose every option.",
+            "សូមជ្រើសរើសជម្រើសទាំងអស់។",
+            "请选择所有规格。",
+          ),
+        );
+      if (groups.length && !sku)
+        return setErr(
+          tr(
+            "This combination is not available.",
+            "ជម្រើសនេះមិនមានទេ។",
+            "该组合不可用。",
+          ),
+        );
+      if (soldOut(sku))
+        return setErr(
+          tr(
+            "This option is sold out.",
+            "ជម្រើសនេះអស់ស្តុកហើយ។",
+            "该规格已售罄。",
+          ),
+        );
+      chDraft = {
+        ...d,
+        pick,
+        qty,
+        unit,
+        variant: varText,
+        skuId: sku?.id || "",
+        title: p.title,
+        image: picURL,
+      };
+      if (sheet === "cart") {
+        setAdding(true);
+        const bad = await chAddToCart(chDraft, me, tr);
+        setAdding(false);
+        if (bad) return setErr(bad);
+        return setSheet(false);
+      }
+      nav(P("/china/checkout"));
+    };
+    return (
+      <>
+        <Top
+          title={tr("Product", "ផលិតផល", "商品")}
+          back
+          onBack={() => nav(-1)}
+          right={<ChCartButton />}
+        />
+        <ShopCGallery
+          images={p.images || []}
+          index={img}
+          onIndex={setImg}
+          alt={p.title}
+          onOpen={(i) => openViewer(p.images, i)}
+        />
+        {viewerNode}
+        <div className="px-4 pt-3 space-y-3">
+          <Card className="p-4">
+            <span className="inline-block rounded-md bg-orange-50 px-2 py-0.5 text-xs font-semibold text-orange-700">
+              {p.platform}
+            </span>
+            <p
+              role="heading"
+              aria-level={1}
+              className="mt-2 text-[17px] font-semibold leading-snug break-words text-slate-900"
+            >
+              {p.title}
+            </p>
+            <div className="mt-2">{priceLine(true)}</div>
+          </Card>
+          <Card className="px-4 py-1">
+            {p.shop && (
+              <DetailRow label={tr("Shop", "ហាង", "店铺")} value={p.shop} />
+            )}
+            <DetailRow
+              label={tr(
+                "China shipping",
+                "ថ្លៃដឹកក្នុងប្រទេសចិន",
+                "中国境内运费",
+              )}
+              value={tr(
+                "Checked by our team",
+                "បុគ្គលិកនឹងពិនិត្យ",
+                "由我们核对",
+              )}
+            />
+            {minQty > 1 && (
+              <DetailRow
+                label={tr("Minimum order", "បញ្ជាទិញយ៉ាងតិច", "起订量")}
+                value={minQty}
+              />
+            )}
+          </Card>
+          <ChProductDetail
+            p={p}
+            onOpen={(i) => openViewer(p.detailImages, i)}
+          />
+        </div>
+        <div className="jz-shop-action-bar jz-shop-action-bar--flush z-30 flex items-center gap-2.5">
+          <Btn
+            ghost
+            onClick={() => {
+              setErr("");
+              setSheet("cart");
+            }}
+          >
+            {tr("Add to cart", "ដាក់ក្នុងកន្ត្រក", "加入购物车")}
+          </Btn>
+          <Btn
+            data-haptic
+            onClick={() => {
+              setErr("");
+              setQty((q) => Math.max(q, minQty));
+              setSheet("buy");
+            }}
+          >
+            {tr("Buy now", "ទិញឥឡូវ", "立即购买")}
+          </Btn>
+        </div>
+        {sheet && (
+          <div
+            className="fixed inset-0 z-[70] flex items-end justify-center"
+            role="dialog"
+            aria-modal="true"
+            aria-label={tr("Choose options", "ជ្រើសរើសជម្រើស", "选择规格")}
+          >
+            <button
+              type="button"
+              aria-label={tr("Close", "បិទ", "关闭")}
+              onClick={() => setSheet(false)}
+              className="absolute inset-0 bg-black/45"
+            />
+            <div
+              className="relative flex w-full max-w-md max-h-[88vh] flex-col rounded-t-3xl bg-white cb-shop-up"
+              style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+            >
+              <div className="flex items-start gap-3 px-4 pt-4 pb-3">
+                <AirImg
+                  src={picURL}
+                  alt=""
+                  className="w-20 h-20 rounded-xl"
+                  FallbackIcon={Icons.ShoppingBag}
+                />
+                <div className="min-w-0 flex-1">
+                  {priceLine(true)}
+                  <p className="mt-1 text-[13px] text-slate-500 break-words">
+                    {varText ||
+                      tr("Choose options", "ជ្រើសរើសជម្រើស", "选择规格")}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label={tr("Close", "បិទ", "关闭")}
+                  onClick={() => setSheet(false)}
+                  className="w-11 h-11 -mr-1 -mt-1 shrink-0 rounded-full grid place-items-center text-slate-500 active:bg-slate-100"
+                >
+                  <Icons.X size={20} />
+                </button>
+              </div>
+              <div className="flex-1 overflow-y-auto px-4 pb-4 space-y-5">
+                {groups.map((g, gi) => (
+                  <div key={g.name}>
+                    <p className="mb-2 text-[13px] font-semibold">{g.name}</p>
+                    <div className="flex flex-wrap gap-2">
+                      {g.values.map((v) => {
+                        const on = pick[g.name] === v.value;
+                        const can = skus.some(
+                          (s) =>
+                            matches(s, { ...pick, [g.name]: v.value }) &&
+                            !soldOut(s),
+                        );
+                        return (
+                          <button
+                            key={v.value}
+                            type="button"
+                            aria-pressed={on}
+                            onClick={() => {
+                              setPick((o) => ({ ...o, [g.name]: v.value }));
+                              setErr("");
+                            }}
+                            className={`min-h-[44px] max-w-full rounded-xl border-[1.5px] text-left text-sm font-medium inline-flex items-center gap-2 ${gi === 0 && v.image ? "p-1.5 pr-3" : "px-4 py-2"} ${on ? "border-orange-500 bg-orange-50 text-orange-700" : "border-slate-200 bg-white text-slate-700"} ${can ? "" : "opacity-40"}`}
+                          >
+                            {gi === 0 && v.image && (
+                              <AirImg
+                                src={v.image}
+                                alt=""
+                                className="w-9 h-9 rounded-lg"
+                              />
+                            )}
+                            <span className="break-words min-w-0">
+                              {v.value}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+                <div className="flex items-center justify-between">
+                  <span className="text-[13px] font-semibold">
+                    {tr("Quantity", "ចំនួន", "数量")}
+                    {minQty > 1 && (
+                      <span className="font-normal text-slate-500">
+                        {" "}
+                        ({tr("min", "យ៉ាងតិច", "起订")} {minQty})
+                      </span>
+                    )}
+                  </span>
+                  <ChQty
+                    value={qty}
+                    min={sheet === "cart" ? 1 : minQty}
+                    onChange={setQty}
+                  />
+                </div>
+              </div>
+              <div className="border-t border-slate-100 px-4 pt-3 pb-4">
+                {err && (
+                  <p
+                    role="alert"
+                    className="mb-2 text-sm font-semibold text-red-600"
+                  >
+                    {err}
+                  </p>
+                )}
+                <div className="mb-3 flex items-center justify-between">
+                  <span className="text-sm text-slate-500">
+                    {tr("Total", "សរុប", "合计")}
+                  </span>
+                  <b className="text-lg">
+                    {sku || !groups.length ? money(usd(unit * qty)) : "—"}
+                  </b>
+                </div>
+                <Btn
+                  data-haptic
+                  loading={adding}
+                  onClick={() => {
+                    if (sheet !== "cart" && qty < minQty) {
+                      setQty(minQty);
+                      return setErr(
+                        tr(
+                          `Minimum order is ${minQty}.`,
+                          `បញ្ជាទិញយ៉ាងតិច ${minQty}។`,
+                          `起订量为 ${minQty}。`,
+                        ),
+                      );
+                    }
+                    proceed();
+                  }}
+                >
+                  {sheet === "cart"
+                    ? tr("Add to cart", "ដាក់ក្នុងកន្ត្រក", "加入购物车")
+                    : tr("Continue", "បន្ត", "继续")}
+                </Btn>
+              </div>
+            </div>
+          </div>
+        )}
+      </>
+    );
+  }
+
+  function ChinaCheckoutPage() {
+    const { tr, me, addrs, branches, loadCnOrders } = useApp();
+    const st = useChinaShop();
+    const nav = useNavigate();
+    const d = useRef(chDraft).current;
+    const [branch, setBranch] = useState("");
+    const [ship, setShip] = useState("Land");
+    const [note, setNote] = useState("");
+    const [busy, setBusy] = useState(false);
+    const [err, setErr] = useState("");
+    const idem = useRef(shopCUuid());
+    const list = branches || [];
+    useEffect(() => {
+      if (branch || !list.length) return;
+      const want = [
+        (addrs || []).find((a) => a.is_default)?.kh_branch_code,
+        addrs?.[0]?.kh_branch_code,
+        me?.default_kh_branch,
+      ];
+      const hit = want.find((c) => c && list.some((b) => b.code === c));
+      setBranch(hit || (list.length === 1 ? list[0].code : ""));
+    }, [list.length, addrs?.length]); // eslint-disable-line react-hooks/exhaustive-deps
+    const lines = d?.cartIds ? d.lines : d?.qty && d?.title ? [d] : [];
+    if (!lines.length) return <Navigate to={P("/china")} replace />;
+    const rate = Number(st?.rate) || 0;
+    const pct = Number(st?.fee_pct) || 0;
+    const r2 = (n) => Math.round(n * 100) / 100;
+    const lineUsd = (x) => (rate > 0 ? r2((x.unit * x.qty) / rate) : 0);
+    const goods = r2(lines.reduce((t, x) => t + lineUsd(x), 0));
+    const goodsCny = lines.reduce((t, x) => t + x.unit * x.qty, 0);
+    const fee = r2((goods * pct) / 100);
+    const known = lines.every((x) => x.unit > 0);
+    const shops = d.cartIds ? new Set(lines.map((x) => x.shop)).size : 1;
+    async function place() {
+      if (busy) return;
+      if (!branch)
+        return setErr(
+          tr(
+            "Please choose a receiving branch.",
+            "សូមជ្រើសរើសសាខាទទួលទំនិញ។",
+            "请选择收货分店。",
+          ),
+        );
+      setBusy(true);
+      setErr("");
+      if (d.cartIds) {
+        const { data, error } = await supabase.rpc("china_cart_checkout", {
+          p_ids: d.cartIds,
+          p_branch: branch,
+          p_ship: ship,
+          p_note: note.trim() || null,
+          p_ref: idem.current,
+        });
+        if (error) {
+          setBusy(false);
+          return setErr(chErr(error, tr));
+        }
+        chDraft = null;
+        chCartSet(
+          me.id,
+          (chCart.rows || []).filter((x) => !d.cartIds.includes(x.id)),
+        );
+        try {
+          await loadCnOrders();
+        } catch {
+          /* the order page loads itself */
+        }
+        emitCBToast(
+          "ok",
+          tr("Order placed", "បានបញ្ជាទិញ", "已下单"),
+          data.map((x) => x.order_id).join(", "),
+        );
+        return nav(
+          P(
+            data.length === 1
+              ? "/cn-orders/" + encodeURIComponent(data[0].order_id)
+              : "/cn-orders",
+          ),
+          { replace: true },
+        );
+      }
+      const { data, error } = await supabase.rpc("china_order_place", {
+        p: {
+          ref: idem.current,
+          key: d.key || null,
+          sku: d.skuId || null,
+          url: d.link.url,
+          name: d.title,
+          variant: d.variant || null,
+          price_cny: String(d.unit || 0),
+          qty: d.qty,
+          branch,
+          ship,
+          note: note.trim() || null,
+        },
+      });
+      if (error) {
+        setBusy(false);
+        return setErr(chErr(error, tr));
+      }
+      chDraft = null;
+      try {
+        await loadCnOrders();
+      } catch {
+        /* the order page loads itself */
+      }
+      emitCBToast(
+        "ok",
+        tr("Order placed", "បានបញ្ជាទិញ", "已下单"),
+        data.order_id,
+      );
+      nav(P("/cn-orders/" + encodeURIComponent(data.order_id)), {
+        replace: true,
+      });
+    }
+    const opt = (on) =>
+      `min-h-[52px] rounded-xl border-[1.5px] px-3 py-2 text-left text-sm font-semibold ${on ? "border-orange-500 bg-orange-50 text-orange-700" : "border-slate-200 bg-white text-slate-700"}`;
+    return (
+      <>
+        <Top title={tr("Checkout", "ទូទាត់", "结算")} back />
+        <div className="px-4 pt-4 space-y-3">
+          <Card className="p-4">
+            <p className="font-semibold text-[15px] mb-2.5">
+              {tr("Receiving branch", "សាខាទទួលទំនិញ", "收货分店")}
+            </p>
+            <div role="radiogroup" className="grid gap-2">
+              {list.map((b) => (
+                <button
+                  key={b.code}
+                  type="button"
+                  role="radio"
+                  aria-checked={branch === b.code}
+                  onClick={() => {
+                    setBranch(b.code);
+                    setErr("");
+                  }}
+                  className={opt(branch === b.code)}
+                >
+                  {b.name}
+                  {[b.district, b.province].filter(Boolean).length > 0 && (
+                    <span className="block text-xs font-normal text-slate-500">
+                      {[b.district, b.province].filter(Boolean).join(", ")}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          </Card>
+          <Card className="p-4">
+            <p className="font-semibold text-[15px] mb-2.5">
+              {tr("Shipping method", "វិធីសាស្ត្រដឹកជញ្ជូន", "运输方式")}
+            </p>
+            <div role="radiogroup" className="grid grid-cols-3 gap-2">
+              {CN_SHIP_METHODS.map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  role="radio"
+                  aria-checked={ship === m}
+                  onClick={() => setShip(m)}
+                  className={`${opt(ship === m)} flex flex-col items-center gap-1 !text-center`}
+                >
+                  <ShipMethodIcon m={m} size={24} />
+                  {
+                    {
+                      Land: tr("By Land", "ផ្លូវគោក", "陆运"),
+                      Sea: tr("By Sea", "ផ្លូវទឹក", "海运"),
+                      Air: tr("By Air", "ផ្លូវអាកាស", "空运"),
+                    }[m]
+                  }
+                </button>
+              ))}
+            </div>
+          </Card>
+          <Card className="px-4 divide-y divide-slate-100">
+            {lines.map((x, i) => (
+              <div key={i} className="flex gap-3 py-4">
+                <AirImg
+                  src={x.image}
+                  alt=""
+                  className="w-16 h-16 rounded-xl"
+                  FallbackIcon={Icons.ShoppingBag}
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold leading-snug line-clamp-2 break-words">
+                    {x.title}
+                  </p>
+                  <p className="mt-1 text-[13px] text-slate-500 break-words">
+                    {[x.variant, `× ${x.qty}`].filter(Boolean).join("  ")}
+                  </p>
+                </div>
+                <b className="text-sm shrink-0">
+                  {x.unit > 0 ? money(lineUsd(x)) : "—"}
+                </b>
+              </div>
+            ))}
+          </Card>
+          {shops > 1 && (
+            <p className="rounded-2xl bg-slate-100 px-4 py-3 text-[13px] text-slate-700">
+              {tr(
+                `These products come from ${shops} shops, so you will get ${shops} orders. You pay each one separately.`,
+                `ទំនិញទាំងនេះមកពី ${shops} ហាង ដូច្នេះអ្នកនឹងមាន ${shops} Order ហើយបង់ប្រាក់ដាច់ដោយឡែក។`,
+                `这些商品来自 ${shops} 家店铺，将生成 ${shops} 个订单，分别付款。`,
+              )}
+            </p>
+          )}
+          <Card className="p-4">
+            <label
+              className="block font-semibold text-[15px]"
+              htmlFor="ch-note"
+            >
+              {tr("Note for our team", "កំណត់ចំណាំសម្រាប់បុគ្គលិក", "备注")}
+            </label>
+            <textarea
+              id="ch-note"
+              rows={2}
+              maxLength={500}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-[15px] outline-none focus:border-blue-500 focus:bg-white resize-none"
+            />
+          </Card>
+          <DetailCard
+            Card={Card}
+            title={tr("Price Information", "ព័ត៌មានតម្លៃ", "价格信息")}
+            icon={Icons.ReceiptText}
+          >
+            <DetailRow
+              label={tr("Products", "តម្លៃទំនិញ", "商品")}
+              sub={known ? `${chYuan(goodsCny)} ÷ ${rate}` : ""}
+              value={
+                known
+                  ? money(goods)
+                  : tr("Pending check", "រង់ចាំពិនិត្យ", "待核对")
+              }
+            />
+            {pct > 0 && (
+              <DetailRow
+                label={`${tr("Service fee", "ថ្លៃសេវា", "服务费")} (${pct}%)`}
+                value={
+                  known
+                    ? money(fee)
+                    : tr("Pending check", "រង់ចាំពិនិត្យ", "待核对")
+                }
+              />
+            )}
+            <DetailRow
+              label={tr(
+                "China shipping",
+                "ថ្លៃដឹកក្នុងប្រទេសចិន",
+                "中国境内运费",
+              )}
+              value={
+                <span className="text-orange-700">
+                  {tr("Pending check", "រង់ចាំពិនិត្យ", "待核对")}
+                </span>
+              }
+            />
+            <DetailRow
+              strong
+              label={tr("Estimated total", "សរុបប៉ាន់ស្មាន", "预计合计")}
+              value={known ? money(goods + fee) : "—"}
+            />
+          </DetailCard>
+          <p className="rounded-2xl bg-orange-50 px-4 py-3 text-[13px] text-orange-700">
+            {tr(
+              "Our team checks the price, stock and China shipping first. You pay after that. Shipping to Cambodia is charged separately.",
+              "បុគ្គលិកពិនិត្យតម្លៃ ស្តុក និងថ្លៃដឹកក្នុងចិនជាមុន រួចទើបអ្នកបង់ប្រាក់។ ថ្លៃដឹកមកកម្ពុជាគិតដាច់ដោយឡែក។",
+              "我们会先核对价格、库存和中国境内运费，之后您再付款。运至柬埔寨的费用另计。",
+            )}
+          </p>
+          {err && (
+            <p role="alert" className="text-sm font-semibold text-red-600">
+              {err}
+            </p>
+          )}
+        </div>
+        <div className="jz-shop-action-bar jz-shop-action-bar--flush z-30">
+          <Btn data-haptic loading={busy} onClick={place}>
+            {tr("Place order", "បញ្ជាទិញ", "提交订单")}
+          </Btn>
+        </div>
       </>
     );
   }
@@ -68539,6 +70555,46 @@ const CustomerApp = (() => {
               }
             />
             <Route
+              path="china"
+              element={
+                <Gate k="tab_cn_orders">
+                  <ChinaGate>
+                    <ChinaStartPage />
+                  </ChinaGate>
+                </Gate>
+              }
+            />
+            <Route
+              path="china/item"
+              element={
+                <Gate k="tab_cn_orders">
+                  <ChinaGate>
+                    <ChinaItemPage />
+                  </ChinaGate>
+                </Gate>
+              }
+            />
+            <Route
+              path="china/cart"
+              element={
+                <Gate k="tab_cn_orders">
+                  <ChinaGate>
+                    <ChinaCartPage />
+                  </ChinaGate>
+                </Gate>
+              }
+            />
+            <Route
+              path="china/checkout"
+              element={
+                <Gate k="tab_cn_orders">
+                  <ChinaGate>
+                    <ChinaCheckoutPage />
+                  </ChinaGate>
+                </Gate>
+              }
+            />
+            <Route
               path="shop"
               element={
                 <Gate k="tab_shop">
@@ -69847,11 +71903,13 @@ function ReferralFormModal({
       user_id: f.user_id || null,
     };
     const { error } = isNew
-      ? await supabase.from("referrals").insert({
-          ...payload,
-          code,
-          created_by: user?.name || user?.email || null,
-        })
+      ? await supabase
+          .from("referrals")
+          .insert({
+            ...payload,
+            code,
+            created_by: user?.name || user?.email || null,
+          })
       : await supabase
           .from("referrals")
           .update(row.is_company ? payload : { ...payload, code })
@@ -76594,6 +78652,7 @@ function AirImg({
         </div>
       ) : (
         <img
+          referrerPolicy="no-referrer"
           src={src}
           alt={alt}
           loading={AIR_IMG_LOADED.has(src) ? "eager" : "lazy"}
@@ -76755,6 +78814,7 @@ function AirImageViewer({ images, start = 0, onClose: onCloseRaw }) {
           </div>
         ) : (
           <img
+            referrerPolicy="no-referrer"
             ref={imgRef}
             key={i}
             src={cur.url}
@@ -76954,6 +79014,7 @@ function AirImageViewer({ images, start = 0, onClose: onCloseRaw }) {
           >
             {im.url ? (
               <img
+                referrerPolicy="no-referrer"
                 src={im.url}
                 alt=""
                 className="h-full w-full object-cover"
@@ -77053,6 +79114,7 @@ function AirImageViewerFull({ images, start = 0, onClose: onCloseRaw }) {
             <span className="pointer-events-none absolute h-9 w-9 animate-spin rounded-full border-2 border-white/25 border-t-white" />
           )}
           <img
+            referrerPolicy="no-referrer"
             ref={imgRef}
             key={i}
             src={images[i].url}
@@ -79014,6 +81076,7 @@ function AirShipmentDetailPage() {
 //   Arrive Destination = rose · Delivery / Shipping to Branch = sky ·
 //   Inbound Warehouse = cyan · Shipping Paid = teal · Completed = green.
 const CUSTOMER_STAGE_TONE = {
+  "Checking Price": "bg-teal-50 text-teal-700 border border-teal-300",
   "Inbound Origin": "bg-orange-50 text-orange-700 border border-orange-300",
   "Outbound Origin": "bg-purple-50 text-purple-600 border border-purple-400",
   "Customs Inspection": "bg-amber-50 text-amber-700 border border-amber-400",
@@ -79026,6 +81089,7 @@ const CUSTOMER_STAGE_TONE = {
 // underlying cn_orders.status workflow and declared at module scope because
 // both the customer portal and staff/admin Parse Link Orders page use this list.
 const CN_ORDER_TABLE_STATUS_FLOW = [
+  "Checking Price",
   "Waiting Order Payment",
   "Approve Purchase",
   "Purchased",
@@ -79044,6 +81108,9 @@ const cnOrderTableStatus = (row) => {
   if (!row) return "Waiting Order Payment";
   const core = cnNormalizeStatus(row.status);
   if (core === "Refund Order") return "Refund Order";
+  // Ordered by the customer in Shop from China: staff must confirm the price.
+  if (row.quote_status === "pending" && core === "Order Processing")
+    return "Checking Price";
   const paymentStatus = String(row.payment_status || "Unpaid");
   const total = Number(row.total_due_usd) || 0;
   const paid = Number(row.amount_paid_usd) || 0;
@@ -79231,6 +81298,8 @@ function cnStatusTone(status) {
     case "Waiting Order Payment":
       // Match the customer-facing Pending Shipping Payment badge.
       return "bg-red-50 text-red-500 border border-red-200";
+    case "Checking Price":
+      return CUSTOMER_STAGE_TONE["Checking Price"];
     case "Approve Purchase":
       return "bg-blue-50 text-blue-700 border border-blue-200";
     case "Purchased":
@@ -79941,7 +82010,9 @@ async function attachCnCovers(rows, limit = 300) {
             cover_url: urls[cover[r.id]] || "",
             image_count: count[r.id] || 0,
           }
-        : r,
+        : r.product_image_url
+          ? { ...r, cover_url: r.product_image_url }
+          : r,
     );
   } catch {
     return rows;
@@ -80130,19 +82201,25 @@ function CnProductInfoCard({ row, images, loading, tr, Card }) {
                 </p>
                 {item.variant && (
                   <span className="mt-1 inline-block max-w-full rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-600 break-words">
-                    {item.variant}
+                    {item.options?.length
+                      ? item.options
+                          .map((o) => `${o.name}: ${o.value}`)
+                          .join(" · ")
+                      : item.variant}
                   </span>
                 )}
-                {item.product_url && item.product_name && (
-                  <a
-                    className="mt-1 block text-xs text-blue-600 truncate"
-                    href={item.product_url}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    {item.product_url}
-                  </a>
-                )}
+                {item.product_url &&
+                  item.product_name &&
+                  row.source !== "china_shop" && (
+                    <a
+                      className="mt-1 block text-xs text-blue-600 truncate"
+                      href={item.product_url}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {item.product_url}
+                    </a>
+                  )}
                 <div className="mt-2 flex items-end justify-between gap-3">
                   <span className="text-xs text-slate-500">
                     {tr("Qty", "ចំនួន")}: <b className="text-slate-800">{q}</b>
@@ -82199,6 +84276,864 @@ function CnStatusUpdateModal({ open, row, parcels = [], onClose, onSaved }) {
 // ------------------------------------------------------------
 // Refund / cancel (only BEFORE Outbound Origin)
 // ------------------------------------------------------------
+// Home products: popular products picked by hand + categories filled by a daily 1688 search.
+function ChinaHomeSettings({ cfg, setCfg, api, reasons, input, rowCls, head }) {
+  const [link, setLink] = useState("");
+  const [cat, setCat] = useState({ label: "", km: "", kw: "" });
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState("");
+  const reload = async () => {
+    const { data } = await supabase.rpc("china_shop_admin_get");
+    if (data) setCfg(data);
+  };
+  const run = async (key, fn) => {
+    setBusy(key);
+    setErr("");
+    try {
+      const bad = await fn();
+      if (bad) setErr(bad);
+    } catch (e) {
+      setErr(e?.message || reasons.error);
+    }
+    await reload();
+    setBusy("");
+  };
+  const call = async (body) => {
+    const { data, error } = await supabase.functions.invoke("china-product", {
+      body,
+    });
+    if (error || !data) return reasons.error;
+    return data.ok
+      ? ""
+      : [reasons[data.reason] || reasons.error, data.detail]
+          .filter(Boolean)
+          .join(" ");
+  };
+  const remove = (kind, id) =>
+    run(
+      id,
+      async () =>
+        (await supabase.rpc("china_home_remove", { p_kind: kind, p_id: id }))
+          .error?.message,
+    );
+  const addCat = (e) => {
+    e.preventDefault();
+    run("cat", async () => {
+      const { data, error } = await supabase.rpc("china_cat_add", {
+        p_label: cat.label,
+        p_label_km: cat.km,
+        p_keyword: cat.kw,
+      });
+      if (error) return error.message;
+      setCat({ label: "", km: "", kw: "" });
+      return api ? call({ action: "refresh_cat", id: data }) : "";
+    });
+  };
+  const addPick = (e) => {
+    e.preventDefault();
+    run("pick", async () => {
+      const bad = await call({ action: "add_pick", url: link });
+      if (!bad) setLink("");
+      return bad;
+    });
+  };
+  const [openCat, setOpenCat] = useState(null); // { id, items }
+  const showCat = async (id) => {
+    if (openCat?.id === id) return setOpenCat(null);
+    const { data, error } = await supabase.rpc("china_cat_items", { p_id: id });
+    if (error) return setErr(error.message);
+    setOpenCat({ id, items: data || [] });
+  };
+  const hide = (x, on) =>
+    run(x.id, async () => {
+      const { error } = await supabase.rpc("china_hide_item", {
+        p_item: x,
+        p_hide: on,
+      });
+      if (error) return error.message;
+      if (on)
+        setOpenCat(
+          (o) => o && { ...o, items: o.items.filter((y) => y.id !== x.id) },
+        );
+      return "";
+    });
+  const small =
+    "grid h-9 w-9 shrink-0 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 disabled:opacity-40";
+  const cats = cfg.cats || [];
+  const picks = cfg.picks || [];
+  return (
+    <div className={rowCls}>
+      {head(
+        "Home products",
+        "Shown under the banner on the customer Home page. Prices follow your CNY exchange rate.",
+      )}
+      <div className="min-w-0 space-y-6">
+        {err && (
+          <p
+            role="alert"
+            className="text-sm font-semibold text-red-600 break-words"
+          >
+            {err}
+          </p>
+        )}
+        <div>
+          <h4 className="text-sm font-bold text-slate-900">
+            Popular ({picks.length})
+          </h4>
+          <form onSubmit={addPick} className="mt-2 flex flex-wrap gap-2">
+            <input
+              className={`${input} min-w-0 flex-1 basis-64`}
+              aria-label="Popular product link"
+              placeholder="Paste a 1688 product link"
+              value={link}
+              onChange={(e) => setLink(e.target.value)}
+            />
+            <button
+              disabled={!api || !!busy || !link.trim()}
+              className="h-11 rounded-xl bg-blue-600 px-5 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+            >
+              {busy === "pick" ? "Adding…" : "Add"}
+            </button>
+          </form>
+          {picks.length > 0 && (
+            <ul className="mt-3 max-h-96 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
+              {picks.map((x) => (
+                <li
+                  key={x.pick_id}
+                  className="flex items-center gap-3 px-3 py-2.5"
+                >
+                  <AirImg
+                    src={x.image}
+                    alt=""
+                    className="h-12 w-12 rounded-lg"
+                    FallbackIcon={Icons.ShoppingBag}
+                  />
+                  <span className="min-w-0 flex-1 text-sm">
+                    <a
+                      href={x.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="block truncate font-semibold text-slate-800 hover:text-blue-600"
+                    >
+                      {x.title}
+                    </a>
+                    <span className="text-slate-500">
+                      {x.platform} · {cnCny(x.price)}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    className={small}
+                    disabled={!!busy}
+                    aria-label={`Remove ${x.title}`}
+                    onClick={() => remove("pick", x.pick_id)}
+                  >
+                    <Icons.X size={16} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div>
+          <h4 className="text-sm font-bold text-slate-900">
+            Categories ({cats.length} of 15)
+          </h4>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Each category is one 1688 search, renewed once a day (2 lookups
+            each).
+          </p>
+          {cats.length > 0 && (
+            <ul className="mt-2 divide-y divide-slate-100 rounded-xl border border-slate-200">
+              {cats.map((c) => (
+                <li
+                  key={c.id}
+                  className="flex flex-wrap items-center gap-2 px-3 py-2.5"
+                >
+                  <span className="min-w-0 flex-1 text-sm">
+                    <span className="block font-semibold text-slate-800">
+                      {[c.label, c.label_km].filter(Boolean).join(" / ")}
+                    </span>
+                    <span className="block text-slate-500">
+                      Search: {c.keyword} ·{" "}
+                      {c.n
+                        ? `${c.n} products · ${formatDbTimestamp(c.fetched_at)}`
+                        : "not loaded yet"}
+                    </span>
+                    {c.error && (
+                      <span className="block break-words text-red-600">
+                        {c.error}
+                      </span>
+                    )}
+                  </span>
+                  {c.n > 0 && (
+                    <button
+                      type="button"
+                      aria-expanded={openCat?.id === c.id}
+                      onClick={() => showCat(c.id)}
+                      className="h-9 rounded-lg px-2.5 text-xs font-semibold text-blue-600 hover:bg-blue-50"
+                    >
+                      {openCat?.id === c.id ? "Close" : "View products"}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={small}
+                    disabled={!api || !!busy}
+                    aria-label={`Refresh ${c.label}`}
+                    title="Refresh now"
+                    onClick={() =>
+                      run(c.id, () => call({ action: "refresh_cat", id: c.id }))
+                    }
+                  >
+                    <Icons.RefreshCw
+                      size={16}
+                      className={busy === c.id ? "animate-spin" : ""}
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    className={small}
+                    disabled={!!busy}
+                    aria-label={`Remove ${c.label}`}
+                    onClick={() => remove("cat", c.id)}
+                  >
+                    <Icons.X size={16} />
+                  </button>
+                  {openCat?.id === c.id && (
+                    <div className="grid max-h-[480px] w-full grid-cols-2 gap-2.5 overflow-y-auto pt-2 sm:grid-cols-4">
+                      {openCat.items.map((x) => (
+                        <div
+                          key={x.id}
+                          className="overflow-hidden rounded-xl border border-slate-200"
+                        >
+                          <a
+                            href={x.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            title={x.title}
+                          >
+                            <AirImg
+                              src={x.image}
+                              alt={x.title}
+                              className="aspect-square w-full"
+                              FallbackIcon={Icons.ShoppingBag}
+                            />
+                          </a>
+                          <div className="flex items-center justify-between gap-1 px-2 py-1.5">
+                            <span className="text-xs text-slate-600">
+                              {cnCny(x.price)}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={!!busy}
+                              onClick={() => hide(x, true)}
+                              className="h-8 rounded-md px-2 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
+                            >
+                              Hide
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {cats.length < 15 && (
+            <form
+              onSubmit={addCat}
+              className="mt-3 flex flex-wrap items-end gap-2"
+            >
+              {[
+                ["label", "Name (English)"],
+                ["km", "Name (Khmer)"],
+                ["kw", "Search word"],
+              ].map(([k, l]) => (
+                <label
+                  key={k}
+                  className="min-w-0 flex-1 basis-36 text-xs font-semibold text-slate-600"
+                >
+                  {l}
+                  <input
+                    className={`${input} mt-1 w-full`}
+                    value={cat[k]}
+                    maxLength={k === "kw" ? 80 : 40}
+                    onChange={(e) => setCat({ ...cat, [k]: e.target.value })}
+                  />
+                </label>
+              ))}
+              <button
+                disabled={!!busy || !cat.label.trim() || !cat.kw.trim()}
+                className="h-11 rounded-xl border border-slate-200 bg-white px-5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                {busy === "cat" ? "Adding…" : "Add category"}
+              </button>
+            </form>
+          )}
+        </div>
+        {(cfg.hidden || []).length > 0 && (
+          <div>
+            <h4 className="text-sm font-bold text-slate-900">
+              Hidden products ({cfg.hidden.length})
+            </h4>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Never shown in lists or search. A customer can still paste the
+              product link.
+            </p>
+            <ul className="mt-2 max-h-72 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
+              {cfg.hidden.map((x) => (
+                <li key={x.id} className="flex items-center gap-3 px-3 py-2.5">
+                  <AirImg
+                    src={x.image}
+                    alt=""
+                    className="h-10 w-10 rounded-lg"
+                    FallbackIcon={Icons.ShoppingBag}
+                  />
+                  <span className="min-w-0 flex-1 truncate text-sm text-slate-700">
+                    {x.title}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={!!busy}
+                    onClick={() => hide(x, false)}
+                    className="h-9 rounded-lg px-2.5 text-xs font-semibold text-blue-600 hover:bg-blue-50 disabled:opacity-50"
+                  >
+                    Show again
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// System Settings → Shop from China: who may use it, API quota and a link test.
+function ChinaShopSettingsPanel() {
+  const [cfg, setCfg] = useState(null);
+  const [api, setApi] = useState(null); // null = checking
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [q, setQ] = useState("");
+  const { results } = useCustomerSearch(q);
+  const [link, setLink] = useState("");
+  const [test, setTest] = useState(null);
+  const [testing, setTesting] = useState(false);
+  const rate = Number(useSystemSettings()?.company?.parseLink?.cnyPerUsd) || 0;
+  useEffect(() => {
+    if (!supabase) return;
+    supabase.rpc("china_shop_admin_get").then(({ data, error }) => {
+      if (error) setErr(error.message);
+      else setCfg(data);
+    });
+    supabase.functions
+      .invoke("china-product", { body: { action: "status" } })
+      .then(
+        ({ data }) => setApi(!!data?.configured),
+        () => setApi(false),
+      );
+  }, []);
+  const save = async (patch) => {
+    const n = { ...cfg, ...patch };
+    setBusy(true);
+    const { data, error } = await supabase.rpc("china_shop_admin_save", {
+      p_mode: n.mode,
+      p_testers: n.testers.map((x) => x.id),
+      p_daily: Math.max(0, Math.round(Number(n.daily_limit) || 0)),
+      p_each: Math.max(0, Math.round(Number(n.per_customer_limit) || 0)),
+    });
+    setBusy(false);
+    if (error) return emitCBToast("err", "Not saved", error.message);
+    setCfg(data);
+    emitCBToast("ok", "Shop from China", "Saved.");
+  };
+  const runTest = async () => {
+    setTesting(true);
+    setTest(null);
+    try {
+      const { data, error } = await supabase.functions.invoke("china-product", {
+        body: { action: "test", url: link },
+      });
+      setTest(error || !data ? { ok: false, reason: "error" } : data);
+    } catch {
+      setTest({ ok: false, reason: "error" });
+    }
+    setTesting(false);
+  };
+  const REASON = {
+    bad_link: "This is not a Taobao, Tmall or 1688 link.",
+    quota: "Today's product lookups are used up.",
+    not_configured: "The API key is not set yet.",
+    not_allowed: "You do not have permission.",
+    too_many: "You can have up to 40 popular products.",
+    api_error: "The product service did not return this product.",
+    error: "The test could not run. Try again.",
+  };
+  const input =
+    "h-11 rounded-xl border border-slate-200 bg-white px-3.5 text-sm text-slate-800 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10";
+  const rowCls =
+    "grid gap-4 border-b border-slate-100 px-6 py-7 last:border-b-0 lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-10";
+  const head = (t, s) => (
+    <div>
+      <h3 className="text-sm font-bold text-slate-900">{t}</h3>
+      <p className="mt-1 text-xs leading-relaxed text-slate-500">{s}</p>
+    </div>
+  );
+  return (
+    <>
+      <div className="border-b border-slate-100 px-6 py-5">
+        <h2 className="text-lg font-bold text-slate-900">Shop from China</h2>
+        <p className="mt-1 text-sm text-slate-500">
+          Customers paste a Taobao or 1688 link in the app. Orders arrive in
+          Parse Link Orders as Checking Price.
+        </p>
+      </div>
+      {err && (
+        <p
+          role="alert"
+          className="px-6 py-5 text-sm font-semibold text-red-600"
+        >
+          {err}
+        </p>
+      )}
+      {!cfg && !err && (
+        <p className="px-6 py-10 text-sm text-slate-400">Loading…</p>
+      )}
+      {cfg && (
+        <>
+          <div className={rowCls}>
+            {head("Who can use it", "Changes are saved immediately.")}
+            <div role="radiogroup" className="grid gap-2 sm:grid-cols-3">
+              {[
+                ["off", "Off", "Nobody sees it"],
+                ["test", "Selected customers", "Only the customers below"],
+                ["all", "All customers", "Everyone in the app"],
+              ].map(([k, l, s]) => (
+                <button
+                  key={k}
+                  type="button"
+                  role="radio"
+                  aria-checked={cfg.mode === k}
+                  disabled={busy}
+                  onClick={() => cfg.mode !== k && save({ mode: k })}
+                  className={`rounded-xl border px-4 py-3 text-left disabled:opacity-60 ${cfg.mode === k ? "border-blue-600 bg-blue-50" : "border-slate-200 bg-white hover:bg-slate-50"}`}
+                >
+                  <span className="block text-sm font-bold text-slate-900">
+                    {l}
+                  </span>
+                  <span className="block text-xs text-slate-500">{s}</span>
+                </button>
+              ))}
+              {!(rate > 0) && (
+                <p className="text-xs font-semibold text-red-600 sm:col-span-3">
+                  Set the CNY exchange rate in Company Profile first. Without
+                  it, customers cannot see this service.
+                </p>
+              )}
+            </div>
+          </div>
+          <div className={rowCls}>
+            {head(
+              "Selected customers",
+              "Used only when Selected customers is on.",
+            )}
+            <div className="space-y-3">
+              <div className="flex flex-wrap gap-2">
+                {cfg.testers.map((t) => (
+                  <span
+                    key={t.id}
+                    className="inline-flex items-center gap-2 rounded-lg bg-slate-100 py-1 pl-3 pr-1 text-sm text-slate-800"
+                  >
+                    {fmtCustomerId(t.code)} · {t.name}
+                    <button
+                      type="button"
+                      disabled={busy}
+                      aria-label={`Remove ${t.name}`}
+                      onClick={() =>
+                        save({
+                          testers: cfg.testers.filter((x) => x.id !== t.id),
+                        })
+                      }
+                      className="grid h-7 w-7 place-items-center rounded-md text-slate-500 hover:bg-slate-200"
+                    >
+                      <Icons.X size={14} />
+                    </button>
+                  </span>
+                ))}
+                {!cfg.testers.length && (
+                  <span className="text-sm text-slate-400">
+                    No customers selected
+                  </span>
+                )}
+              </div>
+              <input
+                className={`${input} w-full max-w-md`}
+                aria-label="Search customer"
+                placeholder="Search Customer ID, name or phone"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+              />
+              {q.trim() && results.length > 0 && (
+                <div className="max-w-md divide-y divide-slate-100 rounded-xl border border-slate-200">
+                  {results.map((c) => {
+                    const has = cfg.testers.some((x) => x.id === c.id);
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        disabled={has || busy}
+                        onClick={() => {
+                          save({ testers: [...cfg.testers, { id: c.id }] });
+                          setQ("");
+                        }}
+                        className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left text-sm hover:bg-slate-50 disabled:opacity-50"
+                      >
+                        <span>
+                          <b>{fmtCustomerId(c.customer_code)}</b> · {c.name}
+                        </span>
+                        <span className="text-xs font-semibold text-blue-600">
+                          {has ? "Added" : "Add"}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+          <div className={rowCls}>
+            {head(
+              "Product lookups",
+              "Each new product opened uses your API plan. When the limit is reached, customers fill in the details themselves.",
+            )}
+            <div className="space-y-4">
+              <p className="text-sm text-slate-700">
+                HIOBuy API:{" "}
+                <b className={api ? "text-emerald-700" : "text-amber-700"}>
+                  {api === null
+                    ? "Checking…"
+                    : api
+                      ? "Key is set"
+                      : "Key not set"}
+                </b>
+                <span className="text-slate-500">
+                  {" "}
+                  · Used today: {cfg.used_today} of {cfg.daily_limit}
+                </span>
+              </p>
+              {api === false && (
+                <p className="text-xs text-slate-500">
+                  Add HIOBUY_API_KEY in Supabase → Edge Functions → Secrets.
+                  Until then customers can still order by filling in the
+                  details.
+                </p>
+              )}
+              <div className="flex flex-wrap items-end gap-3">
+                {[
+                  ["daily_limit", "Per day, all customers"],
+                  ["per_customer_limit", "Per day, one customer"],
+                ].map(([k, l]) => (
+                  <label
+                    key={k}
+                    className="text-sm font-semibold text-slate-700"
+                  >
+                    {l}
+                    <input
+                      type="number"
+                      min="0"
+                      className={`${input} mt-1.5 block w-44`}
+                      value={cfg[k]}
+                      onChange={(e) => setCfg({ ...cfg, [k]: e.target.value })}
+                    />
+                  </label>
+                ))}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => save({})}
+                  className="h-11 rounded-xl bg-blue-600 px-5 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+                >
+                  Save limits
+                </button>
+              </div>
+            </div>
+          </div>
+          <ChinaHomeSettings
+            cfg={cfg}
+            setCfg={setCfg}
+            api={api}
+            reasons={REASON}
+            input={input}
+            rowCls={rowCls}
+            head={head}
+          />
+          <div className={rowCls}>
+            {head(
+              "Test a link",
+              "Reads one product. It does not create an order.",
+            )}
+            <div className="space-y-3">
+              <div className="flex flex-wrap gap-2">
+                <input
+                  className={`${input} min-w-0 flex-1 basis-64`}
+                  aria-label="Product link"
+                  placeholder="https://detail.1688.com/offer/…"
+                  value={link}
+                  onChange={(e) => setLink(e.target.value)}
+                />
+                <button
+                  type="button"
+                  disabled={!api || testing || !link.trim()}
+                  onClick={runTest}
+                  className="h-11 rounded-xl border border-slate-200 bg-white px-5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  {testing ? "Testing…" : "Test"}
+                </button>
+              </div>
+              {test && !test.ok && (
+                <p role="alert" className="text-sm font-semibold text-red-600">
+                  {REASON[test.reason] || REASON.error}
+                  {test.detail && (
+                    <span className="block break-words font-normal">
+                      {test.detail}
+                    </span>
+                  )}
+                </p>
+              )}
+              {test?.ok && (
+                <div className="space-y-3">
+                  <div className="flex gap-3 rounded-xl border border-slate-200 p-3">
+                    <AirImg
+                      src={test.product.images?.[0]}
+                      className="h-20 w-20 rounded-lg"
+                      FallbackIcon={Icons.ShoppingBag}
+                    />
+                    <div className="min-w-0 text-sm">
+                      <b className="block break-words">
+                        {test.product.title || "No title returned"}
+                      </b>
+                      <span className="block text-slate-600">
+                        {test.product.platform} ·{" "}
+                        {test.product.price
+                          ? cnCny(test.product.price)
+                          : "No price returned"}{" "}
+                        · {test.product.skus.length} options ·{" "}
+                        {test.product.images.length} photos
+                      </span>
+                      <span className="block text-slate-500">
+                        Compare the price with the real page.
+                      </span>
+                    </div>
+                  </div>
+                  <details className="text-xs text-slate-500">
+                    <summary className="cursor-pointer font-semibold">
+                      Technical details
+                    </summary>
+                    <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-slate-50 p-3">
+                      {JSON.stringify(
+                        { fields: test.fields, firstSku: test.firstSku },
+                        null,
+                        1,
+                      )}
+                    </pre>
+                  </details>
+                </div>
+              )}
+            </div>
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+// Parse Link order placed by a customer in the app: staff check the real price
+// and China shipping, then the customer can pay.
+function CnConfirmPriceModal({ row, onClose, onSaved }) {
+  const items = Array.isArray(row.cn_order_items) ? row.cn_order_items : [];
+  const [units, setUnits] = useState(() =>
+    items.map((x) =>
+      Number(x.unit_price_cny) > 0 ? String(x.unit_price_cny) : "",
+    ),
+  );
+  const [ship, setShip] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const rate = Number(row.cny_per_usd) || 0;
+  const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+  const goodsCny = r2(
+    items.reduce(
+      (s, x, i) => s + r2((Number(units[i]) || 0) * (Number(x.quantity) || 0)),
+      0,
+    ),
+  );
+  const goodsUsd = rate > 0 ? goodsCny / rate : 0;
+  const shipUsd = rate > 0 ? (Number(ship) || 0) / rate : 0;
+  const fee = r2((goodsUsd * (Number(row.service_fee_pct) || 0)) / 100);
+  const extra = Number(row.additional_services_total_usd) || 0;
+  async function submit(e) {
+    e.preventDefault();
+    if (!units.every((u) => Number(u) > 0))
+      return setError("Enter the unit price in CNY of every product.");
+    if (ship === "" || !(Number(ship) >= 0))
+      return setError("Enter China shipping. Use 0 when it is free.");
+    setBusy(true);
+    setError("");
+    const { data, error: er } = await supabase.rpc("china_order_confirm", {
+      p_order: row.id,
+      p_unit_cny: null,
+      p_ship_cny: Number(ship),
+      p_prices: units.map(Number),
+    });
+    setBusy(false);
+    if (er) return setError(er.message);
+    emitCBToast(
+      "ok",
+      "Price confirmed",
+      `${row.order_id}: the customer can now pay ${money(data.total)}.`,
+    );
+    onSaved();
+    onClose();
+  }
+  return (
+    <CnModalShell
+      title="Confirm price"
+      subtitle={`${row.order_id} · Check the price, stock and China shipping on the shop page first.`}
+      onClose={onClose}
+      onSubmit={submit}
+      error={error}
+      busy={busy}
+      submitLabel="Confirm price"
+      busyLabel="Saving…"
+    >
+      {items.map((it, i) => (
+        <div key={i} className={i ? "border-t border-slate-200 pt-4" : ""}>
+          {items.length > 1 && (
+            <p className="mb-1 text-sm font-semibold text-slate-900 break-words">
+              {it.product_name || `Item ${i + 1}`}
+            </p>
+          )}
+          {it.product_url && (
+            <a
+              href={it.product_url}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-blue-600 hover:underline"
+            >
+              <Icons.ExternalLink size={15} /> Open the shop page
+            </a>
+          )}
+          <CnItemOptions
+            item={it}
+            chinaShop
+            onCopy={async (v, l) => {
+              if (await cnCopyText(v)) emitCBToast("ok", `${l} copied`, v);
+            }}
+          />
+          <label className={`${LABEL_CLS} mt-2`} htmlFor={`cq-unit-${i}`}>
+            Unit price (CNY) × {it.quantity}
+          </label>
+          <input
+            id={`cq-unit-${i}`}
+            type="number"
+            min="0"
+            step="0.01"
+            className={INPUT_CLS}
+            value={units[i]}
+            onChange={(e) =>
+              setUnits((u) => u.map((v, k) => (k === i ? e.target.value : v)))
+            }
+          />
+        </div>
+      ))}
+      <div>
+        <label className={LABEL_CLS} htmlFor="cq-ship">
+          China shipping (CNY)
+        </label>
+        <input
+          id="cq-ship"
+          type="number"
+          min="0"
+          step="0.01"
+          className={INPUT_CLS}
+          value={ship}
+          onChange={(e) => setShip(e.target.value)}
+        />
+      </div>
+      <CnTotalsBox
+        rate={rate}
+        totals={{
+          productTotalCny: goodsCny,
+          shippingUsd: r2(shipUsd),
+          serviceFeeUsd: fee,
+          additionalServicesUsd: extra,
+          totalDueUsd: r2(goodsUsd + shipUsd + fee + extra),
+        }}
+      />
+    </CnModalShell>
+  );
+}
+
+// Uploaded photos + the shop photo of every China product that has none.
+function cnShopPhotos(row, images) {
+  if (row?.source !== "china_shop" && !row?.product_image_url) return images;
+  const items = Array.isArray(row.cn_order_items) ? row.cn_order_items : [];
+  const extra = (items.length ? items : [{}])
+    .map((it, i) => ({
+      id: `shop-photo-${i}`,
+      item_no: i + 1,
+      url: it.image_url || (i === 0 ? row.product_image_url : ""),
+    }))
+    .filter(
+      (x) => x.url && !images.some((im) => Number(im.item_no) === x.item_no),
+    );
+  return extra.length ? [...images, ...extra] : images;
+}
+// Colour / size the customer chose in Shop from China, with the Chinese words
+// of the shop page so staff buy exactly the right one.
+function CnItemOptions({ item, chinaShop, onCopy }) {
+  const list = Array.isArray(item.options) ? item.options : [];
+  if (!list.length)
+    return chinaShop && !item.variant ? (
+      <span className="mt-1.5 inline-block rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
+        No colour or size chosen
+      </span>
+    ) : null;
+  const cn = list
+    .filter((o) => o.value_cn)
+    .map((o) => [o.name_cn, o.value_cn].filter(Boolean).join(": "))
+    .join(" / ");
+  return (
+    <span className="my-1.5 flex flex-wrap items-center gap-1.5">
+      {list.map((o, i) => (
+        <span
+          key={`${o.name}-${i}`}
+          className="inline-flex max-w-full flex-wrap items-baseline gap-x-1.5 rounded-md border border-orange-200 bg-orange-50 px-2 py-1 text-[13px] text-slate-900"
+        >
+          <span className="text-slate-500">{o.name}:</span>
+          <b className="break-words">{o.value}</b>
+          {o.value_cn && o.value_cn !== o.value && (
+            <span className="break-words text-slate-600">{o.value_cn}</span>
+          )}
+        </span>
+      ))}
+      {cn && (
+        <button
+          type="button"
+          onClick={() => onCopy(cn, "Chinese options")}
+          className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-semibold text-blue-600 hover:bg-blue-50"
+        >
+          <Icons.Copy size={13} /> Copy Chinese
+        </button>
+      )}
+    </span>
+  );
+}
+
 // Fix a wrongly typed Parse Link order. Text fields can always be corrected. Money
 // fields (qty, prices, rate, fee, shipping) are editable only while the
 // order is still Order Processing AND unpaid; after payment they are locked
@@ -82246,6 +85181,9 @@ function CnEditModal({ open, row, onClose, onSaved }) {
         product_name: x.product_name || "",
         product_url: x.product_url || "",
         variant: x.variant || "",
+        options: x.options,
+        image_url: x.image_url,
+        options_for: x.variant || "",
         quantity: String(x.quantity ?? 1),
         unit_price_cny: String(x.unit_price_cny ?? ""),
         unit_price_usd: String(x.unit_price_usd ?? ""),
@@ -82339,6 +85277,10 @@ function CnEditModal({ open, row, onClose, onSaved }) {
           product_name: cnNz(x.product_name),
           product_url: cnNz(x.product_url),
           variant: cnNz(x.variant),
+          ...(x.options?.length && x.variant === x.options_for
+            ? { options: x.options }
+            : {}),
+          ...(x.image_url ? { image_url: x.image_url } : {}),
           quantity: q,
           pricing_mode: pricingMode,
           unit_price_cny: cny,
@@ -84374,9 +87316,14 @@ function CnOrdersPage() {
   // status names are listed too, since the UI normalises them).
   const applyQuickFilter = (qb, key) => {
     switch (key) {
+      case "check_price":
+        return qb
+          .eq("status", "Order Processing")
+          .eq("quote_status", "pending");
       case "need_payment":
         return qb
           .eq("status", "Order Processing")
+          .or("quote_status.is.null,quote_status.neq.pending")
           .or("payment_status.is.null,payment_status.neq.Paid");
       case "ready":
         return qb.eq("status", "Order Processing").eq("payment_status", "Paid");
@@ -84722,7 +87669,13 @@ function CnOrdersPage() {
     (async () => {
       const head = () =>
         supabase.from("cn_orders").select("id", { count: "exact", head: true });
-      const keys = ["need_payment", "ready", "in_china", "to_cambodia"];
+      const keys = [
+        "check_price",
+        "need_payment",
+        "ready",
+        "in_china",
+        "to_cambodia",
+      ];
       const res = await Promise.all([
         head(),
         ...keys.map((k) => applyQuickFilter(head(), k)),
@@ -84731,10 +87684,7 @@ function CnOrdersPage() {
       if (res.some((r) => r.error)) return setServerCounts(null);
       setServerCounts({
         total: res[0].count ?? 0,
-        need_payment: res[1].count ?? 0,
-        ready: res[2].count ?? 0,
-        in_china: res[3].count ?? 0,
-        to_cambodia: res[4].count ?? 0,
+        ...Object.fromEntries(keys.map((k, i) => [k, res[i + 1].count ?? 0])),
       });
     })();
     return () => {
@@ -84752,12 +87702,19 @@ function CnOrdersPage() {
   // and the table filter so their numbers can never disagree.
   const quickDefs = [
     {
+      key: "check_price",
+      label: "Check Price",
+      color: "text-teal-700",
+      test: (r) => cnOrderTableStatus(r) === "Checking Price",
+    },
+    {
       key: "need_payment",
       label: "Need Payment",
       color: "text-red-700",
       test: (r) =>
         active(r) &&
         cnNormalizeStatus(r.status) === "Order Processing" &&
+        r.quote_status !== "pending" &&
         r.payment_status !== "Paid",
     },
     {
@@ -86795,6 +89752,7 @@ function CnOrderDetailPage() {
     () => rowRaw || (loading ? { order_id: id, cn_order_items: [] } : null),
     [rowRaw, loading, id],
   );
+  const [quoteOpen, setQuoteOpen] = useState(false);
   const [payOpen, setPayOpen] = useState(false);
   const [cnInvoiceOpen, setCnInvoiceOpen] = useState(false);
   const [cnDelAsk, setCnDelAsk] = useState(null);
@@ -87426,7 +90384,11 @@ function CnOrderDetailPage() {
   };
   // The Purchased button stays hidden until the customer has paid the order.
   const awaitingOrderPayment =
-    next === "Purchased" && cnOrderTableStatus(row) === "Waiting Order Payment";
+    next === "Purchased" &&
+    ["Waiting Order Payment", "Checking Price"].includes(
+      cnOrderTableStatus(row),
+    );
+  const quotePending = cnOrderTableStatus(row) === "Checking Price";
   // The last step (Complete Order) needs its own permission; every earlier
   // step still uses cn_order.purchase.
   const canAdvance =
@@ -87570,6 +90532,8 @@ function CnOrderDetailPage() {
   }
   const hasItems =
     Array.isArray(row.cn_order_items) && row.cn_order_items.length > 0;
+  // Shop from China: the photo of the chosen option joins the uploaded ones.
+  const viewImages = cnShopPhotos(row, cnImages);
   const itemUnits = hasItems
     ? row.cn_order_items.reduce(
         (sum, it) => sum + (Number(it.quantity) || 0),
@@ -87818,7 +90782,12 @@ function CnOrderDetailPage() {
       <div className="cn-detail-finance">
         <DetailFinanceSummaryCard
           quantity={totalUnits || "—"}
-          goods={due - chinaShipUsd - serviceUsd - additionalUsd}
+          goods={
+            (quotePending ? Number(row.quote_est_usd) || 0 : due) -
+            chinaShipUsd -
+            serviceUsd -
+            additionalUsd
+          }
           goodsNote={usdMode ? "" : cnCny(row.product_total_cny)}
           chinaShipping={chinaShipUsd}
           serviceFee={serviceUsd}
@@ -87846,7 +90815,9 @@ function CnOrderDetailPage() {
               date: [
                 row.paid_at && paid > 0.005
                   ? `Paid ${formatDbTimestamp(row.paid_at)}`
-                  : "Waiting for payment",
+                  : quotePending
+                    ? "Waiting for price check"
+                    : "Waiting for payment",
                 paid > 0.005 ? row.payment_method : "",
                 Number(row.refunded_usd) > 0
                   ? `Refunded ${money(row.refunded_usd)}`
@@ -87908,6 +90879,23 @@ function CnOrderDetailPage() {
             />
           </div>
           <div className="cn-detail-actions">
+            {quotePending && canEdit && (
+              <button
+                type="button"
+                onClick={() => setQuoteOpen(true)}
+                className="h-10 px-3.5 rounded-xl bg-emerald-600 text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 hover:bg-emerald-700"
+              >
+                <Icons.BadgeCheck size={16} />
+                Confirm price
+              </button>
+            )}
+            {quoteOpen && quotePending && (
+              <CnConfirmPriceModal
+                row={row}
+                onClose={() => setQuoteOpen(false)}
+                onSaved={load}
+              />
+            )}
             {payNowItems.length > 0 && (
               <button
                 type="button"
@@ -88471,7 +91459,7 @@ function CnOrderDetailPage() {
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {row.cn_order_items.map((item, index) => {
-                          const itemPhotos = cnImages.filter(
+                          const itemPhotos = viewImages.filter(
                             (im) => Number(im.item_no) === index + 1,
                           );
                           return (
@@ -88495,7 +91483,7 @@ function CnOrderDetailPage() {
                                         src={itemPhotos[0].url}
                                         onClick={() =>
                                           setCnViewer(
-                                            cnImages.indexOf(itemPhotos[0]),
+                                            viewImages.indexOf(itemPhotos[0]),
                                           )
                                         }
                                         className="w-16 h-16 rounded-xl border border-slate-200 bg-white"
@@ -88512,11 +91500,16 @@ function CnOrderDetailPage() {
                                     <b className="block text-base font-semibold leading-snug text-slate-900">
                                       {item.product_name || `Item ${index + 1}`}
                                     </b>
-                                    {item.variant && (
+                                    {item.variant && !item.options?.length && (
                                       <span className="mt-1 block text-sm text-slate-500">
                                         {item.variant}
                                       </span>
                                     )}
+                                    <CnItemOptions
+                                      item={item}
+                                      chinaShop={row.source === "china_shop"}
+                                      onCopy={copyDetailText}
+                                    />
                                     {item.product_url && (
                                       <a
                                         href={item.product_url}
@@ -88930,7 +91923,7 @@ function CnOrderDetailPage() {
       </div>
       {cnViewer >= 0 && (
         <AirImageViewer
-          images={cnImages}
+          images={viewImages}
           start={cnViewer}
           onClose={() => setCnViewer(-1)}
         />
@@ -98121,6 +101114,7 @@ function SettingsPage() {
     ["company", "Company Profile", Icons.Building2],
     ["support", "Help & Support", Icons.Headset],
     ["policy", "Customer Policy", Icons.FileText],
+    ["china", "Shop from China", Icons.ShoppingBag],
     ["shipping", "Shipping & Pricing", Icons.BadgeDollarSign],
     ["commissions", "Commissions", Icons.PieChart || Icons.BadgeDollarSign],
     ["history", "Policy History", Icons.History],
@@ -98150,6 +101144,7 @@ function SettingsPage() {
   const showSave =
     !String(tab).startsWith("sla") &&
     tab !== "pushCustomer" &&
+    tab !== "china" &&
     tab !== "commissions";
   const reload = async () => {
     if (supabase) {
@@ -98749,6 +101744,7 @@ function SettingsPage() {
           {tab === "support" && (
             <SupportSettingsPanel settings={settings} update={update} />
           )}
+          {tab === "china" && <ChinaShopSettingsPanel />}
           {tab === "policy" && (
             <PolicySettingsPanel settings={settings} update={update} />
           )}
@@ -114798,7 +117794,12 @@ function CustomerDetailPage() {
   const orderStatusGroups = [
     {
       name: "Order & Payment",
-      items: ["Waiting Order Payment", "Approve Purchase", "Purchased"],
+      items: [
+        "Checking Price",
+        "Waiting Order Payment",
+        "Approve Purchase",
+        "Purchased",
+      ],
     },
     {
       name: "Origin & Transit",
@@ -140524,12 +143525,14 @@ function MobScanScreen() {
             `${pkg.tk} cannot be sent (current Status: ${pkg.status})`,
           );
         if (supabase) {
-          const { error } = await supabase.from("outbound_origin").insert({
-            tk: pkg.tk,
-            method: "Sea",
-            package_id: pkg.id,
-            created_by: operator,
-          });
+          const { error } = await supabase
+            .from("outbound_origin")
+            .insert({
+              tk: pkg.tk,
+              method: "Sea",
+              package_id: pkg.id,
+              created_by: operator,
+            });
           if (error) console.error("[outbound_origin] insert failed", error);
         }
         await upsertPackage({
