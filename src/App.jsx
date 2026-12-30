@@ -6391,6 +6391,7 @@ const visInterval = (fn, ms) =>
 //  1.65.0 (2026-12-30) Shop from China cart: add several products / colours, checkout together (one order per shop); staff confirm the price of each product
 //  1.66.0 (2026-12-30) Shop from China: product details of the shop (properties + detail photos); customers no longer see the original page link
 //  1.67.0 (2026-12-30) Shop from China: 50 products per category page, more load while scrolling, up to 15 categories, hide products, prices marked "From"
+//  1.67.1 (2026-12-30) iPhone: product cards and other large tappable areas scroll freely (no haptic overlay); back-to-top no longer covers the Profile tab
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -6462,7 +6463,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.67.0";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.67.1";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -53395,7 +53396,8 @@ const CustomerApp = (() => {
       !el.querySelector(__HX_INNER);
     if (ok) {
       const r = el.getBoundingClientRect();
-      ok = r.width >= 20 && r.height >= 20;
+      // Never on cards / big areas: the overlay swallows the finger and the page won't scroll.
+      ok = r.width >= 20 && r.height >= 20 && r.height <= 72;
     }
     if (!ok) {
       if (ov) ov.remove();
@@ -61046,7 +61048,7 @@ const CustomerApp = (() => {
                 {fn ? (
                   <button
                     type="button"
-                    data-haptic
+                    data-haptic-soft
                     onClick={fn}
                     className="jz-pf-row w-full text-left"
                   >
@@ -65091,7 +65093,7 @@ const CustomerApp = (() => {
     if (!st?.enabled) return null;
     return (
       <Card
-        data-haptic
+        data-haptic-soft
         role="button"
         onClick={() => nav(P("/china"))}
         className={`p-4 flex items-center gap-3 cursor-pointer active:bg-slate-50 ${className}`}
@@ -65180,7 +65182,7 @@ const CustomerApp = (() => {
                 <button
                   key={x.id}
                   type="button"
-                  data-haptic
+                  data-haptic-soft
                   onClick={() => chOpenItem(nav, x)}
                   className="block w-full overflow-hidden rounded-2xl bg-white text-left shadow-[0_2px_12px_-4px_rgba(15,40,90,.12)] active:opacity-80"
                 >
@@ -146773,7 +146775,7 @@ function JenzGlobalDatePicker() {
 // Floating "back to top" button (all pages). Dim like iOS AssistiveTouch while
 // idle; fully coloured on hover / focus / press. Works for window scroll and
 // for the inner scroll container (<main>) used by the admin layout.
-const SCROLL_TOP_CSS = `.cb-totop{position:fixed;right:20px;bottom:24px;z-index:60;width:44px;height:44px;border-radius:9999px;border:1px solid rgba(255,255,255,.18);display:grid;place-items:center;cursor:pointer;color:#fff;background:rgba(51,65,85,.42);opacity:.55;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);transform:translateY(12px) scale(.9);pointer-events:none;visibility:hidden;transition:opacity .2s,transform .2s,background-color .2s,box-shadow .2s,visibility 0s .2s}.cb-totop.on{transform:none;pointer-events:auto;visibility:visible;transition:opacity .2s,transform .2s,background-color .2s,box-shadow .2s}.cb-totop:hover,.cb-totop:focus-visible,.cb-totop:active{opacity:1;background:#2563eb;box-shadow:0 6px 16px rgba(37,99,235,.38)}.cb-totop:active{transform:scale(.94)}@media (max-width:820px){.cb-totop{right:14px;bottom:84px;width:40px;height:40px}}@media print{.cb-totop{display:none}}`;
+const SCROLL_TOP_CSS = `.cb-totop{position:fixed;right:20px;bottom:24px;z-index:60;width:44px;height:44px;border-radius:9999px;border:1px solid rgba(255,255,255,.18);display:grid;place-items:center;cursor:pointer;color:#fff;background:rgba(51,65,85,.42);opacity:.55;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);transform:translateY(12px) scale(.9);pointer-events:none;visibility:hidden;transition:opacity .2s,transform .2s,background-color .2s,box-shadow .2s,visibility 0s .2s}.cb-totop.on{transform:none;pointer-events:auto;visibility:visible;transition:opacity .2s,transform .2s,background-color .2s,box-shadow .2s}.cb-totop:hover,.cb-totop:focus-visible,.cb-totop:active{opacity:1;background:#2563eb;box-shadow:0 6px 16px rgba(37,99,235,.38)}.cb-totop:active{transform:scale(.94)}@media (max-width:820px){.cb-totop{right:14px;bottom:84px;width:40px;height:40px}body:has(.jz-customer) .cb-totop{right:27px;bottom:calc(184px + env(safe-area-inset-bottom))}}@media print{.cb-totop{display:none}}`;
 function ScrollToTopButton() {
   const [show, setShow] = useState(false);
   const tgt = useRef(null);
