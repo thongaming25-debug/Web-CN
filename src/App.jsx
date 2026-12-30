@@ -6398,6 +6398,8 @@ const visInterval = (fn, ms) =>
 //  1.69.0 (2026-12-30) Shop from China: shop stock of the chosen option is shown and limits the quantity (product page and cart)
 //  1.70.0 (2026-12-30) Home: product search bar (name, link or photo) in the header, service cards; search history and viewed products; price and stock are read again before an order is placed
 //  1.70.1 (2026-12-30) Customer app shows prices in $ only (no CNY, no exchange rate)
+//  1.70.2 (2026-12-30) Parse Link order detail: order items show unit price, total and subtotal in $ with the CNY amount below
+//  1.70.3 (2026-12-30) iPhone: customer pages no longer move sideways (hidden photo input was wider than the screen)
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -6469,7 +6471,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.70.1";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.70.3";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -65113,7 +65115,7 @@ const CustomerApp = (() => {
     const { tr } = useApp();
     return (
       <label
-        className={`relative grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-full active:opacity-70 ${plain ? "text-slate-700" : "text-white"} ${disabled ? "pointer-events-none opacity-50" : ""}`}
+        className={`relative grid h-10 w-10 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-full active:opacity-70 ${plain ? "text-slate-700" : "text-white"} ${disabled ? "pointer-events-none opacity-50" : ""}`}
         style={plain ? undefined : { background: CH_ORANGE }}
       >
         <Icons.Camera size={plain ? 23 : 21} strokeWidth={1.9} />
@@ -65122,7 +65124,7 @@ const CustomerApp = (() => {
           accept="image/*"
           disabled={disabled}
           aria-label={tr("Search with a photo", "ស្វែងរកតាមរូបថត", "拍照搜索")}
-          className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+          className="sr-only"
           onChange={(e) => {
             const f = e.target.files?.[0];
             e.target.value = "";
@@ -85876,6 +85878,31 @@ function CnConfirmPriceModal({ row, onClose, onSaved }) {
   );
 }
 
+// Amount of a CNY order for staff: $ first (at the rate of the order), CNY below.
+function CnDualPrice({ cny, usd, rate, strong }) {
+  const r = Number(rate) || 0;
+  const n = Number(cny) || 0;
+  const d = Number.isFinite(usd)
+    ? usd
+    : r > 0
+      ? Math.round((n / r) * 100) / 100
+      : null;
+  return (
+    <>
+      <span
+        className={`block whitespace-nowrap text-slate-900 ${strong ? "font-bold" : "font-semibold"}`}
+      >
+        {d == null ? cnCny(n) : money(d)}
+      </span>
+      {d != null && (
+        <span className="block whitespace-nowrap text-[13px] font-normal text-slate-500">
+          {cnCny(n)}
+        </span>
+      )}
+    </>
+  );
+}
+
 // Uploaded photos + the shop photo of every China product that has none.
 function cnShopPhotos(row, images) {
   if (row?.source !== "china_shop" && !row?.product_image_url) return images;
@@ -92335,22 +92362,33 @@ function CnOrderDetailPage() {
                                 {item.quantity}
                               </td>
                               <td className="px-4 py-4 text-right text-base tabular-nums text-slate-700">
-                                {row.pricing_mode === "usd"
-                                  ? money(item.unit_price_usd || 0)
-                                  : cnCny(item.unit_price_cny || 0)}
+                                {row.pricing_mode === "usd" ? (
+                                  money(item.unit_price_usd || 0)
+                                ) : (
+                                  <CnDualPrice
+                                    cny={item.unit_price_cny}
+                                    rate={row.cny_per_usd}
+                                  />
+                                )}
                               </td>
                               <td className="px-5 py-4 text-right text-base font-semibold tabular-nums">
-                                {row.pricing_mode === "usd"
-                                  ? money(
-                                      item.line_total_usd ??
-                                        (Number(item.quantity) || 0) *
-                                          (Number(item.unit_price_usd) || 0),
-                                    )
-                                  : cnCny(
+                                {row.pricing_mode === "usd" ? (
+                                  money(
+                                    item.line_total_usd ??
+                                      (Number(item.quantity) || 0) *
+                                        (Number(item.unit_price_usd) || 0),
+                                  )
+                                ) : (
+                                  <CnDualPrice
+                                    strong
+                                    rate={row.cny_per_usd}
+                                    cny={
                                       item.line_total_cny ??
-                                        (Number(item.quantity) || 0) *
-                                          (Number(item.unit_price_cny) || 0),
-                                    )}
+                                      (Number(item.quantity) || 0) *
+                                        (Number(item.unit_price_cny) || 0)
+                                    }
+                                  />
+                                )}
                               </td>
                             </tr>
                           );
@@ -92362,10 +92400,16 @@ function CnOrderDetailPage() {
                     <span className="text-base font-bold text-slate-900">
                       Goods subtotal
                     </span>
-                    <span className="text-lg font-bold tabular-nums text-slate-900">
-                      {row.pricing_mode === "usd"
-                        ? money(itemsSubtotal)
-                        : cnCny(itemsSubtotal)}
+                    <span className="text-right text-lg font-bold tabular-nums text-slate-900">
+                      {row.pricing_mode === "usd" ? (
+                        money(itemsSubtotal)
+                      ) : (
+                        <CnDualPrice
+                          strong
+                          cny={itemsSubtotal}
+                          rate={row.cny_per_usd}
+                        />
+                      )}
                     </span>
                   </div>
                 </section>
@@ -146668,6 +146712,8 @@ html.cb-admin-dark .cb-app :is(.cb-card,.cb-surface,.cbx-card){background:var(--
 /* iPhone scroll performance: no live blur behind sticky/fixed bars, lighter card shadows. */
 .jz-customer .backdrop-blur,.jz-customer [class*="backdrop-blur"]{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;}
 .jz-customer .bg-white\\/95{background-color:var(--jz-c-card)!important;}
+/* Nothing may make the whole page wider than the phone (clip keeps sticky headers working). */
+.jz-customer{overflow-x:clip;}
 .jz-customer .jz-customer-content{-webkit-overflow-scrolling:touch;}
 .jz-customer .jz-bottom-nav>div{display:flex;overflow-x:auto;scrollbar-width:thin;}
 .jz-customer .jz-bottom-nav a{flex:1 0 60px;min-width:0;min-height:62px;padding:10px 4px;font-size:11px;line-height:1.4;color:var(--jz-c-muted);}
