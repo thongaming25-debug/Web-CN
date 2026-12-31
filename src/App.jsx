@@ -2781,7 +2781,12 @@ const DEFAULT_SYSTEM_SETTINGS = {
     currency: "USD",
     support: { serviceText: "", phones: [], socials: [] },
     // Parse Link pricing (Settings → Company). The create-order form is read-only.
-    parseLink: { cnyPerUsd: "", serviceFeePct: "0", handlingFeePct: "0" },
+    parseLink: {
+      cnyPerUsd: "",
+      serviceFeePct: "0",
+      handlingFeePct: "0",
+      showHandlingPct: false,
+    },
   },
   shipping: {
     pricingMethod: "fixed_size",
@@ -2857,6 +2862,8 @@ function mergeSystemSettings(saved) {
         cnyPerUsd: value.company?.parseLink?.cnyPerUsd ?? "",
         serviceFeePct: value.company?.parseLink?.serviceFeePct ?? "0",
         handlingFeePct: value.company?.parseLink?.handlingFeePct ?? "0",
+        // Customer app: "Handling fee (1%)" or only "Handling fee".
+        showHandlingPct: value.company?.parseLink?.showHandlingPct === true,
       },
       support: {
         serviceText: value.company?.support?.serviceText || "",
@@ -6430,6 +6437,8 @@ const visInterval = (fn, ms) =>
 //  1.84.2 (2026-12-31) Customer app: "Processing Refund" is staff only; the customer sees the real stage until the order is refunded
 //  1.84.3 (2026-12-31) Admin: the status badge keeps the real stage; a red "( Processing Refund )" note beside the Customer / Order ID opens the refund request (big banner removed)
 //  1.84.4 (2026-12-31) Edit Order no longer repeats Update Price: Edit Order = products, quantity, shop, note; Update Price = unit prices, rate, China shipping, fees
+//  1.84.5 (2026-12-31) Customer app: the handling fee shows only the amount, not the percentage
+//  1.85.0 (2026-12-31) Settings > Company > Parse Link Pricing: switch "Show handling fee % to customers" (off by default)
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -6501,7 +6510,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.84.4";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.85.0";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -64557,6 +64566,8 @@ const CustomerApp = (() => {
   const cnDetailCache = new Map();
 
   function CustomerCnOrderDetail() {
+    const showHand =
+      useSystemSettings()?.company?.parseLink?.showHandlingPct === true;
     const { id } = useParams();
     const {
       me,
@@ -64618,7 +64629,7 @@ const CustomerApp = (() => {
           const { data: ex } = await supabase
             .from("cn_orders")
             .select(
-              "domestic_shipping_usd,domestic_shipping_cny,service_fee_usd,handling_fee_usd,additional_services_total_usd",
+              "domestic_shipping_usd,domestic_shipping_cny,service_fee_usd,handling_fee_usd,handling_fee_pct,additional_services_total_usd",
             )
             .eq("id", data.id)
             .maybeSingle();
@@ -65138,7 +65149,12 @@ const CustomerApp = (() => {
                   )}
                   {priceHand > 0 && (
                     <DetailRow
-                      label={tr("Handling fee", "ថ្លៃ Handling", "手续费")}
+                      label={
+                        tr("Handling fee", "ថ្លៃ Handling", "手续费") +
+                        (showHand && Number(priceExtra?.handling_fee_pct) > 0
+                          ? ` (${Number(priceExtra.handling_fee_pct)}%)`
+                          : "")
+                      }
                       value={money(priceHand)}
                     />
                   )}
@@ -68146,6 +68162,8 @@ const CustomerApp = (() => {
   }
 
   function ChinaCheckoutPage() {
+    const showHand =
+      useSystemSettings()?.company?.parseLink?.showHandlingPct === true;
     const { tr, me, addrs, branches, loadCnOrders } = useApp();
     const st = useChinaShop();
     const nav = useNavigate();
@@ -68175,6 +68193,7 @@ const CustomerApp = (() => {
     const rate = Number(st?.rate) || 0;
     const pct = Number(st?.fee_pct) || 0; // optional service fee
     const hp = Number(st?.handling_pct) || 0; // always charged
+    const hpText = showHand && hp > 0 ? ` (${hp}%)` : "";
     const r2 = (n) => Math.round(n * 100) / 100;
     const lineUsd = (x) => (rate > 0 ? r2((x.unit * x.qty) / rate) : 0);
     const goods = r2(lines.reduce((t, x) => t + lineUsd(x), 0));
@@ -68544,7 +68563,7 @@ const CustomerApp = (() => {
             />
             {hp > 0 && (
               <DetailRow
-                label={`${tr("Handling fee", "ថ្លៃ Handling", "手续费")} (${hp}%)`}
+                label={tr("Handling fee", "ថ្លៃ Handling", "手续费") + hpText}
                 value={
                   known
                     ? money(hand)
@@ -104049,6 +104068,40 @@ function SettingsPage() {
                     />,
                     "Charged only when it is switched on for the order: by the customer at checkout, or by staff. 0 = hide the option.",
                   )}
+                  <div className="flex items-start gap-3 md:pt-6">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={
+                        !!settings.company.parseLink?.showHandlingPct
+                      }
+                      aria-labelledby="pl-show-hand"
+                      onClick={() =>
+                        update("company", "parseLink", {
+                          ...settings.company.parseLink,
+                          showHandlingPct:
+                            !settings.company.parseLink?.showHandlingPct,
+                        })
+                      }
+                      className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${settings.company.parseLink?.showHandlingPct ? "bg-emerald-500" : "bg-slate-300"}`}
+                    >
+                      <span
+                        className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${settings.company.parseLink?.showHandlingPct ? "left-[22px]" : "left-0.5"}`}
+                      />
+                    </button>
+                    <div className="min-w-0">
+                      <p
+                        id="pl-show-hand"
+                        className="text-sm font-semibold text-slate-700"
+                      >
+                        Show handling fee % to customers
+                      </p>
+                      <p className="mt-1 text-xs text-slate-400">
+                        Off: the customer app shows only the amount. Staff
+                        always see the percent.
+                      </p>
+                    </div>
+                  </div>
                 </div>,
               )}
               {section(
