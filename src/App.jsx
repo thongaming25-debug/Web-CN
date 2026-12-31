@@ -6439,6 +6439,7 @@ const visInterval = (fn, ms) =>
 //  1.84.4 (2026-12-31) Edit Order no longer repeats Update Price: Edit Order = products, quantity, shop, note; Update Price = unit prices, rate, China shipping, fees
 //  1.84.5 (2026-12-31) Customer app: the handling fee shows only the amount, not the percentage
 //  1.85.0 (2026-12-31) Settings > Company > Parse Link Pricing: switch "Show handling fee % to customers" (off by default)
+//  1.86.0 (2026-12-31) Loyalty Points: full width, new layout (clickable KPI cards, visible search, filters with counts, reward cards with photos, two-column settings)
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -6510,7 +6511,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.85.0";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.86.0";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -25140,7 +25141,7 @@ function Layout() {
         <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden overscroll-x-none p-4 lg:p-6 xl:p-7">
           <div
             key={pathname}
-            className={`cb-page-enter${pathname === "/settings" || pathname === "/shop/settings" ? " is-settings" : ""}${pathname === "/cn-orders" || pathname === "/order-auditing" || pathname === "/packages" || pathname === "/wh-arrived" || pathname === "/shipping-to-branch" || pathname === "/wh-received" || pathname === "/inbound-origin" || pathname === "/outbound-origin" || pathname === "/" || pathname === "/shipment-insurance" || pathname === "/customers" || pathname === "/claims" || /^\/(packages|cn-orders|customers)\/(?!new$)[^/]+$/.test(pathname) ? " is-wide" : ""}`}
+            className={`cb-page-enter${pathname === "/settings" || pathname === "/shop/settings" ? " is-settings" : ""}${pathname === "/cn-orders" || pathname === "/order-auditing" || pathname === "/packages" || pathname === "/wh-arrived" || pathname === "/shipping-to-branch" || pathname === "/wh-received" || pathname === "/inbound-origin" || pathname === "/outbound-origin" || pathname === "/" || pathname === "/shipment-insurance" || pathname === "/customers" || pathname === "/claims" || pathname === "/loyalty" || /^\/(packages|cn-orders|customers)\/(?!new$)[^/]+$/.test(pathname) ? " is-wide" : ""}`}
           >
             <Outlet />
           </div>
@@ -121968,83 +121969,90 @@ function LoyaltySettingsForm({ settings, canManage, onSaved }) {
   }
 
   return (
-    <div className="max-w-xl space-y-5">
-      <div
-        className={`rounded-2xl border p-4 ${enabled ? "border-emerald-200 bg-emerald-50/60" : "border-amber-200 bg-amber-50/60"}`}
-      >
-        <label className="flex cursor-pointer items-start gap-3">
-          <input
-            type="checkbox"
-            className="mt-1 h-4 w-4"
-            checked={enabled}
-            disabled={!canManage}
-            onChange={(e) => setEnabled(e.target.checked)}
-          />
-          <span>
-            <span className="block text-sm font-extrabold text-slate-900">
-              Points program is {enabled ? "ON" : "OFF"}
-            </span>
-            <span className="block text-xs text-slate-600">
-              {enabled
-                ? "Customers can see their points, and Parse Link Orders that become Paid now earn points."
-                : "Customers cannot see Points or Rewards, and Parse Link Orders that become Paid earn nothing. Orders paid while OFF never earn points later."}
-            </span>
-          </span>
-        </label>
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="block text-xs font-bold uppercase tracking-wide text-slate-500">
-          Spend (USD) per step
-          <input
-            type="number"
-            min="0.01"
-            step="0.01"
-            className={field}
-            value={spend}
-            disabled={!canManage}
-            onChange={(e) => setSpend(e.target.value)}
-          />
-        </label>
-        <label className="block text-xs font-bold uppercase tracking-wide text-slate-500">
-          Points earned per step
-          <input
-            type="number"
-            min="1"
-            step="1"
-            className={field}
-            value={pts}
-            disabled={!canManage}
-            onChange={(e) => setPts(e.target.value)}
-          />
-        </label>
-      </div>
-      {valid && (
-        <div className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-600">
-          Rule: every <b>{money(sp)}</b> paid on a Parse Link Order earns{" "}
-          <b>
-            {pp} point{pp > 1 ? "s" : ""}
-          </b>
-          . Example: a {money(sp * 4.7)} order earns <b>{4 * pp} points</b>{" "}
-          (partial steps are not counted).
-        </div>
-      )}
-      <p className="text-xs text-slate-500">
-        Points are given once, when the order is fully Paid. A refund removes
-        points in proportion to the money refunded. A rate change applies to
-        orders paid afterwards only.
-      </p>
-      {err && <p className="text-xs font-semibold text-red-600">{err}</p>}
-      {canManage && (
-        <button
-          type="button"
-          onClick={save}
-          disabled={!valid || busy}
-          className="h-11 rounded-xl bg-blue-600 px-6 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+    <div className="grid items-start gap-6 lg:grid-cols-2">
+      <div className="space-y-5">
+        <div
+          className={`rounded-2xl border p-4 ${enabled ? "border-emerald-200 bg-emerald-50/60" : "border-amber-200 bg-amber-50/60"}`}
         >
-          {busy ? "Saving…" : "Save Settings"}
-        </button>
-      )}
+          <label className="flex cursor-pointer items-start gap-3">
+            <input
+              type="checkbox"
+              className="mt-1 h-4 w-4"
+              checked={enabled}
+              disabled={!canManage}
+              onChange={(e) => setEnabled(e.target.checked)}
+            />
+            <span>
+              <span className="block text-sm font-extrabold text-slate-900">
+                Points program is {enabled ? "ON" : "OFF"}
+              </span>
+              <span className="block text-xs text-slate-600">
+                {enabled
+                  ? "Customers can see their points, and Parse Link Orders that become Paid now earn points."
+                  : "Customers cannot see Points or Rewards, and Parse Link Orders that become Paid earn nothing. Orders paid while OFF never earn points later."}
+              </span>
+            </span>
+          </label>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="block text-xs font-bold uppercase tracking-wide text-slate-500">
+            Spend (USD) per step
+            <input
+              type="number"
+              min="0.01"
+              step="0.01"
+              className={field}
+              value={spend}
+              disabled={!canManage}
+              onChange={(e) => setSpend(e.target.value)}
+            />
+          </label>
+          <label className="block text-xs font-bold uppercase tracking-wide text-slate-500">
+            Points earned per step
+            <input
+              type="number"
+              min="1"
+              step="1"
+              className={field}
+              value={pts}
+              disabled={!canManage}
+              onChange={(e) => setPts(e.target.value)}
+            />
+          </label>
+        </div>
+        {err && <p className="text-xs font-semibold text-red-600">{err}</p>}
+        {canManage && (
+          <button
+            type="button"
+            onClick={save}
+            disabled={!valid || busy}
+            className="h-11 rounded-xl bg-blue-600 px-6 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+          >
+            {busy ? "Saving…" : "Save Settings"}
+          </button>
+        )}
+      </div>
+      <div className="space-y-4 rounded-2xl border border-slate-200 p-5">
+        <h3 className="text-[15px] font-bold text-slate-900">
+          How points work
+        </h3>
+        {valid && (
+          <div className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-600">
+            Rule: every <b>{money(sp)}</b> paid on a Parse Link Order earns{" "}
+            <b>
+              {pp} point{pp > 1 ? "s" : ""}
+            </b>
+            . Example: a {money(sp * 4.7)} order earns <b>{4 * pp} points</b>{" "}
+            (partial steps are not counted).
+          </div>
+        )}
+        <p className="text-sm text-slate-600">
+          Points are given once, when the order is fully Paid. A refund removes
+          points in proportion to the money refunded. A rate change applies to
+          orders paid afterwards only.
+        </p>
+      </div>
     </div>
   );
 }
@@ -122573,7 +122581,6 @@ function LoyaltyPage() {
   const [cancelRow, setCancelRow] = useState(null);
   const [adjust, setAdjust] = useState(null);
   const [busyId, setBusyId] = useState("");
-  const [showSearch, setShowSearch] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -122676,72 +122683,276 @@ function LoyaltyPage() {
     refresh();
   }
 
-  const stat = (icon, tone, label, value) => {
-    const Ic = Icons[icon];
-    return (
-      <div
-        className="jz-pc flex items-center gap-4 rounded-2xl p-5"
-        style={{
-          "--kc": /emerald/.test(tone)
-            ? "#059669"
-            : /red/.test(tone)
-              ? "#dc2626"
-              : /amber/.test(tone)
-                ? "#d97706"
-                : "#2563eb",
-        }}
-      >
-        <div className="cbx-kpi-ico" style={{ width: 48, height: 48 }}>
-          <Ic size={22} />
-        </div>
-        <div className="min-w-0">
-          <div className="truncate text-xs font-semibold text-slate-500">
-            {label}
-          </div>
-          <div className="text-2xl font-extrabold leading-tight text-slate-900">
-            {value}
-          </div>
-        </div>
-      </div>
-    );
+  const inStatus = (st) => redemptions.filter((r) => r.status === st).length;
+  const activeRewards = rewards.filter((r) => r.active).length;
+  const busy = loading || rSpin;
+  const openTab = (k, st) => {
+    setTab(k);
+    if (st) setStatusF(st);
   };
 
-  const th = (list) => (
-    <thead>
-      <tr className="bg-slate-50 text-left text-[11px] font-bold uppercase tracking-wider text-slate-500">
-        {list.map((h) => (
-          <th key={h} className="px-4 py-3">
-            {h}
-          </th>
-        ))}
-      </tr>
-    </thead>
-  );
-  const EmptyIc = Icons.FileSearch || Icons.Search;
-  const empty = (cols, text) => {
-    const [title, ...rest] = String(text).split(/(?<=\.)\s+/);
-    const sub =
-      rest.join(" ") || "Try adjusting your filters or check back later.";
+  // KPI card = shortcut to the list behind the number.
+  const stat = (icon, color, label, value, hint, on, go) => {
+    const Ic = Icons[icon];
     return (
-      <tr>
-        <td colSpan={cols} className="px-4 py-14">
-          {loading || rSpin ? (
-            <div className="text-center text-sm text-slate-400">Loading…</div>
-          ) : (
-            <div className="flex flex-col items-center text-center">
-              <div className="flex h-20 w-20 items-center justify-center rounded-full bg-blue-50 text-blue-500">
-                <EmptyIc size={34} strokeWidth={1.6} />
-              </div>
-              <div className="mt-4 text-base font-extrabold text-slate-900">
-                {title}
-              </div>
-              <div className="mt-1 max-w-xs text-sm text-slate-400">{sub}</div>
-            </div>
-          )}
-        </td>
-      </tr>
+      <button
+        key={label}
+        type="button"
+        onClick={go}
+        aria-pressed={on}
+        className={`jz-pc flex items-center gap-3.5 rounded-2xl p-4 text-left ${on ? "ring-2 ring-blue-500" : ""}`}
+        style={{ "--kc": color }}
+      >
+        <span className="cbx-kpi-ico" style={{ width: 44, height: 44 }}>
+          <Ic size={20} />
+        </span>
+        <span className="min-w-0">
+          <span className="block truncate text-[13px] font-semibold text-slate-600">
+            {label}
+          </span>
+          <span className="block text-2xl font-bold leading-tight text-slate-900 tabular-nums">
+            {loading && !redemptions.length ? "…" : value}
+          </span>
+          <span className="block truncate text-xs text-slate-500">{hint}</span>
+        </span>
+      </button>
     );
   };
+  const badge = (text, tone) => (
+    <span
+      className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-bold ${tone}`}
+    >
+      {text}
+    </span>
+  );
+  const two = (top, sub) => (
+    <div className="min-w-0">
+      <div className="text-slate-800">{top || "—"}</div>
+      {sub && <div className="text-xs text-slate-500">{sub}</div>}
+    </div>
+  );
+  const custCol = {
+    key: "customer",
+    label: "Customer",
+    render: (r) => <LoyaltyCustomerCell c={cmap[String(r.customer_id)]} />,
+  };
+  const btn =
+    "h-9 rounded-lg border border-slate-200 px-3.5 text-[13px] font-semibold text-slate-700 hover:bg-slate-50";
+  const thumb = (url, cls) =>
+    url ? (
+      <img src={url} alt="" className={`${cls} object-cover`} />
+    ) : (
+      <span
+        className={`${cls} grid place-items-center bg-amber-50 text-amber-600`}
+      >
+        <Icons.Gift size={18} />
+      </span>
+    );
+  const rewardPhoto = (r) =>
+    rewards.find((x) => x.id === r.reward_id || x.name_en === r.reward_name)
+      ?.image_url;
+
+  const redemptionCols = [
+    {
+      key: "code",
+      label: "Code",
+      render: (r) => <b className="text-slate-900">{r.code}</b>,
+    },
+    custCol,
+    {
+      key: "reward",
+      label: "Reward",
+      render: (r) => (
+        <div className="flex items-center gap-3">
+          {thumb(rewardPhoto(r), "h-10 w-10 shrink-0 rounded-lg")}
+          <span className="font-medium text-slate-800">{r.reward_name}</span>
+        </div>
+      ),
+    },
+    {
+      key: "points",
+      label: "Points",
+      render: (r) => (
+        <b className="text-amber-600 tabular-nums">{fmtPts(r.points_spent)}</b>
+      ),
+    },
+    {
+      key: "date",
+      label: "Requested",
+      render: (r) => (
+        <span className="text-slate-600">{cdDate(r.created_at)}</span>
+      ),
+    },
+    {
+      key: "status",
+      label: "Status",
+      render: (r) => (
+        <div>
+          {badge(
+            r.status,
+            LOYALTY_STATUS_TONE[r.status] || "bg-slate-100 text-slate-500",
+          )}
+          {r.status === "Cancelled" && r.cancel_reason && (
+            <div className="mt-1 text-xs text-slate-500">{r.cancel_reason}</div>
+          )}
+          {r.status === "Collected" && r.collected_by && (
+            <div className="mt-1 text-xs text-slate-500">
+              by {r.collected_by}
+            </div>
+          )}
+        </div>
+      ),
+    },
+    ...(canManage &&
+    shownRedemptions.some((r) => r.status === "Ready for Pickup")
+      ? [
+          {
+            key: "act",
+            label: "Action",
+            align: "right",
+            render: (r) =>
+              r.status === "Ready for Pickup" && (
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={busyId === r.id}
+                    onClick={() => collect(r)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-[13px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                  >
+                    <Icons.Check size={15} /> Collected
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCancelRow(r)}
+                    className="h-9 rounded-lg border border-red-200 px-3.5 text-[13px] font-semibold text-red-600 hover:bg-red-50"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ),
+          },
+        ]
+      : []),
+  ];
+  const accountCols = [
+    custCol,
+    {
+      key: "phone",
+      label: "Phone",
+      render: (a) => (
+        <span className="text-slate-600">
+          {fmtPhone(cmap[String(a.customer_id)]?.phone) || "—"}
+        </span>
+      ),
+    },
+    {
+      key: "bal",
+      label: "Points balance",
+      render: (a) => (
+        <b
+          className={`tabular-nums ${Number(a.balance) < 0 ? "text-red-600" : "text-amber-600"}`}
+        >
+          {fmtPts(a.balance)}
+        </b>
+      ),
+    },
+    {
+      key: "upd",
+      label: "Last updated",
+      render: (a) => (
+        <span className="text-slate-600">{cdDate(a.updated_at)}</span>
+      ),
+    },
+    ...(canManage
+      ? [
+          {
+            key: "act",
+            label: "Action",
+            align: "right",
+            render: (a) => {
+              const c = cmap[String(a.customer_id)];
+              return c ? (
+                <button
+                  type="button"
+                  onClick={() => setAdjust(c)}
+                  className={btn}
+                >
+                  Adjust
+                </button>
+              ) : null;
+            },
+          },
+        ]
+      : []),
+  ];
+  const ledgerCols = [
+    {
+      key: "date",
+      label: "Date",
+      render: (l) => (
+        <span className="text-slate-600">{cdDate(l.created_at)}</span>
+      ),
+    },
+    custCol,
+    {
+      key: "type",
+      label: "Type",
+      render: (l) => two(LOYALTY_TYPE_LABEL[l.type] || l.type),
+    },
+    {
+      key: "points",
+      label: "Points",
+      render: (l) => (
+        <b
+          className={`tabular-nums ${l.points > 0 ? "text-emerald-600" : "text-red-600"}`}
+        >
+          {l.points > 0 ? "+" : "−"}
+          {fmtPts(Math.abs(l.points))}
+        </b>
+      ),
+    },
+    {
+      key: "after",
+      label: "Balance after",
+      render: (l) => (
+        <span className="tabular-nums text-slate-800">
+          {fmtPts(l.balance_after)}
+        </span>
+      ),
+    },
+    {
+      key: "note",
+      label: "Note",
+      render: (l) => <span className="text-slate-600">{l.note || "—"}</span>,
+    },
+    {
+      key: "by",
+      label: "By",
+      render: (l) => (
+        <span className="text-slate-600">
+          {loyaltyBy(l, cmap[String(l.customer_id)])}
+        </span>
+      ),
+    },
+  ];
+  const table = (caption, columns, list, key, min, emptyTitle) => (
+    <div className="overflow-hidden rounded-xl border border-slate-200">
+      <DataTable
+        caption={caption}
+        columns={columns}
+        rows={list}
+        rowKey={key}
+        loading={rSpin || (loading && !list.length)}
+        minWidth={min}
+        emptyTitle={emptyTitle}
+        emptyHint={
+          q
+            ? "Try another Customer ID, name or code."
+            : "New ones appear here by themselves."
+        }
+      />
+    </div>
+  );
 
   const tabs = [
     ["redemptions", "Redemptions", "Gift", pending.length],
@@ -122751,23 +122962,39 @@ function LoyaltyPage() {
     ["settings", "Settings", "Settings", 0],
   ];
   const searchable = ["redemptions", "customers", "ledger"].includes(tab);
-  const SearchToggleIc = Icons.SlidersHorizontal || Icons.Filter;
-  const activeRewards = rewards.filter((r) => r.active).length;
+  const REDEEM_FILTERS = [
+    ["Ready for Pickup", pending.length],
+    ["Collected", inStatus("Collected")],
+    ["Cancelled", inStatus("Cancelled")],
+    ["all", redemptions.length],
+  ];
 
   return (
-    <div className="mx-auto max-w-7xl">
+    <div className="w-full min-w-0">
       <div className="mb-5 flex flex-wrap items-center gap-3">
         <h1 className="cb-page-title text-2xl font-extrabold text-slate-900">
           Loyalty Points
         </h1>
         {settings && (
           <span
-            className={`rounded-full px-3 py-1 text-xs font-bold ${settings.enabled ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${settings.enabled ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}
           >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${settings.enabled ? "bg-emerald-500" : "bg-amber-500"}`}
+            />
             Program {settings.enabled ? "ON" : "OFF — hidden from customers"}
           </span>
         )}
         <div className="ml-auto flex items-center gap-2">
+          <button
+            type="button"
+            onClick={rClick}
+            title="Refresh"
+            aria-label="Refresh"
+            className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
+          >
+            <Icons.RefreshCw size={15} className={busy ? "animate-spin" : ""} />
+          </button>
           {canManage && (
             <button
               type="button"
@@ -122777,55 +123004,68 @@ function LoyaltyPage() {
               <Icons.Plus size={16} /> Adjust Points
             </button>
           )}
-          <button
-            type="button"
-            onClick={rClick}
-            title="Refresh"
-            className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
-          >
-            <Icons.RefreshCw
-              size={15}
-              className={rSpin || loading ? "animate-spin" : ""}
-            />
-          </button>
         </div>
       </div>
 
-      <div className="mb-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mb-5 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-5">
         {stat(
-          "Gift",
-          "bg-blue-50 text-blue-600",
-          "Total Redemptions",
-          redemptions.length,
+          "Hourglass",
+          "#d97706",
+          "Pending Pickup",
+          pending.length,
+          "Waiting for the customer",
+          tab === "redemptions" && statusF === "Ready for Pickup",
+          () => openTab("redemptions", "Ready for Pickup"),
         )}
         {stat(
           "CheckCircle2",
-          "bg-emerald-50 text-emerald-600",
+          "#059669",
           "Collected",
-          redemptions.filter((r) => r.status === "Collected").length,
+          inStatus("Collected"),
+          "Reward handed over",
+          tab === "redemptions" && statusF === "Collected",
+          () => openTab("redemptions", "Collected"),
         )}
         {stat(
           "XCircle",
-          "bg-red-50 text-red-500",
+          "#dc2626",
           "Cancelled",
-          redemptions.filter((r) => r.status === "Cancelled").length,
+          inStatus("Cancelled"),
+          "Points given back",
+          tab === "redemptions" && statusF === "Cancelled",
+          () => openTab("redemptions", "Cancelled"),
         )}
         {stat(
-          "Hourglass",
-          "bg-amber-50 text-amber-600",
-          "Pending Pickup",
-          pending.length,
+          "Coins",
+          "#7c3aed",
+          "Points Outstanding",
+          fmtPts(outstanding),
+          `${accounts.length} customer${accounts.length === 1 ? "" : "s"}`,
+          tab === "customers",
+          () => openTab("customers"),
+        )}
+        {stat(
+          "Gift",
+          "#2563eb",
+          "Active Rewards",
+          activeRewards,
+          `${rewards.length - activeRewards} hidden`,
+          tab === "rewards",
+          () => openTab("rewards"),
         )}
       </div>
 
       {error && (
-        <div className="mb-5 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700">
+        <div
+          role="alert"
+          className="mb-5 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700"
+        >
           {error}
         </div>
       )}
 
-      <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="-mx-1 mb-4 flex items-center gap-1 overflow-x-auto border-b border-slate-200">
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="mb-4 flex items-center gap-1 overflow-x-auto border-b border-slate-200">
           {tabs.map(([k, l, icon, count]) => {
             const TabIc = Icons[icon];
             const on = tab === k;
@@ -122834,12 +123074,12 @@ function LoyaltyPage() {
                 key={k}
                 type="button"
                 onClick={() => setTab(k)}
-                className={`-mb-px flex h-11 shrink-0 items-center gap-2 cbx-tabline border-b-2 px-4 text-sm font-bold transition-colors ${on ? "border-blue-600 text-blue-600" : "border-transparent text-slate-500 hover:border-blue-600 hover:text-blue-700"}`}
+                className={`-mb-px flex h-11 shrink-0 items-center gap-2 cbx-tabline border-b-2 px-4 text-sm font-semibold transition-colors ${on ? "border-blue-600 text-blue-700" : "border-transparent text-slate-500 hover:border-blue-600 hover:text-blue-700"}`}
               >
                 {TabIc && <TabIc size={16} />}
                 {l}
                 {count > 0 && (
-                  <span className="rounded-full bg-amber-100 px-1.5 text-[11px] font-extrabold text-amber-700">
+                  <span className="rounded-full bg-red-500 px-1.5 py-0.5 text-[11px] font-bold leading-none text-white">
                     {count}
                   </span>
                 )}
@@ -122850,323 +123090,170 @@ function LoyaltyPage() {
 
         {tab !== "settings" && (
           <div className="mb-4 flex flex-wrap items-center gap-2">
-            {tab === "redemptions" &&
-              ["Ready for Pickup", "Collected", "Cancelled", "all"].map(
-                (st) => (
+            {searchable && (
+              <div className="relative w-full sm:w-80">
+                <Icons.Search
+                  size={15}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                />
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder={
+                    tab === "redemptions"
+                      ? "Search customer or code…"
+                      : "Search customer or phone…"
+                  }
+                  className="h-10 w-full rounded-xl border border-slate-200 pl-9 pr-9 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+                />
+                {search && (
                   <button
-                    key={st}
                     type="button"
-                    onClick={() => setStatusF(st)}
-                    className={`h-9 rounded-full px-4 text-xs font-bold transition-colors ${statusF === st ? "bg-blue-600 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+                    aria-label="Clear search"
+                    onClick={() => setSearch("")}
+                    className="absolute right-1.5 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-lg text-slate-400 hover:bg-slate-100"
                   >
-                    {st === "all" ? "All" : st}
+                    <Icons.X size={14} />
                   </button>
-                ),
-              )}
+                )}
+              </div>
+            )}
+            {tab === "redemptions" &&
+              REDEEM_FILTERS.map(([st, n]) => (
+                <button
+                  key={st}
+                  type="button"
+                  aria-pressed={statusF === st}
+                  onClick={() => setStatusF(st)}
+                  className={`inline-flex h-10 items-center gap-2 rounded-xl border px-3.5 text-[13px] font-semibold transition-colors ${statusF === st ? "border-blue-600 bg-blue-50 text-blue-700" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}`}
+                >
+                  {st === "all" ? "All" : st}
+                  <span
+                    className={`tabular-nums ${statusF === st ? "text-blue-700" : "text-slate-400"}`}
+                  >
+                    {n}
+                  </span>
+                </button>
+              ))}
             {tab === "rewards" && (
               <span className="text-sm text-slate-500">
                 <b className="text-slate-800">{activeRewards}</b> active ·{" "}
                 {rewards.length - activeRewards} hidden
               </span>
             )}
-            {tab === "customers" && (
-              <span className="text-sm text-slate-500">
-                Points outstanding{" "}
-                <b className="text-amber-600">{fmtPts(outstanding)}</b> ·{" "}
-                <b className="text-slate-800">{accounts.length}</b> customers
+            {(tab === "customers" || tab === "ledger") && (
+              <span className="ml-auto text-sm text-slate-500">
+                {tab === "customers"
+                  ? `${shownAccounts.length} customers`
+                  : `Latest ${ledger.length} entries`}
               </span>
             )}
-            {tab === "ledger" && (
-              <span className="text-sm text-slate-500">
-                Latest {ledger.length} entries
-              </span>
+            {tab === "rewards" && canManage && (
+              <button
+                type="button"
+                onClick={() => setRewardModal({})}
+                className="ml-auto flex h-10 items-center gap-1.5 rounded-xl bg-blue-600 px-4 text-sm font-bold text-white hover:bg-blue-700"
+              >
+                <Icons.Plus size={15} /> Add Reward
+              </button>
             )}
-            <div className="ml-auto flex items-center gap-2">
-              {searchable && (showSearch || search) && (
-                <div className="relative w-56 sm:w-72">
-                  <Icons.Search
-                    size={15}
-                    className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-                  />
-                  <input
-                    autoFocus
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search Customer ID, name, code…"
-                    className="h-9 w-full rounded-full border border-slate-200 pl-9 pr-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
-                  />
-                </div>
-              )}
-              {searchable && (
-                <button
-                  type="button"
-                  title="Search & filter"
-                  onClick={() => {
-                    if (showSearch || search) {
-                      setSearch("");
-                      setShowSearch(false);
-                    } else setShowSearch(true);
-                  }}
-                  className={`flex h-9 w-9 items-center justify-center rounded-xl transition-colors ${showSearch || search ? "bg-blue-50 text-blue-600" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
-                >
-                  <SearchToggleIc size={16} />
-                </button>
-              )}
-              {tab === "rewards" && canManage && (
-                <button
-                  type="button"
-                  onClick={() => setRewardModal({})}
-                  className="flex h-9 items-center gap-1.5 rounded-full bg-blue-600 px-4 text-xs font-bold text-white hover:bg-blue-700"
-                >
-                  <Icons.Plus size={15} /> Add Reward
-                </button>
-              )}
-            </div>
           </div>
         )}
 
-        {tab === "redemptions" && (
-          <>
-            <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <table className="w-full min-w-[860px] text-sm">
-                {th([
-                  "Code",
-                  "Date",
-                  "Customer",
-                  "Reward",
-                  "Points",
-                  "Status",
-                  "",
-                ])}
-                <tbody className="divide-y divide-slate-100">
-                  {!shownRedemptions.length &&
-                    empty(7, "No redemptions found.")}
-                  {shownRedemptions.map((r) => (
-                    <tr key={r.id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-3 font-bold text-slate-800">
-                        {r.code}
-                      </td>
-                      <td className="px-4 py-3 text-slate-600">
-                        {cdDate(r.created_at)}
-                      </td>
-                      <td className="px-4 py-3">
-                        <LoyaltyCustomerCell c={cmap[String(r.customer_id)]} />
-                      </td>
-                      <td className="px-4 py-3 text-slate-800">
-                        {r.reward_name}
-                      </td>
-                      <td className="px-4 py-3 font-bold text-amber-600">
-                        {fmtPts(r.points_spent)}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={`rounded-md px-2 py-1 text-[11px] font-bold ${LOYALTY_STATUS_TONE[r.status] || "bg-slate-100 text-slate-500"}`}
-                        >
-                          {r.status}
-                        </span>
-                        {r.status === "Cancelled" && r.cancel_reason && (
-                          <div className="mt-1 text-[11px] text-slate-400">
-                            {r.cancel_reason}
-                          </div>
-                        )}
-                        {r.status === "Collected" && r.collected_by && (
-                          <div className="mt-1 text-[11px] text-slate-400">
-                            by {r.collected_by}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        {canManage && r.status === "Ready for Pickup" && (
-                          <div className="flex justify-end gap-2">
-                            <button
-                              type="button"
-                              disabled={busyId === r.id}
-                              onClick={() => collect(r)}
-                              className="h-8 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
-                            >
-                              Collected
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setCancelRow(r)}
-                              className="h-8 rounded-lg border border-red-200 px-3 text-xs font-bold text-red-600 hover:bg-red-50"
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
+        {tab === "redemptions" &&
+          table(
+            "Redemptions",
+            redemptionCols,
+            shownRedemptions,
+            (r) => r.id,
+            900,
+            statusF === "Ready for Pickup"
+              ? "No reward is waiting for pickup."
+              : "No redemptions found.",
+          )}
+        {tab === "customers" &&
+          table(
+            "Customer points",
+            accountCols,
+            shownAccounts,
+            (a) => a.customer_id,
+            680,
+            "No customer has points yet.",
+          )}
+        {tab === "ledger" &&
+          table(
+            "Points ledger",
+            ledgerCols,
+            shownLedger,
+            (l) => l.id,
+            900,
+            "No points activity yet.",
+          )}
 
-        {tab === "rewards" && (
-          <>
-            <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <table className="w-full min-w-[760px] text-sm">
-                {th(["Reward", "Points", "Stock", "Status", ""])}
-                <tbody className="divide-y divide-slate-100">
-                  {!rewards.length &&
-                    empty(
-                      5,
-                      "No rewards yet. Add the first one, e.g. a water bottle.",
+        {tab === "rewards" &&
+          (rewards.length ? (
+            <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(210px,1fr))]">
+              {rewards.map((r) => (
+                <div
+                  key={r.id}
+                  className={`flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white ${r.active ? "" : "opacity-70"}`}
+                >
+                  <div className="relative">
+                    {thumb(r.image_url, "aspect-[4/3] w-full")}
+                    <span className="absolute left-3 top-3">
+                      {badge(
+                        r.active ? "Active" : "Hidden",
+                        r.active
+                          ? "bg-emerald-50 text-emerald-700"
+                          : "bg-slate-100 text-slate-600",
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex flex-1 flex-col p-4">
+                    <div className="font-semibold text-slate-900">
+                      {r.name_en}
+                    </div>
+                    {r.name_km && (
+                      <div className="text-[13px] text-slate-500">
+                        {r.name_km}
+                      </div>
                     )}
-                  {rewards.map((r) => (
-                    <tr key={r.id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-3">
-                          {r.image_url ? (
-                            <img
-                              src={r.image_url}
-                              alt=""
-                              className="h-11 w-11 rounded-lg object-cover"
-                            />
-                          ) : (
-                            <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
-                              <Icons.Gift size={18} />
-                            </div>
-                          )}
-                          <div className="min-w-0">
-                            <div className="font-semibold text-slate-800">
-                              {r.name_en}
-                            </div>
-                            <div className="text-xs text-slate-500">
-                              {r.name_km || "—"}
-                            </div>
-                          </div>
+                    <div className="mt-3 flex items-end justify-between gap-2">
+                      <div>
+                        <div className="text-lg font-bold leading-tight text-amber-600 tabular-nums">
+                          {fmtPts(r.points_cost)} pts
                         </div>
-                      </td>
-                      <td className="px-4 py-3 font-bold text-amber-600">
-                        {fmtPts(r.points_cost)}
-                      </td>
-                      <td className="px-4 py-3 text-slate-700">
-                        {r.stock == null ? (
-                          "Unlimited"
-                        ) : r.stock === 0 ? (
-                          <span className="font-bold text-red-600">
-                            Out of stock
-                          </span>
-                        ) : (
-                          r.stock
-                        )}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={`rounded-md px-2 py-1 text-[11px] font-bold ${r.active ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}
+                        <div
+                          className={`text-xs ${r.stock === 0 ? "font-bold text-red-600" : "text-slate-500"}`}
                         >
-                          {r.active ? "Active" : "Hidden"}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        {canManage && (
-                          <button
-                            type="button"
-                            onClick={() => setRewardModal(r)}
-                            className="h-8 rounded-lg border border-slate-200 px-3 text-xs font-bold text-slate-600 hover:bg-slate-50"
-                          >
-                            Edit
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                          {r.stock == null
+                            ? "Unlimited stock"
+                            : r.stock === 0
+                              ? "Out of stock"
+                              : `${r.stock} in stock`}
+                        </div>
+                      </div>
+                      {canManage && (
+                        <button
+                          type="button"
+                          onClick={() => setRewardModal(r)}
+                          className={btn}
+                        >
+                          Edit
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
             </div>
-          </>
-        )}
-
-        {tab === "customers" && (
-          <div className="overflow-x-auto rounded-xl border border-slate-200">
-            <table className="w-full min-w-[640px] text-sm">
-              {th(["Customer", "Points Balance", "Last Updated", ""])}
-              <tbody className="divide-y divide-slate-100">
-                {!shownAccounts.length &&
-                  empty(4, "No customer has points yet.")}
-                {shownAccounts.map((a) => {
-                  const c = cmap[String(a.customer_id)];
-                  return (
-                    <tr key={a.customer_id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-3">
-                        <LoyaltyCustomerCell c={c} />
-                      </td>
-                      <td
-                        className={`px-4 py-3 font-bold ${Number(a.balance) < 0 ? "text-red-600" : "text-amber-600"}`}
-                      >
-                        {fmtPts(a.balance)}
-                      </td>
-                      <td className="px-4 py-3 text-slate-600">
-                        {cdDate(a.updated_at)}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        {canManage && c && (
-                          <button
-                            type="button"
-                            onClick={() => setAdjust(c)}
-                            className="h-8 rounded-lg border border-slate-200 px-3 text-xs font-bold text-slate-600 hover:bg-slate-50"
-                          >
-                            Adjust
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {tab === "ledger" && (
-          <div className="overflow-x-auto rounded-xl border border-slate-200">
-            <table className="w-full min-w-[820px] text-sm">
-              {th([
-                "Date",
-                "Customer",
-                "Type",
-                "Points",
-                "Balance After",
-                "Note",
-                "By",
-              ])}
-              <tbody className="divide-y divide-slate-100">
-                {!shownLedger.length && empty(7, "No points activity yet.")}
-                {shownLedger.map((l) => (
-                  <tr key={l.id} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-3 text-slate-600">
-                      {cdDate(l.created_at)}
-                    </td>
-                    <td className="px-4 py-3">
-                      <LoyaltyCustomerCell c={cmap[String(l.customer_id)]} />
-                    </td>
-                    <td className="px-4 py-3 text-slate-700">
-                      {LOYALTY_TYPE_LABEL[l.type] || l.type}
-                    </td>
-                    <td
-                      className={`px-4 py-3 font-bold ${l.points > 0 ? "text-emerald-600" : "text-red-600"}`}
-                    >
-                      {l.points > 0 ? "+" : "−"}
-                      {fmtPts(Math.abs(l.points))}
-                    </td>
-                    <td className="px-4 py-3 text-slate-700">
-                      {fmtPts(l.balance_after)}
-                    </td>
-                    <td className="px-4 py-3 text-slate-500">
-                      {l.note || "—"}
-                    </td>
-                    <td className="px-4 py-3 text-slate-500">
-                      {loyaltyBy(l, cmap[String(l.customer_id)])}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+          ) : (
+            <p className="rounded-xl border border-dashed border-slate-200 py-14 text-center text-sm text-slate-500">
+              {loading
+                ? "Loading…"
+                : "No rewards yet. Add the first one, e.g. a water bottle."}
+            </p>
+          ))}
 
         {tab === "settings" &&
           (settings ? (
@@ -123177,7 +123264,7 @@ function LoyaltyPage() {
               onSaved={refresh}
             />
           ) : (
-            <p className="py-8 text-center text-sm text-slate-400">
+            <p className="py-8 text-center text-sm text-slate-500">
               {loading ? "Loading…" : "Settings are not available."}
             </p>
           ))}
@@ -148977,6 +149064,8 @@ html.cb-admin-dark .cb-app :is(.cb-card,.cb-surface,.cbx-card){background:var(--
 @keyframes jzMenuIn{from{opacity:0;transform:translateY(-6px) scale(.96);}to{opacity:1;transform:none;}}
 @media (prefers-reduced-motion:reduce){.jz-menu-in{animation:none;}}
 .jz-pc{position:relative;overflow:hidden;border:1px solid var(--cbx-border,#e8edf4);background:linear-gradient(160deg,color-mix(in srgb,var(--kc,#2563eb) 7%,#fff) 0%,var(--cbx-card,#fff) 58%);box-shadow:0 1px 2px rgba(15,23,42,.04),0 6px 18px -8px rgba(15,23,42,.10);transition:transform .18s ease,box-shadow .18s ease;}
+html.cb-admin-dark .jz-pc{background:linear-gradient(160deg,color-mix(in srgb,var(--kc,#2563eb) 16%,var(--cbx-card,#1b1b1b)) 0%,var(--cbx-card,#1b1b1b) 58%);}
+html.cb-admin-dark .jz-pc .cbx-kpi-ico{color:color-mix(in srgb,var(--kc) 65%,#fff);background:color-mix(in srgb,var(--kc) 24%,transparent);}
 .jz-pc::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:linear-gradient(90deg,var(--kc,#2563eb),color-mix(in srgb,var(--kc,#2563eb) 35%,transparent));}
 .jz-pc::after{content:"";position:absolute;right:-28px;top:-28px;width:96px;height:96px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--kc,#2563eb) 14%,transparent),transparent 70%);pointer-events:none;}
 .jz-pc:hover{transform:translateY(-2px);box-shadow:0 2px 4px rgba(15,23,42,.05),0 14px 28px -10px color-mix(in srgb,var(--kc,#2563eb) 30%,transparent);}
