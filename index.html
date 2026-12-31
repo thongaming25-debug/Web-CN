@@ -6,6 +6,21 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
+    <script>
+      // Staff Mobile (/m): lock the viewport BEFORE the first paint so iOS
+      // never re-lays out (zoom/blur flash) after the app launches.
+      (function () {
+        if (/^\/m(\/|$)/.test(location.pathname)) {
+          var vp = document.querySelector('meta[name="viewport"]');
+          if (vp)
+            vp.setAttribute(
+              "content",
+              "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover",
+            );
+          document.documentElement.style.background = "#f2f3f5";
+        }
+      })();
+    </script>
     <meta name="theme-color" content="#2563eb" />
     <link rel="apple-touch-icon" href="/customer/icons/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-title" content="Jen-Z Express" />

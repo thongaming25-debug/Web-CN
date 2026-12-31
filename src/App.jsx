@@ -3743,6 +3743,7 @@ const NAV_SECTIONS = [
         icon: "ArrowUpFromLine",
         path: "/withdrawals",
       },
+      { label: "Refund Requests", icon: "RotateCcw", path: "/refund-requests" },
       { label: "Payments", icon: "CreditCard", path: "/payments" },
       { label: "Cash Handover", icon: "Banknote", path: "/cash-handover" },
       { label: "Payment Gateway", icon: "Landmark", path: "/payment-gateway" },
@@ -4015,7 +4016,7 @@ const PERMISSION_GROUPS = [
         "Record Payment — Mark as Paid (Cash / Transfer)",
       ],
       ["cn_order.purchase", "Mark Purchased / Advance Status"],
-      ["cn_order.refund", "Refund Parse Link Order"],
+      ["cn_order.refund", "Request Refund / Cancel Parse Link Order"],
     ],
   },
   {
@@ -4129,6 +4130,8 @@ const PERMISSION_GROUPS = [
         "Withdrawal Requests: create on behalf of a customer",
       ],
       ["withdrawal.approve", "Withdrawal Requests: approve / reject"],
+      ["refund.view", "Refund Requests: view list & details"],
+      ["refund.approve", "Refund Requests: approve / reject"],
       ["payment.view", "View Payments (menu & list)"],
       [
         "cash.handover",
@@ -4562,6 +4565,7 @@ const PATH_VIEW = {
   "/exceptions": "exception.view",
   "/wallet-top-up": "payment.manage",
   "/withdrawals": "withdrawal.view",
+  "/refund-requests": "refund.view",
   "/payments": "payment.view",
   "/cash-handover": "cash.handover",
   "/deleted-shipments": "deleted_shipment.view",
@@ -6415,6 +6419,14 @@ const visInterval = (fn, ms) =>
 //  1.78.1 (2026-12-30) Shop from China cards on Home: back to the earlier design (1.78.0 icon tiles and picture upload removed)
 //  1.79.0 (2026-12-30) Shop from China product page: full-width photo, glass buttons that hide while scrolling down, recommended products; Back returns to the product before
 //  1.80.0 (2026-12-30) Shop: product page, option sheet, cart and checkout in the new design (glass buttons, whole photo visible, recommended products); photo in the option sheet fixed
+//  1.80.1 (2026-12-31) iPhone: the PIN keys tick again (they were left out by the size limit of 1.67.1)
+//  1.81.0 (2026-12-31) PIN screens in a new layout (payment: sheet from the bottom with amount and wallet balance; light and dark); "PINs do not match" is shown again
+//  1.82.0 (2026-12-31) Parse Link Orders: Cancel Pending Payment (back to Checking Price), Update Price (rate, handling, service, China shipping), Request Payment; prices are locked while the customer can pay
+//  1.82.1 (2026-12-31) Admin: "Waiting Order Payment" is shown as "Pending Order Payment"; Update Price moved into the Actions menu
+//  1.83.0 (2026-12-31) Refunds need approval: Request Refund on a paid Parse Link order (Approve Purchase to Inbound Warehouse), "Processing Refund" status, Finance > Refund Requests (approve / reject), rollback returns to the previous stage
+//  1.83.1 (2026-12-31) Rollback Refund: the wallet must cover the refund (no negative balance); the order history shows the stage before the refund
+//  1.84.0 (2026-12-31) A refunded Parse Link order is locked: no scan, delivery or status change until the refund is rolled back; a refused scan is no longer written to the tracking history
+//  1.84.1 (2026-12-31) A refunded order no longer asks for its unpaid shipping fee (no Pay Now, no reminders) until the refund is rolled back
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -6486,7 +6498,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.80.0";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.84.1";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -7293,6 +7305,17 @@ function rateLabel(pkg) {
 // due = total - paid. Shown on every TK list as "Due $X / Shipping fee",
 // "Paid $X" or "—" when the TK has no fee yet.
 function shippingFeeOf(p) {
+  // The order was refunded: an unpaid fee is not asked for any more (it comes
+  // back when the refund is rolled back). What was already paid stays visible.
+  if (p?.refund_locked) {
+    const got = Math.max(Number(p.paid_amount) || 0, 0);
+    return {
+      state: got > 0 ? "paid" : "none",
+      total: got > 0 ? got : null,
+      paid: got,
+      due: 0,
+    };
+  }
   const total = Number(p?.freight_fee);
   if (
     p?.freight_fee === undefined ||
@@ -7410,7 +7433,7 @@ function cnShipReqState(parcels, canPayShip) {
 
 function shippingFeeText(p) {
   const f = shippingFeeOf(p);
-  if (f.state === "none") return "Needs check";
+  if (f.state === "none") return p?.refund_locked ? "Refunded" : "Needs check";
   return f.state === "due"
     ? `Unpaid ${money(f.due)}`
     : `Paid ${money(f.total)}`;
@@ -7419,6 +7442,10 @@ function shippingFeeText(p) {
 function ShippingFeeCell({ row }) {
   if (pageHidden("fee")) return <span className="text-ink-600/40">—</span>;
   const f = shippingFeeOf(row);
+  if (row?.refund_locked && f.state === "none")
+    return (
+      <span className="text-xs font-semibold text-slate-500">Refunded</span>
+    );
   if (f.state === "none")
     return (
       <span className="inline-flex items-center whitespace-nowrap rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-[#DC2626]">
@@ -10673,12 +10700,15 @@ function PackageTrackingProvider({ children }) {
       }
       return { label, time: null, state: "pending", proceedBy: null };
     });
-    setTimelines((prev) => ({ ...prev, [tk]: next }));
     // Return the save promise so callers that `await` this get a real
-    // failure (e.g. a blocked write) instead of a silent "success".
-    const saved = upsertPackage({ tk, status });
-    logStatus(tk, status, proceedBy, remark);
-    return saved;
+    // failure (e.g. a blocked write) instead of a silent "success". The
+    // timeline and history are written only after the save worked, so a
+    // refused scan (e.g. a refunded order) leaves no trace of a move.
+    return upsertPackage({ tk, status }).then((saved) => {
+      setTimelines((prev) => ({ ...prev, [tk]: next }));
+      logStatus(tk, status, proceedBy, remark);
+      return saved;
+    });
   }
 
   // Moves a TK's Inbound Status (Pending → Received → Measuring → Checked
@@ -12541,7 +12571,12 @@ function CreatePackageModal({ open, onClose, onCreated, initialTk = "" }) {
             )
           : "";
 
-      syncTimelineToStatus(tkTrim, "Inbound Origin", userName, "Inbound saved");
+      await syncTimelineToStatus(
+        tkTrim,
+        "Inbound Origin",
+        userName,
+        "Inbound saved",
+      );
       logStatus(tkTrim, f.inboundStatus, userName, "Inbound saved");
       onCreated?.(saved);
       emitCBToast(
@@ -19281,6 +19316,8 @@ const STATUS_NEUTRAL_CLASS = "bg-slate-100 text-slate-600";
 const CN_ONLY_STATUSES = new Set([
   "Checking Price",
   "Waiting Order Payment",
+  "Pending Order Payment",
+  "Processing Refund",
   "Approve Purchase",
   "Purchased",
   "Intransit",
@@ -21003,6 +21040,7 @@ const ADMIN_KM_EXTRA = {
   Intransit: "កំពុងដឹកជញ្ជូន",
   Purchased: "បានទិញ",
   "Waiting Order Payment": "រង់ចាំការបង់ប្រាក់ការបញ្ជាទិញ",
+  "Pending Order Payment": "រង់ចាំការបង់ប្រាក់ការបញ្ជាទិញ",
   "Order Processing": "កំពុងដំណើរការការបញ្ជាទិញ",
   "Shipping to China WH": "កំពុងដឹកទៅឃ្លាំងចិន",
   Inbound: "ចូល",
@@ -21016,6 +21054,10 @@ const ADMIN_KM_EXTRA = {
   "Complete Order": "បញ្ចប់ការបញ្ជាទិញ",
   "Refund Order": "សងប្រាក់ការបញ្ជាទិញ",
   "Checking Price": "កំពុងពិនិត្យតម្លៃ",
+  "Processing Refund": "កំពុងដំណើរការសងប្រាក់",
+  "Request Payment": "ស្នើសុំបង់ប្រាក់",
+  "Update Price": "កែតម្លៃ",
+  "Cancel Pending Payment": "បោះបង់ការរង់ចាំបង់ប្រាក់",
   "Approve Purchase": "បានយល់ព្រមបញ្ជាទិញ",
   Arrived: "បានមកដល់",
   Completed: "បានបញ្ចប់",
@@ -21375,8 +21417,12 @@ const ADMIN_KM_EXTRA = {
   "Customer wallet could not be loaded.": "មិនអាចផ្ទុក Wallet អតិថិជនបានទេ។",
   "Payment must be fully received before purchasing.":
     "ត្រូវទទួលប្រាក់ពេញលេញមុនពេលទិញ។",
-  "This order already has a payment. Use Refund Order.":
-    "ការបញ្ជាទិញនេះមានការបង់ប្រាក់រួចហើយ។ សូមប្រើ សងប្រាក់ការបញ្ជាទិញ។",
+  "Refund Requests": "សំណើសងប្រាក់",
+  "Request Refund": "ស្នើសងប្រាក់",
+  "Refund amount": "ចំនួនប្រាក់សង",
+  "Requested by": "ស្នើដោយ",
+  "This order already has a payment. Use Request Refund.":
+    "ការបញ្ជាទិញនេះមានការបង់ប្រាក់រួចហើយ។ សូមប្រើ ស្នើសងប្រាក់។",
   "This order has no next status.": "ការបញ្ជាទិញនេះគ្មានស្ថានភាពបន្ទាប់ទេ។",
   "This tracking number is already on the order.":
     "លេខ Tracking នេះមាននៅក្នុងការបញ្ជាទិញរួចហើយ។",
@@ -22549,6 +22595,7 @@ const ADMIN_ZH_ALL = {
   Intransit: "运输中",
   Purchased: "已采购",
   "Waiting Order Payment": "等待订单付款",
+  "Pending Order Payment": "等待订单付款",
   "Order Processing": "订单处理中",
   "Shipping to China WH": "运往中国仓库",
   Inbound: "入库",
@@ -22565,6 +22612,10 @@ const ADMIN_ZH_ALL = {
   "Complete Order": "订单完成",
   "Refund Order": "订单退款",
   "Checking Price": "核对价格中",
+  "Processing Refund": "退款处理中",
+  "Request Payment": "请求付款",
+  "Update Price": "修改价格",
+  "Cancel Pending Payment": "取消待付款",
   "Approve Purchase": "批准采购",
   Arrived: "已到达",
   Delivery: "派送",
@@ -22922,7 +22973,11 @@ const ADMIN_ZH_ALL = {
     "您没有记录采购成本的权限。",
   "Customer wallet could not be loaded.": "无法加载客户钱包。",
   "Payment must be fully received before purchasing.": "采购前必须全额收款。",
-  "This order already has a payment. Use Refund Order.":
+  "Refund Requests": "退款申请",
+  "Request Refund": "申请退款",
+  "Refund amount": "退款金额",
+  "Requested by": "申请人",
+  "This order already has a payment. Use Request Refund.":
     "此订单已有付款，请使用“订单退款”。",
   "This order has no next status.": "此订单没有下一状态。",
   "This tracking number is already on the order.": "此运单号已在订单中。",
@@ -32951,6 +33006,7 @@ function Dashboard() {
         "/shipment-insurance",
       ],
       ["Withdrawal requests", d.actions.withdrawal, "/withdrawals"],
+      ["Refund requests", d.actions.refund, "/refund-requests"],
       ["Claims to review", d.actions.claims, "/claims"],
       ["Shipping fee not requested yet", d.actions.request, "/packages"],
       ["Parse Link waiting for payment", d.actions.waiting, "/cn-orders"],
@@ -33037,7 +33093,10 @@ function Dashboard() {
       <DashCard title="Parse Link purchasing" note="right now">
         <DashList
           rows={[
-            ...buySteps.map((x) => [x, n(d.buying[x])]),
+            ...buySteps.map((x) => [
+              x === "Waiting Order Payment" ? "Pending Order Payment" : x,
+              n(d.buying[x]),
+            ]),
             [
               "Before China warehouse",
               n(buySteps.reduce((a, x) => a + (d.buying[x] || 0), 0)),
@@ -34535,13 +34594,11 @@ function CustomerChatPage() {
   }, [loadCanned]);
   async function addCanned() {
     if (!cTitle.trim() || !cBody.trim()) return;
-    const { error } = await supabase
-      .from("support_canned")
-      .insert({
-        title: cTitle.trim(),
-        body: cBody.trim(),
-        sort: canned.length + 10,
-      });
+    const { error } = await supabase.from("support_canned").insert({
+      title: cTitle.trim(),
+      body: cBody.trim(),
+      sort: canned.length + 10,
+    });
     if (error) return emitCBToast("err", "Could not save", error.message);
     setCTitle("");
     setCBody("");
@@ -45435,7 +45492,7 @@ function useContainerStore() {
               updated_by: by,
               updated_at: now,
             });
-            syncTimelineToStatus(
+            await syncTimelineToStatus(
               p.tk,
               "Outbound Origin",
               by,
@@ -50376,6 +50433,11 @@ const CustomerApp = (() => {
   // [English, Khmer] — one language is shown at a time (never mixed).
   const STATUS_TX = {
     "Checking Price": ["Checking Price", "កំពុងពិនិត្យតម្លៃ", "核对价格中"],
+    "Processing Refund": [
+      "Processing Refund",
+      "កំពុងដំណើរការសងប្រាក់",
+      "退款处理中",
+    ],
     Processing: ["Processing", "កំពុងរៀបចំ"],
     "Customs Inspection": ["Customs Inspection", "កំពុងត្រួតពិនិត្យគយ"],
     "In Transit": ["In Transit", "កំពុងដឹកជញ្ជូន"],
@@ -50833,7 +50895,7 @@ const CustomerApp = (() => {
       const { data, error } = await supabase
         .from("cn_orders")
         .select(
-          "id,order_id,customer_id,order_type,product_name,product_url,shop_name,platform,variant,quantity,total_due_usd,amount_paid_usd,payment_status,payment_method,status,customs_inspection_at,created_at,updated_at,cn_order_items,pricing_mode,unit_price_cny,unit_price_usd,cny_per_usd,source,quote_status,quote_est_usd,product_image_url",
+          "id,order_id,customer_id,order_type,product_name,product_url,shop_name,platform,variant,quantity,total_due_usd,amount_paid_usd,payment_status,payment_method,status,customs_inspection_at,created_at,updated_at,cn_order_items,pricing_mode,unit_price_cny,unit_price_usd,cny_per_usd,source,refund_requested_at,quote_status,quote_est_usd,product_image_url",
         )
         .eq("customer_id", customerId)
         .order("created_at", { ascending: false })
@@ -51094,6 +51156,14 @@ const CustomerApp = (() => {
           ? Math.round(Number(amount) * 100) / 100
           : null,
       });
+      if (/PRICE_CHECK/.test(error?.message || "")) {
+        await refreshMoney();
+        return tr(
+          "We are checking the price of this order again. Nothing was charged. You can pay after we confirm.",
+          "យើងកំពុងពិនិត្យតម្លៃ Order នេះម្តងទៀត។ មិនបានកាត់ប្រាក់ទេ។ អ្នកអាចបង់ប្រាក់ ក្រោយយើងបញ្ជាក់។",
+          "我们正在重新核对此订单的价格，未扣款。确认后您可以付款。",
+        );
+      }
       if (/PRICE_CHANGED/.test(error?.message || "")) {
         await refreshMoney();
         return tr(
@@ -53445,7 +53515,11 @@ const CustomerApp = (() => {
     if (ok) {
       const r = el.getBoundingClientRect();
       // Never on cards / big areas: the overlay swallows the finger and the page won't scroll.
-      ok = r.width >= 20 && r.height >= 20 && r.height <= 72;
+      // Round keys (PIN pad, 76px) are small in both directions, so they are fine.
+      ok =
+        r.width >= 20 &&
+        r.height >= 20 &&
+        (r.height <= 72 || (r.height <= 96 && r.width <= 96));
     }
     if (!ok) {
       if (ov) ov.remove();
@@ -53467,6 +53541,11 @@ const CustomerApp = (() => {
     input.type = "checkbox";
     input.setAttribute("switch", "");
     input.setAttribute("data-jz-hx-in", "");
+    // Back to "off" after the tick: a switch left on is faintly visible, which
+    // would show which PIN keys were pressed.
+    input.addEventListener("change", () =>
+      window.setTimeout(() => (input.checked = false), 150),
+    );
     input.tabIndex = -1;
     label.appendChild(input);
     el.appendChild(label);
@@ -55255,9 +55334,20 @@ const CustomerApp = (() => {
 
   // Full-screen keypad. onSubmit(pin) returns an error string (shake + clear)
   // or null (success / go to next step).
-  function PinPad({ title, hint, amount, onSubmit, onCancel, cancelLabel }) {
+  // Payment (amount given): a sheet over the order. Set / change PIN: full page.
+  function PinPad({
+    title,
+    hint,
+    amount,
+    onSubmit,
+    onCancel,
+    cancelLabel,
+    startErr,
+  }) {
+    const { tr, wallet } = useApp();
+    const pay = amount != null;
     const [val, setVal] = useState("");
-    const [err, setErr] = useState("");
+    const [err, setErr] = useState(startErr || "");
     const [busy, setBusy] = useState(false);
     const [shake, setShake] = useState(false);
     const press = async (d) => {
@@ -55279,92 +55369,106 @@ const CustomerApp = (() => {
         } catch {}
       }
     };
-    const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
-    const keyCls =
-      "h-[76px] w-[76px] rounded-full border border-white/80 text-[30px] font-medium text-white transition active:bg-white/25 disabled:opacity-60";
+    const key = (k) => (
+      <button
+        key={k}
+        type="button"
+        data-haptic
+        disabled={busy}
+        onClick={() => press(k)}
+        className="jz-pin-k"
+      >
+        {k}
+      </button>
+    );
+    const bal = wallet?.balance;
     return (
       <div
-        className="fixed inset-0 z-[200] flex flex-col items-center bg-slate-900/95 text-white backdrop-blur-xl"
-        style={{ fontFamily: "inherit" }}
+        className={`jz-pin${pay ? " is-pay" : ""}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
       >
-        <style>{`@keyframes jzPinShake{0%,100%{transform:translateX(0)}20%{transform:translateX(-10px)}40%{transform:translateX(10px)}60%{transform:translateX(-7px)}80%{transform:translateX(7px)}}`}</style>
-        <div className="flex w-full max-w-md items-center justify-start px-5 pt-[max(1.25rem,env(safe-area-inset-top))]">
-          {onCancel && (
-            <button
-              type="button"
-              onClick={onCancel}
-              disabled={busy}
-              className="rounded-full bg-white/20 px-4 py-2 text-[15px] font-semibold text-white active:bg-white/30"
-            >
-              {cancelLabel}
-            </button>
-          )}
-        </div>
-        <div className="flex w-full max-w-md flex-1 flex-col items-center justify-center px-6 pb-8">
-          <div className="grid h-[88px] w-[88px] place-items-center rounded-full bg-white">
-            <Icons.Lock
-              size={38}
-              className="text-violet-500"
-              strokeWidth={2.2}
-            />
+        <div className="jz-pin-in">
+          {pay && <span className="jz-pin-grab" aria-hidden="true" />}
+          <div className="jz-pin-h">
+            {onCancel && (
+              <button
+                type="button"
+                data-haptic
+                onClick={onCancel}
+                disabled={busy}
+                aria-label={cancelLabel}
+                className={pay ? "is-x" : ""}
+              >
+                {pay ? <Icons.X size={20} /> : cancelLabel}
+              </button>
+            )}
+            {pay && (
+              <b>{tr("Confirm payment", "បញ្ជាក់ការបង់ប្រាក់", "确认付款")}</b>
+            )}
           </div>
-          {amount != null && (
-            <div className="mt-5 text-[26px] font-semibold">
-              {typeof amount === "number" ? `$${amount.toFixed(2)}` : amount}
-            </div>
-          )}
-          <p className="mt-3 text-center text-[15px] text-white/90">{title}</p>
-          {hint && (
-            <p className="mt-1 text-center text-[13px] text-white/60">{hint}</p>
-          )}
+          <div className="jz-pin-top">
+            {pay ? (
+              <>
+                <p className="jz-pin-amt">
+                  {typeof amount === "number" ? money(amount) : amount}
+                </p>
+                {bal != null && (
+                  <p className="jz-pin-w">
+                    <Icons.Wallet size={16} />{" "}
+                    {tr("Wallet balance", "សមតុល្យកាបូប", "钱包余额")}{" "}
+                    {money(Number(bal) || 0)}
+                  </p>
+                )}
+              </>
+            ) : (
+              <span className="jz-pin-ic">
+                <Icons.Lock size={30} strokeWidth={2} />
+              </span>
+            )}
+          </div>
+          <p className="jz-pin-t">{title}</p>
+          {hint && <p className="jz-pin-hint">{hint}</p>}
           <div
-            className="mt-6 flex gap-4"
-            style={shake ? { animation: "jzPinShake .4s" } : undefined}
+            className={`jz-pin-b${shake ? " is-shake" : ""}${busy ? " is-busy" : ""}`}
+            aria-hidden="true"
           >
             {Array.from({ length: PIN_LEN }).map((_, i) => (
               <span
                 key={i}
-                className={`h-4 w-4 rounded-full transition ${i < val.length ? "bg-white" : "bg-white/30"}`}
+                className={
+                  i < val.length ? "is-on" : i === val.length ? "is-cur" : ""
+                }
               />
             ))}
           </div>
-          <p className="mt-3 h-5 text-center text-[13px] font-medium text-red-300">
+          <p className="jz-pin-e" role="alert">
             {err}
           </p>
-          <div className="mt-4 grid grid-cols-3 gap-x-7 gap-y-4">
-            {keys.map((k) => (
-              <button
-                key={k}
-                type="button"
-                data-haptic
-                disabled={busy}
-                onClick={() => press(k)}
-                className={keyCls}
-              >
-                {k}
-              </button>
-            ))}
+          <div className="jz-pin-ks">
+            {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map(key)}
             <span />
-            <button
-              type="button"
-              data-haptic
-              disabled={busy}
-              onClick={() => press("0")}
-              className={keyCls}
-            >
-              0
-            </button>
+            {key("0")}
             <button
               type="button"
               data-haptic
               disabled={busy}
               aria-label="Delete"
               onClick={() => setVal((v) => v.slice(0, -1))}
-              className="grid h-[76px] w-[76px] place-items-center text-white/90 active:opacity-60"
+              className="jz-pin-k is-del"
             >
-              <Icons.Delete size={30} />
+              <Icons.Delete size={27} strokeWidth={1.8} />
             </button>
           </div>
+          <p className="jz-pin-s">
+            <Icons.ShieldCheck size={15} />{" "}
+            {tr(
+              "Never share your PIN with anyone.",
+              "កុំប្រាប់ PIN របស់អ្នកដល់អ្នកណា។",
+              "请勿向任何人透露您的 PIN。",
+            )}
+          </p>
         </div>
       </div>
     );
@@ -55478,6 +55582,7 @@ const CustomerApp = (() => {
       logout,
     } = useApp();
     const [step, setStep] = useState(0);
+    const [bad, setBad] = useState(""); // message for the step we go back to
     const [first, setFirst] = useState("");
     if (!supabase || !me || !pinStatus || pinStatus.unavailable) return null;
     if (me.must_change_password) return null; // password screen comes first
@@ -55532,6 +55637,7 @@ const CustomerApp = (() => {
                 )
               : null
           }
+          startErr={step === 0 ? bad : ""}
           cancelLabel={tr("Log out", "ចាកចេញ")}
           onCancel={logout}
           onSubmit={async (pin) => {
@@ -55542,16 +55648,21 @@ const CustomerApp = (() => {
                   "សូមជ្រើសរើស PIN ដែលពិបាកទាយជាងនេះ។",
                 );
               setFirst(pin);
+              setBad("");
               setStep(1);
               return null;
             }
             if (pin !== first) {
               setStep(0);
               setFirst("");
-              return tr(
-                "PINs do not match. Start again.",
-                "PIN មិនដូចគ្នាទេ។ សូមចាប់ផ្តើមម្តងទៀត។",
+              setBad(
+                tr(
+                  "PINs do not match. Start again.",
+                  "PIN មិនដូចគ្នាទេ។ សូមចាប់ផ្តើមម្តងទៀត។",
+                  "两次 PIN 不一致，请重新开始。",
+                ),
               );
+              return null;
             }
             const { error } = await supabase.rpc("customer_set_pin", {
               p_pin: pin,
@@ -55559,7 +55670,14 @@ const CustomerApp = (() => {
             if (error && !/pin_already_set/.test(error.message || "")) {
               setStep(0);
               setFirst("");
-              return tr("Unable to save PIN.", "មិនអាចរក្សាទុក PIN បានទេ។");
+              setBad(
+                tr(
+                  "Unable to save PIN.",
+                  "មិនអាចរក្សាទុក PIN បានទេ។",
+                  "无法保存 PIN。",
+                ),
+              );
+              return null;
             }
             setPinStatus({ has_pin: true, locked_seconds: 0 });
             setStep(0);
@@ -55577,6 +55695,7 @@ const CustomerApp = (() => {
     const { tr, setDone, pinStatus } = useApp();
     const nav = useNavigate();
     const [step, setStep] = useState(0);
+    const [bad, setBad] = useState("");
     const [oldPin, setOldPin] = useState("");
     const [newPin, setNewPin] = useState("");
     if (pinStatus && !pinStatus.unavailable && !pinStatus.has_pin) return null; // forced set screen shows instead
@@ -55589,6 +55708,7 @@ const CustomerApp = (() => {
       <PinPad
         key={`chg-${step}`}
         title={titles[step]}
+        startErr={bad}
         cancelLabel={tr("Cancel", "បោះបង់")}
         onCancel={() => nav(P("/profile"), { replace: true })}
         onSubmit={async (pin) => {
@@ -55598,6 +55718,7 @@ const CustomerApp = (() => {
             });
             if (error || !data?.ok) return pinErrText(error ? null : data, tr);
             setOldPin(pin);
+            setBad("");
             setStep(1);
             return null;
           }
@@ -55613,15 +55734,20 @@ const CustomerApp = (() => {
                 "សូមជ្រើសរើស PIN ដែលពិបាកទាយជាងនេះ។",
               );
             setNewPin(pin);
+            setBad("");
             setStep(2);
             return null;
           }
           if (pin !== newPin) {
             setStep(1);
-            return tr(
-              "PINs do not match. Try again.",
-              "PIN មិនដូចគ្នាទេ។ សូមព្យាយាមម្តងទៀត។",
+            setBad(
+              tr(
+                "PINs do not match. Try again.",
+                "PIN មិនដូចគ្នាទេ។ សូមព្យាយាមម្តងទៀត។",
+                "两次 PIN 不一致，请重试。",
+              ),
             );
+            return null;
           }
           const { data, error } = await supabase.rpc("customer_change_pin", {
             p_old: oldPin,
@@ -55629,7 +55755,8 @@ const CustomerApp = (() => {
           });
           if (error || !data?.ok) {
             setStep(0);
-            return pinErrText(error ? null : data, tr);
+            setBad(pinErrText(error ? null : data, tr));
+            return null;
           }
           setDone("pin");
           nav(P("/profile"), { replace: true });
@@ -63912,7 +64039,12 @@ const CustomerApp = (() => {
     ],
     ["Delivery", "Delivery", "កំពុងប្រគល់ទំនិញ", ["Delivery"]],
     ["Completed", "Completed", "បានបញ្ចប់", ["Completed"]],
-    ["Refund", "Refund Order", "សងប្រាក់វិញ", ["Refund Order"]],
+    [
+      "Refund",
+      "Refund Order",
+      "សងប្រាក់វិញ",
+      ["Processing Refund", "Refund Order"],
+    ],
   ];
 
   // Empty-state illustration: a stack of list rows, the first one highlighted.
@@ -64477,7 +64609,7 @@ const CustomerApp = (() => {
       const { data } = await supabase
         .from("cn_orders")
         .select(
-          "id,order_id,order_type,product_name,product_url,shop_name,platform,variant,quantity,total_due_usd,amount_paid_usd,payment_status,payment_method,paid_at,status,customs_inspection_at,created_at,updated_at,cn_order_items,pricing_mode,unit_price_cny,unit_price_usd,cny_per_usd,source,quote_status,quote_est_usd,quote_auto_at,product_image_url",
+          "id,order_id,order_type,product_name,product_url,shop_name,platform,variant,quantity,total_due_usd,amount_paid_usd,payment_status,payment_method,paid_at,status,customs_inspection_at,created_at,updated_at,cn_order_items,pricing_mode,unit_price_cny,unit_price_usd,cny_per_usd,source,refund_requested_at,quote_status,quote_est_usd,quote_auto_at,product_image_url",
         )
         .eq("customer_id", me.id)
         .eq("order_id", id)
@@ -64900,6 +65032,20 @@ const CustomerApp = (() => {
               </button>
             </div>
           </Card>
+
+          {row.refund_requested_at &&
+            cnNormalizeStatus(row.status) !== "Refund Order" && (
+              <p
+                role="status"
+                className="rounded-2xl bg-violet-50 px-4 py-3 text-sm text-violet-700"
+              >
+                {tr(
+                  "Your refund is being processed. The money goes to your wallet after we approve it.",
+                  "យើងកំពុងដំណើរការសងប្រាក់ជូនអ្នក។ ប្រាក់នឹងចូលកាបូបរបស់អ្នក ក្រោយយើងអនុម័ត។",
+                  "您的退款正在处理中，审核通过后款项将退回您的钱包。",
+                )}
+              </p>
+            )}
 
           {quotePending && (
             <p
@@ -73588,13 +73734,11 @@ function ReferralFormModal({
       user_id: f.user_id || null,
     };
     const { error } = isNew
-      ? await supabase
-          .from("referrals")
-          .insert({
-            ...payload,
-            code,
-            created_by: user?.name || user?.email || null,
-          })
+      ? await supabase.from("referrals").insert({
+          ...payload,
+          code,
+          created_by: user?.name || user?.email || null,
+        })
       : await supabase
           .from("referrals")
           .update(row.is_company ? payload : { ...payload, code })
@@ -82762,6 +82906,7 @@ function AirShipmentDetailPage() {
 //   Inbound Warehouse = cyan · Shipping Paid = teal · Completed = green.
 const CUSTOMER_STAGE_TONE = {
   "Checking Price": "bg-teal-50 text-teal-700 border border-teal-300",
+  "Processing Refund": "bg-violet-50 text-violet-700 border border-violet-300",
   "Inbound Origin": "bg-orange-50 text-orange-700 border border-orange-300",
   "Outbound Origin": "bg-purple-50 text-purple-600 border border-purple-400",
   "Customs Inspection": "bg-amber-50 text-amber-700 border border-amber-400",
@@ -82793,6 +82938,8 @@ const cnOrderTableStatus = (row) => {
   if (!row) return "Waiting Order Payment";
   const core = cnNormalizeStatus(row.status);
   if (core === "Refund Order") return "Refund Order";
+  // Staff asked for a refund; it waits for approval in Refund Requests.
+  if (row.refund_requested_at) return "Processing Refund";
   // Ordered by the customer in Shop from China: staff must confirm the price.
   if (row.quote_status === "pending" && core === "Order Processing")
     return "Checking Price";
@@ -82823,13 +82970,17 @@ const cnOrderTableStatus = (row) => {
 
 // Admin / Staff version of the table status: identical to the customer one
 // except the last mile keeps its real stage ("Shipping to Branch" /
-// "Inbound Warehouse") instead of being collapsed into "Delivery".
+// "Inbound Warehouse") instead of being collapsed into "Delivery", and unpaid
+// orders are called "Pending Order Payment".
 // Display-only; customers keep using cnOrderTableStatus().
 const CN_STAFF_TABLE_STATUS_FLOW = CN_ORDER_TABLE_STATUS_FLOW.flatMap((s) =>
-  s === "Delivery" ? ["Shipping to Branch", "Inbound Warehouse"] : [s],
+  s === "Delivery"
+    ? ["Shipping to Branch", "Inbound Warehouse"]
+    : [s === "Waiting Order Payment" ? "Pending Order Payment" : s],
 );
 const cnStaffTableStatus = (row) => {
   const s = cnOrderTableStatus(row);
+  if (s === "Waiting Order Payment") return "Pending Order Payment"; // staff name
   if (s !== "Delivery") return s;
   const core = cnNormalizeStatus(row?.status);
   return core === "Shipping to Branch" || core === "Inbound Warehouse"
@@ -82981,10 +83132,13 @@ function cnStatusTone(status) {
       return "bg-slate-100 text-slate-700 border border-slate-200";
     case "Waiting Payment":
     case "Waiting Order Payment":
+    case "Pending Order Payment":
       // Match the customer-facing Pending Shipping Payment badge.
       return "bg-red-50 text-red-500 border border-red-200";
     case "Checking Price":
       return CUSTOMER_STAGE_TONE["Checking Price"];
+    case "Processing Refund":
+      return CUSTOMER_STAGE_TONE["Processing Refund"];
     case "Approve Purchase":
       return "bg-blue-50 text-blue-700 border border-blue-200";
     case "Purchased":
@@ -83101,6 +83255,16 @@ function cnAdvanceBlocker(row, parcels = []) {
 function cnCanRefund(status) {
   const i = cnStatusIndex(status);
   return i >= 0 && i < cnStatusIndex("Outbound");
+}
+// A paid order can be refunded (with approval) until it is completed.
+function cnCanRequestRefund(row) {
+  const i = cnStatusIndex(row?.status);
+  return (
+    i >= 0 &&
+    i < cnStatusIndex("Complete Order") &&
+    !row.refund_requested_at &&
+    Number(row.amount_paid_usd || 0) - Number(row.refunded_usd || 0) > 0.005
+  );
 }
 // Given a TK's status, what should its order(s) become? null = no change.
 function cnStatusFromTk(tkStatus, currentOrderStatus) {
@@ -86596,7 +86760,7 @@ function ChinaShopSettingsPanel() {
           <div className={rowCls}>
             {head(
               "Price confirmation",
-              "When an order changes from Checking Price to Waiting Order Payment.",
+              "When an order changes from Checking Price to Pending Order Payment.",
             )}
             <div className="space-y-4">
               <div role="radiogroup" className="grid gap-2 sm:grid-cols-2">
@@ -86896,54 +87060,210 @@ function ChinaShopSettingsPanel() {
   );
 }
 
-// Parse Link order placed by a customer in the app: staff check the real price
-// and China shipping, then the customer can pay.
-function CnConfirmPriceModal({ row, onClose, onSaved }) {
-  const items = Array.isArray(row.cn_order_items) ? row.cn_order_items : [];
-  const [units, setUnits] = useState(() =>
-    items.map((x) =>
-      Number(x.unit_price_cny) > 0 ? String(x.unit_price_cny) : "",
-    ),
+// Checking Price: the order total from its lines, rate and fees. The database
+// uses the same formula (_cn_price_calc). `over` = values typed in the form.
+function cnPriceTotals(row, over = {}) {
+  const usd = row.pricing_mode === "usd";
+  const r2 = (n) => Math.round((Number(n) || 0) * 100 + 1e-7) / 100;
+  const lines =
+    Array.isArray(row.cn_order_items) && row.cn_order_items.length
+      ? row.cn_order_items
+      : [row];
+  const rate = Number(over.rate ?? row.cny_per_usd) || 0;
+  const prices = lines.map(
+    (x, i) =>
+      Number(
+        over.prices
+          ? over.prices[i]
+          : usd
+            ? x.unit_price_usd
+            : x.unit_price_cny,
+      ) || 0,
   );
+  const goods = lines.reduce(
+    (t, x, i) => t + r2(prices[i] * (Number(x.quantity) || 0)),
+    0,
+  );
+  const ship =
+    Number(
+      over.ship ??
+        (usd ? row.domestic_shipping_usd : row.domestic_shipping_cny),
+    ) || 0;
+  const goodsUsd = usd ? goods : rate > 0 ? goods / rate : 0;
+  const shipUsd = usd ? ship : rate > 0 ? ship / rate : 0;
+  const hand = r2(
+    (goodsUsd * (Number(over.hand ?? row.handling_fee_pct) || 0)) / 100,
+  );
+  const fee = r2(
+    (goodsUsd * (Number(over.fee ?? row.service_fee_pct) || 0)) / 100,
+  );
+  const extra = Number(row.additional_services_total_usd) || 0;
+  return {
+    productTotalCny: usd ? 0 : r2(goods),
+    goodsUsd: r2(goodsUsd),
+    shippingUsd: r2(shipUsd),
+    handlingFeeUsd: hand,
+    serviceFeeUsd: fee,
+    additionalServicesUsd: extra,
+    totalDueUsd: r2(goodsUsd + shipUsd + hand + fee + extra),
+    ready: (usd || rate > 0) && prices.every((p) => p > 0),
+  };
+}
+
+// Checking Price: change the unit prices, exchange rate, fees and China shipping.
+function CnPriceModal({ row, onClose, onSaved }) {
+  const usd = row.pricing_mode === "usd";
+  const cur = usd ? "USD" : "CNY";
+  const items =
+    Array.isArray(row.cn_order_items) && row.cn_order_items.length
+      ? row.cn_order_items
+      : [row];
+  const start = (v) => (Number(v) > 0 ? String(Number(v)) : "");
+  const [prices, setPrices] = useState(() =>
+    items.map((x) => start(usd ? x.unit_price_usd : x.unit_price_cny)),
+  );
+  const [rate, setRate] = useState(start(row.cny_per_usd));
+  const [hand, setHand] = useState(String(Number(row.handling_fee_pct) || 0));
+  const [fee, setFee] = useState(String(Number(row.service_fee_pct) || 0));
   const [ship, setShip] = useState(
-    Number(row.domestic_shipping_cny) > 0
-      ? String(row.domestic_shipping_cny)
-      : "",
+    String(
+      Number(usd ? row.domestic_shipping_usd : row.domestic_shipping_cny) || 0,
+    ),
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const rate = Number(row.cny_per_usd) || 0;
-  const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
-  const goodsCny = r2(
-    items.reduce(
-      (s, x, i) => s + r2((Number(units[i]) || 0) * (Number(x.quantity) || 0)),
-      0,
-    ),
-  );
-  const goodsUsd = rate > 0 ? goodsCny / rate : 0;
-  const shipUsd = rate > 0 ? (Number(ship) || 0) / rate : 0;
-  const fee = r2((goodsUsd * (Number(row.service_fee_pct) || 0)) / 100);
-  const hand = r2((goodsUsd * (Number(row.handling_fee_pct) || 0)) / 100);
-  const extra = Number(row.additional_services_total_usd) || 0;
+  const totals = cnPriceTotals(row, { prices, rate, hand, fee, ship });
+  const pctOk = (v) => v !== "" && Number(v) >= 0 && Number(v) <= 100;
   async function submit(e) {
     e.preventDefault();
-    if (!units.every((u) => Number(u) > 0))
-      return setError("Enter the unit price in CNY of every product.");
+    if (!prices.every((u) => Number(u) > 0))
+      return setError(`Enter the unit price in ${cur} of every product.`);
+    if (!usd && !(Number(rate) > 0))
+      return setError("Enter the exchange rate.");
+    if (!pctOk(hand) || !pctOk(fee))
+      return setError(
+        "Handling fee and service fee must be between 0 and 100%.",
+      );
     if (ship === "" || !(Number(ship) >= 0))
       return setError("Enter China shipping. Use 0 when it is free.");
     setBusy(true);
     setError("");
-    const { data, error: er } = await supabase.rpc("china_order_confirm", {
+    const { error: er } = await supabase.rpc("cn_price_save", {
       p_order: row.id,
-      p_unit_cny: null,
-      p_ship_cny: Number(ship),
-      p_prices: units.map(Number),
+      p: {
+        prices: prices.map(Number),
+        rate: usd ? null : Number(rate),
+        ship: Number(ship),
+        handling_pct: Number(hand),
+        service_pct: Number(fee),
+      },
     });
     setBusy(false);
     if (er) return setError(er.message);
     emitCBToast(
       "ok",
-      "Price confirmed",
+      "Price updated",
+      `${row.order_id}: press Request Payment when it is ready.`,
+    );
+    onSaved();
+    onClose();
+  }
+  const num = (id, label, value, set, more = {}) => (
+    <div>
+      <label className={LABEL_CLS} htmlFor={id}>
+        {label}
+      </label>
+      <input
+        id={id}
+        type="number"
+        inputMode="decimal"
+        min="0"
+        step="any"
+        className={INPUT_CLS}
+        value={value}
+        onChange={(e) => set(e.target.value)}
+        {...more}
+      />
+    </div>
+  );
+  return (
+    <CnModalShell
+      title="Update Price"
+      subtitle={`${row.order_id} · The customer cannot pay until you press Request Payment.`}
+      maxW="max-w-lg"
+      onClose={onClose}
+      onSubmit={submit}
+      error={error}
+      busy={busy}
+      submitLabel="Save"
+      busyLabel="Saving…"
+    >
+      {items.map((it, i) => (
+        <div key={i} className={i ? "border-t border-slate-200 pt-4" : ""}>
+          <CnItemName
+            name={it.product_name || `Item ${i + 1}`}
+            url={it.product_url}
+          />
+          <CnItemChoice
+            item={it}
+            onCopy={async (v, l) => {
+              if (await cnCopyText(v)) emitCBToast("ok", `${l} copied`, v);
+            }}
+          />
+          <div className="mt-2">
+            {num(
+              `cq-unit-${i}`,
+              `Unit price (${cur}) × ${it.quantity}`,
+              prices[i],
+              (v) => setPrices((u) => u.map((x, k) => (k === i ? v : x))),
+            )}
+          </div>
+        </div>
+      ))}
+      <div className="grid grid-cols-1 gap-3 border-t border-slate-200 pt-4 sm:grid-cols-2">
+        {!usd && num("cq-rate", "Exchange rate (¥ per $1)", rate, setRate)}
+        {num("cq-ship", `China shipping (${cur})`, ship, setShip)}
+        {num("cq-hand", "Handling fee (%)", hand, setHand, { max: 100 })}
+        {num("cq-fee", "Service fee (%)", fee, setFee, { max: 100 })}
+      </div>
+      <CnTotalsBox
+        rate={Number(rate) || 0}
+        pricingMode={usd ? "usd" : "cny"}
+        totals={totals}
+      />
+    </CnModalShell>
+  );
+}
+
+// Checking Price -> Waiting Order Payment: the customer gets the total and can pay.
+function CnRequestPaymentModal({ row, name, code, onClose, onSaved, onEdit }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const t = cnPriceTotals(row);
+  const usd = row.pricing_mode === "usd";
+  const line = (label, value, strong) => (
+    <div className="flex items-center justify-between gap-4 py-2.5 text-sm">
+      <span className="text-slate-600">{label}</span>
+      <span
+        className={`min-w-0 break-words text-right ${strong ? "font-bold" : "font-semibold"} text-slate-900`}
+      >
+        {value}
+      </span>
+    </div>
+  );
+  async function submit(e) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    const { data, error: er } = await supabase.rpc("cn_request_payment", {
+      p_order: row.id,
+      p_expected: t.totalDueUsd,
+    });
+    setBusy(false);
+    if (er) return setError(er.message);
+    emitCBToast(
+      "ok",
+      "Payment requested",
       `${row.order_id}: the customer can now pay ${money(data.total)}.`,
     );
     onSaved();
@@ -86951,80 +87271,80 @@ function CnConfirmPriceModal({ row, onClose, onSaved }) {
   }
   return (
     <CnModalShell
-      title="Confirm price"
-      subtitle={`${row.order_id} · Check the price, stock and China shipping on the shop page first.`}
+      title="Request Payment"
       onClose={onClose}
       onSubmit={submit}
       error={error}
       busy={busy}
-      submitLabel="Confirm price"
-      busyLabel="Saving…"
+      submitLabel="Submit"
+      busyLabel="Sending…"
+      submitDisabled={!t.ready || !(t.totalDueUsd > 0)}
     >
-      {items.map((it, i) => (
-        <div key={i} className={i ? "border-t border-slate-200 pt-4" : ""}>
-          {items.length > 1 && (
-            <p className="mb-1 text-sm font-semibold text-slate-900 break-words">
-              {it.product_name || `Item ${i + 1}`}
-            </p>
-          )}
-          {it.product_url && (
-            <a
-              href={it.product_url}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 text-sm font-semibold text-blue-600 hover:underline"
-            >
-              <Icons.ExternalLink size={15} /> Open the shop page
-            </a>
-          )}
-          <CnItemChoice
-            item={it}
-            chinaShop
-            onCopy={async (v, l) => {
-              if (await cnCopyText(v)) emitCBToast("ok", `${l} copied`, v);
-            }}
-          />
-          <label className={`${LABEL_CLS} mt-2`} htmlFor={`cq-unit-${i}`}>
-            Unit price (CNY) × {it.quantity}
-          </label>
-          <input
-            id={`cq-unit-${i}`}
-            type="number"
-            min="0"
-            step="0.01"
-            className={INPUT_CLS}
-            value={units[i]}
-            onChange={(e) =>
-              setUnits((u) => u.map((v, k) => (k === i ? e.target.value : v)))
-            }
-          />
+      <div className="flex items-center gap-3.5 rounded-xl border border-slate-200 px-4 py-3.5">
+        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-blue-600 text-white">
+          <Icons.CircleDollarSign size={22} />
+        </span>
+        <div>
+          <p className="text-sm text-slate-600">Total Amount</p>
+          <p className="text-2xl font-bold tabular-nums text-slate-900">
+            {money(t.totalDueUsd)}
+          </p>
         </div>
-      ))}
-      <div>
-        <label className={LABEL_CLS} htmlFor="cq-ship">
-          China shipping (CNY)
-        </label>
-        <input
-          id="cq-ship"
-          type="number"
-          min="0"
-          step="0.01"
-          className={INPUT_CLS}
-          value={ship}
-          onChange={(e) => setShip(e.target.value)}
-        />
       </div>
-      <CnTotalsBox
-        rate={rate}
-        totals={{
-          productTotalCny: goodsCny,
-          shippingUsd: r2(shipUsd),
-          serviceFeeUsd: fee,
-          handlingFeeUsd: hand,
-          additionalServicesUsd: extra,
-          totalDueUsd: r2(goodsUsd + shipUsd + fee + hand + extra),
-        }}
-      />
+      <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 px-4 py-1">
+        {line("Type", "Parse Link")}
+        {line("Order ID", row.order_id)}
+        {line(
+          "Customer",
+          `${name}${code ? ` (ID: ${fmtCustomerId(code)})` : ""}`,
+        )}
+        {line(
+          "Goods",
+          usd
+            ? money(t.goodsUsd)
+            : `${cnCny(t.productTotalCny)} ÷ ${Number(row.cny_per_usd) || 0} = ${money(t.goodsUsd)}`,
+        )}
+        {line("China shipping", money(t.shippingUsd))}
+        {line(
+          `Handling fee (${Number(row.handling_fee_pct) || 0}%)`,
+          money(t.handlingFeeUsd),
+        )}
+        {line(
+          `Service fee (${Number(row.service_fee_pct) || 0}%)`,
+          money(t.serviceFeeUsd),
+        )}
+        {t.additionalServicesUsd > 0 &&
+          line("Additional services", money(t.additionalServicesUsd))}
+      </div>
+      {!t.ready ? (
+        <p role="alert" className="text-sm font-semibold text-red-600">
+          Set the exchange rate and the unit price of every product first.
+        </p>
+      ) : (
+        t.shippingUsd <= 0 && (
+          <p className="text-sm font-semibold text-amber-700">
+            China shipping is $0.00. Check that this is correct.
+          </p>
+        )
+      )}
+      <button
+        type="button"
+        disabled={busy}
+        onClick={onEdit}
+        className="inline-flex items-center gap-1.5 text-sm font-semibold text-blue-600 hover:underline"
+      >
+        <Icons.Pencil size={14} /> Update Price
+      </button>
+      <div className="flex items-start gap-3 rounded-xl border border-blue-500 bg-blue-50 px-4 py-3.5">
+        <Icons.Wallet size={22} className="mt-0.5 shrink-0 text-blue-600" />
+        <div>
+          <p className="text-sm font-bold text-slate-900">Wallet</p>
+          <p className="text-sm text-slate-600">
+            The order becomes Pending Order Payment. The customer gets a
+            notification and pays from the wallet in the app.
+          </p>
+        </div>
+      </div>
     </CnModalShell>
   );
 }
@@ -87134,9 +87454,19 @@ function CnEditModal({ open, row, onClose, onSaved }) {
   const [error, setError] = useState("");
   const isDirect = row?.order_type === "direct";
   const pricingMode = row?.pricing_mode === "usd" ? "usd" : "cny";
+  const checking = row?.quote_status === "pending";
+  // The customer can pay this total right now (Waiting Order Payment).
+  const payable =
+    !!row &&
+    !checking &&
+    cnOrderTableStatus(row) === "Waiting Order Payment" &&
+    !(Number(row.amount_paid_usd) > 0);
+  const oldTotal =
+    Number(checking ? row?.quote_est_usd : row?.total_due_usd) || 0;
   const moneyLocked =
     !row ||
     isDirect ||
+    payable ||
     Number(row.amount_paid_usd || 0) > 0 ||
     cnNormalizeStatus(row.status) !== "Order Processing";
 
@@ -87307,6 +87637,7 @@ function CnEditModal({ open, row, onClose, onSaved }) {
           handling_fee_pct: Number(handPct) || 0,
           handling_fee_usd: totals.handlingFeeUsd,
           total_due_usd: totals.totalDueUsd,
+          ...(checking ? { quote_auto_at: null } : {}),
         });
       }
       let upd = supabase.from("cn_orders").update(patch).eq("id", row.id);
@@ -87323,9 +87654,8 @@ function CnEditModal({ open, row, onClose, onSaved }) {
         );
       // Best-effort audit trail (never blocks the edit).
       const changed =
-        !moneyLocked &&
-        Math.abs(totals.totalDueUsd - Number(row.total_due_usd || 0)) > 0.004
-          ? ` · total ${money(row.total_due_usd)} → ${money(totals.totalDueUsd)}`
+        !moneyLocked && Math.abs(totals.totalDueUsd - oldTotal) > 0.004
+          ? ` · total ${money(oldTotal)} → ${money(totals.totalDueUsd)}`
           : "";
       await supabase.from("cn_order_history").insert({
         cn_order_id: row.id,
@@ -87347,9 +87677,11 @@ function CnEditModal({ open, row, onClose, onSaved }) {
     <CnModalShell
       title="Edit Parse Link Order"
       subtitle={`${row.order_id} · ${
-        moneyLocked
-          ? "Prices are locked (paid or already purchased). You can correct names, links, shop and note."
-          : "Unpaid: you can correct items, prices, rate and fee. The total is recalculated."
+        payable
+          ? "Prices are locked while the customer can pay. Use Actions > Cancel Pending Payment first. You can correct names, links, shop and note."
+          : moneyLocked
+            ? "Prices are locked (paid or already purchased). You can correct names, links, shop and note."
+            : "You can correct items, prices, rate and fees. Then press Request Payment."
       }`}
       className="cbx-modal-fin-lg"
       onClose={onClose}
@@ -87540,7 +87872,7 @@ function CnEditModal({ open, row, onClose, onSaved }) {
         <p className="text-sm font-semibold text-slate-700">
           New total due: {money(totals.totalDueUsd)}{" "}
           <span className="font-normal text-slate-400">
-            (was {money(row.total_due_usd)})
+            (was {money(oldTotal)})
           </span>
         </p>
       )}
@@ -87946,7 +88278,7 @@ function CnCancelModal({ open, row, onClose, onSaved }) {
     e.preventDefault();
     if (!reason.trim()) return setError("Cancel reason is required.");
     if (Number(row.amount_paid_usd || 0) > 0)
-      return setError("This order already has a payment. Use Refund Order.");
+      return setError("This order already has a payment. Use Request Refund.");
     if (!cnCanRefund(row.status))
       return setError(
         "Goods already left China — this order can not be cancelled.",
@@ -88034,57 +88366,76 @@ function CnCancelModal({ open, row, onClose, onSaved }) {
   );
 }
 
-function CnRefundModal({ open, row, onClose, onSaved }) {
-  const { user } = useAuth();
-  const [amount, setAmount] = useState("");
+// Refund = the whole order. Staff only ASK for it here; the money moves when
+// somebody approves it in Finance > Refund Requests (cn_refund_decide).
+function CnRefundModal({ open, row, shipPaid = 0, onClose, onSaved }) {
   const [reason, setReason] = useState("");
+  const [file, setFile] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const fileRef = useRef(null);
+  const preview = useMemo(
+    () => (file ? URL.createObjectURL(file) : ""),
+    [file],
+  );
+  useEffect(
+    () => () => void (preview && URL.revokeObjectURL(preview)),
+    [preview],
+  );
   useEffect(() => {
-    if (open && row) {
-      setAmount(String(Number(row.amount_paid_usd || 0).toFixed(2)));
+    if (open) {
       setReason("");
+      setFile(null);
       setBusy(false);
       setError("");
     }
-  }, [open, row]);
+  }, [open, row?.id]);
   if (!open || !row) return null;
-  const paid = Number(row.amount_paid_usd || 0);
+  const amount =
+    Math.round(
+      (Number(row.amount_paid_usd || 0) - Number(row.refunded_usd || 0)) * 100,
+    ) / 100;
   const bought = cnStatusIndex(row.status) >= cnStatusIndex("Purchased");
 
   async function submit(e) {
     e.preventDefault();
-    const amt = Number(amount);
     if (!reason.trim()) return setError("Refund reason is required.");
-    if (!cnCanRefund(row.status))
-      return setError(
-        "Goods already left China — this is a claim, not a refund.",
-      );
-    if (!Number.isFinite(amt) || amt < 0 || amt > paid + 0.005)
-      return setError(`Refund amount must be between 0 and ${money(paid)}.`);
     setBusy(true);
     setError("");
+    let path = "";
     try {
-      const by = cnBy(user);
-      // One atomic RPC: credits the customer's wallet + updates order + history
-      // (see supabase_cn_refund.sql)
-      const { data, error } = await supabase.rpc("refund_cn_order", {
-        p_order_id: String(row.id),
-        p_amount: Math.round(amt * 100) / 100,
+      let url = null;
+      if (file) {
+        const blob = await (
+          await fetch(await compressImage(file, 1280, 0.78))
+        ).blob();
+        path = `${row.id}/refund-${makeId()}.jpg`;
+        const { error: upErr } = await supabase.storage
+          .from(CN_IMG_BUCKET)
+          .upload(path, blob, { contentType: "image/jpeg" });
+        if (upErr) {
+          path = "";
+          throw upErr;
+        }
+        url = supabase.storage.from(CN_IMG_BUCKET).getPublicUrl(path)
+          .data.publicUrl;
+      }
+      const { data, error: rpcErr } = await supabase.rpc("cn_refund_request", {
+        p_order: row.id,
         p_reason: reason.trim(),
-        p_by: by,
+        p_photo: url,
       });
-      if (error)
-        throw new Error(
-          /function .* does not exist|schema cache/i.test(error.message || "")
-            ? "Run supabase_cn_refund.sql in Supabase first."
-            : error.message,
-        );
-      emitCBToast("ok", "Order refunded", `${row.order_id} · ${money(amt)}`);
-      onSaved(data);
+      if (rpcErr) throw rpcErr;
+      emitCBToast(
+        "ok",
+        "Refund requested",
+        `${row.order_id} · ${money(data?.amount ?? amount)} is waiting for approval.`,
+      );
+      onSaved();
       onClose();
     } catch (err) {
-      setError(err.message || "Unable to refund order.");
+      if (path) supabase.storage.from(CN_IMG_BUCKET).remove([path]);
+      setError(err.message || "Unable to request the refund.");
     } finally {
       setBusy(false);
     }
@@ -88092,8 +88443,8 @@ function CnRefundModal({ open, row, onClose, onSaved }) {
 
   return (
     <AppModal
-      title="Refund Parse Link Order"
-      subtitle="Only available before the goods leave China."
+      title="Request Refund"
+      subtitle={row.order_id}
       onClose={onClose}
       onSubmit={submit}
       error={error}
@@ -88111,7 +88462,7 @@ function CnRefundModal({ open, row, onClose, onSaved }) {
             ) : (
               <Icons.RotateCcw size={15} />
             )}
-            {busy ? "Refunding…" : "Refund Order"}
+            {busy ? "Sending…" : "Request Refund"}
           </button>
           <button
             type="button"
@@ -88125,42 +88476,184 @@ function CnRefundModal({ open, row, onClose, onSaved }) {
       }
       className="cbx-modal-fin"
     >
+      <div className="flex items-center justify-between gap-4 rounded-lg bg-slate-50 px-4 py-3.5">
+        <div>
+          <div className="text-base text-slate-900">Refund amount</div>
+          <div className="text-sm text-slate-500">
+            Everything the customer paid for this order
+          </div>
+        </div>
+        <b className="text-xl text-slate-900 tabular-nums">{money(amount)}</b>
+      </div>
+      <p className="text-sm text-slate-600">
+        The money goes to the customer wallet only after the request is approved
+        in Refund Requests.
+        {shipPaid > 0.005 &&
+          ` The shipping fee (${money(shipPaid)}) is not included. Use Rollback Shipping Fee for it.`}
+      </p>
       {bought && (
         <div className="rounded-xl bg-amber-50 text-amber-800 px-3 py-2 text-sm">
-          This order was already purchased from the supplier. Refund the
-          customer only if the supplier refunded you, or you accept the loss.
+          This order was already purchased from the supplier. Ask the supplier
+          for a refund first, or accept the loss.
         </div>
       )}
       <div>
-        <label className="block text-base text-slate-900 mb-2">
-          Refund to customer (USD)
-        </label>
-        <input
-          type="number"
-          min="0"
-          step="0.01"
-          className="w-full h-12 bg-white border border-slate-300 rounded-lg px-3.5 text-base outline-none transition-colors focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-        />
-        <p className="text-sm text-slate-500 mt-2">
-          Customer paid {money(paid)}. The refund goes back to their wallet.
-          Enter less to keep a cancellation fee.
-        </p>
-      </div>
-      <div>
-        <label className="block text-base text-slate-900 mb-2">
+        <label
+          htmlFor="cn-refund-reason"
+          className="block text-base text-slate-900 mb-2"
+        >
           Reason<span className="text-red-500">*</span>
         </label>
-        <input
+        <textarea
+          id="cn-refund-reason"
           autoFocus
-          className="w-full h-12 bg-white border border-slate-300 rounded-lg px-3.5 text-base outline-none transition-colors focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+          rows={3}
+          maxLength={1000}
+          className="w-full bg-white border border-slate-300 rounded-lg px-3.5 py-2.5 text-base outline-none transition-colors focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
           value={reason}
           onChange={(e) => setReason(e.target.value)}
           placeholder="Why is this order refunded?"
         />
+        <p className="mt-1.5 text-xs text-slate-500">
+          The customer can read this reason after the refund is approved.
+        </p>
+      </div>
+      <div>
+        <div className="block text-base text-slate-900 mb-2">
+          Photo <span className="text-sm text-slate-500">(optional)</span>
+        </div>
+        {preview ? (
+          <div className="relative h-28 w-28">
+            <img
+              src={preview}
+              alt=""
+              className="h-full w-full rounded-lg border border-slate-200 object-cover"
+            />
+            <button
+              type="button"
+              aria-label="Remove photo"
+              disabled={busy}
+              onClick={() => setFile(null)}
+              className="absolute -right-1.5 -top-1.5 grid h-5 w-5 place-items-center rounded-full bg-slate-900 text-white"
+            >
+              <Icons.X size={11} />
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+          >
+            <Icons.ImagePlus size={17} /> Upload photo
+          </button>
+        )}
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (!f) return;
+            const bad = validateCnImage(f);
+            if (bad) return setError(bad);
+            setError("");
+            setFile(f);
+          }}
+        />
       </div>
     </AppModal>
+  );
+}
+
+// State of the refund of one order, shown on top of its detail page.
+function CnRefundBanner({ row, canOpen }) {
+  const [req, setReq] = useState(null);
+  const refunded = cnNormalizeStatus(row.status) === "Refund Order";
+  const waiting = !!row.refund_requested_at;
+  useEffect(() => {
+    let alive = true;
+    if (!supabase || !row.id) return undefined;
+    supabase
+      .from("cn_refund_requests")
+      .select("*")
+      .eq("cn_order_id", row.id)
+      .order("requested_at", { ascending: false })
+      .limit(1)
+      .then(({ data }) => alive && setReq(data?.[0] || null));
+    return () => {
+      alive = false;
+    };
+  }, [row.id, row.refund_requested_at, row.status]);
+  const r =
+    req &&
+    ((waiting && req.status === "Pending") ||
+      (refunded && req.status === "Approved" && !req.rolled_back_at) ||
+      (!waiting &&
+        !refunded &&
+        req.status === "Rejected" &&
+        Date.now() - new Date(req.processed_at).getTime() < 7 * 864e5))
+      ? req
+      : null;
+  const locked = refunded && Number(row.refunded_usd || 0) > 0.005;
+  if (!waiting && !r && !locked) return null;
+  const rejected = r?.status === "Rejected";
+  const tone = waiting
+    ? "border-violet-200 bg-violet-50 text-violet-900"
+    : "border-slate-200 bg-slate-50 text-slate-800";
+  return (
+    <div
+      role="status"
+      className={`mt-4 flex flex-wrap items-start gap-3 rounded-xl border px-4 py-3 text-sm ${tone}`}
+    >
+      <Icons.RotateCcw size={18} className="mt-0.5 shrink-0" />
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <div className="font-bold">
+          {waiting
+            ? "Processing Refund"
+            : rejected
+              ? "Refund request rejected"
+              : r
+                ? "Refund approved"
+                : "Refunded"}
+          {r || locked ? ` · ${money(r ? r.amount : row.refunded_usd)}` : ""}
+        </div>
+        {locked && (
+          <div className="flex items-start gap-1.5 font-semibold">
+            <Icons.Lock size={14} className="mt-0.5 shrink-0" />
+            This order is locked. Its status cannot change until the refund is
+            rolled back.
+          </div>
+        )}
+        {waiting && !r && <div>Waiting for approval in Refund Requests.</div>}
+        {r && (
+          <>
+            <div className="break-words">
+              Requested by {r.requested_by} · {wdDT(r.requested_at)}
+            </div>
+            {!waiting && (
+              <div className="break-words">
+                {rejected ? "Rejected" : "Approved"} by {r.processed_by} ·{" "}
+                {wdDT(r.processed_at)}
+              </div>
+            )}
+            <div className="whitespace-pre-wrap break-words">
+              Reason: {rejected ? r.reject_reason : r.reason}
+            </div>
+          </>
+        )}
+      </div>
+      {r && canOpen && (
+        <Link
+          to={`/refund-requests?id=${encodeURIComponent(r.id)}`}
+          className="shrink-0 font-bold text-blue-700 hover:underline"
+        >
+          View request
+        </Link>
+      )}
+    </div>
   );
 }
 
@@ -88369,7 +88862,11 @@ function CnStatusTimeline({
     ],
     "Outbound Origin",
   );
-  const customerCurrent = cnOrderTableStatus(row);
+  // The timeline keeps showing the real stage while a refund is being checked.
+  const customerCurrent = cnOrderTableStatus({
+    ...row,
+    refund_requested_at: null,
+  });
   const timelineCurrent = customerView
     ? customerCurrent === "Approve Purchase"
       ? "Order Processing"
@@ -89332,7 +89829,10 @@ function CnOrdersPage() {
           .or("quote_status.is.null,quote_status.neq.pending")
           .or("payment_status.is.null,payment_status.neq.Paid");
       case "ready":
-        return qb.eq("status", "Order Processing").eq("payment_status", "Paid");
+        return qb
+          .eq("status", "Order Processing")
+          .eq("payment_status", "Paid")
+          .is("refund_requested_at", null);
       case "in_china":
         return qb.in("status", [
           "Purchased",
@@ -89729,6 +90229,7 @@ function CnOrdersPage() {
       color: "text-sky-700",
       test: (r) =>
         cnNormalizeStatus(r.status) === "Order Processing" &&
+        !r.refund_requested_at &&
         r.payment_status === "Paid",
     },
     {
@@ -91040,7 +91541,11 @@ function CnOrdersPage() {
                 value={status}
                 onChange={setStatus}
                 allLabel="All Status"
-                options={[...CN_STAFF_TABLE_STATUS_FLOW, CN_ORDER_TERMINAL]}
+                options={[
+                  ...CN_STAFF_TABLE_STATUS_FLOW,
+                  "Processing Refund",
+                  CN_ORDER_TERMINAL,
+                ]}
               />
               <FilterDropdown
                 value={pay}
@@ -91758,7 +92263,9 @@ function CnOrderDetailPage() {
     () => rowRaw || (loading ? { order_id: id, cn_order_items: [] } : null),
     [rowRaw, loading, id],
   );
-  const [quoteOpen, setQuoteOpen] = useState(false);
+  const [quoteOpen, setQuoteOpen] = useState(false); // Update Price
+  const [reqPayOpen, setReqPayOpen] = useState(false);
+  const [unPayOpen, setUnPayOpen] = useState(false);
   const [payOpen, setPayOpen] = useState(false);
   const [cnInvoiceOpen, setCnInvoiceOpen] = useState(false);
   const [cnDelAsk, setCnDelAsk] = useState(null);
@@ -91944,7 +92451,7 @@ function CnOrderDetailPage() {
           supabase
             .from("packages")
             .select(
-              "tk,status,shelf_number,freight_fee,paid_amount,paid_at,updated_at,package_type,size_class,length_cm,width_cm,height_cm,cbm,package_count,freight_overridden,extra_parcels,weight_kg,weight,pricing_method,rate,cargo_type,customer_id,origin_wh_code,inbound_status",
+              "tk,status,refund_locked,shelf_number,freight_fee,paid_amount,paid_at,updated_at,package_type,size_class,length_cm,width_cm,height_cm,cbm,package_count,freight_overridden,extra_parcels,weight_kg,weight,pricing_method,rate,cargo_type,customer_id,origin_wh_code,inbound_status",
             )
             .eq("cn_order_id", data.id),
           // "Request Shipping Payment" flag (needs cn-ship-pay-request.sql;
@@ -91975,6 +92482,7 @@ function CnOrderDetailPage() {
               tk: m.tk,
               status: TK_TO_CN_STATUS[m.status] || m.status,
               tk_status: m.status,
+              refund_locked: m.refund_locked,
               shelf_number: m.shelf_number,
               freight_fee: m.freight_fee,
               paid_amount: m.paid_amount,
@@ -92395,11 +92903,20 @@ function CnOrderDetailPage() {
       cnOrderTableStatus(row),
     );
   const quotePending = cnOrderTableStatus(row) === "Checking Price";
+  // Waiting for the customer: prices are locked until this payment is cancelled.
+  const canUnPay =
+    canEdit &&
+    paid <= 0.005 &&
+    cnNormalizeStatus(row.status) === "Order Processing" &&
+    cnOrderTableStatus(row) === "Waiting Order Payment";
   // The last step (Complete Order) needs its own permission; every earlier
   // step still uses cn_order.purchase.
   const canAdvance =
     cnStatusCanAdvance(row.status) &&
     !awaitingOrderPayment &&
+    !(
+      row.refund_requested_at && ["Purchased", "Complete Order"].includes(next)
+    ) &&
     (next === "Complete Order" ? canCompleteOrder : canPurchase);
   // Completing the order requires the China → Cambodia shipping fee to be paid.
   const shipFeeBlockDue =
@@ -92469,33 +92986,40 @@ function CnOrderDetailPage() {
           : "";
   // Per-parcel actions (they used to live only on the Package detail page).
   const manyTks = parcels.filter((x) => x.tk).length > 1;
-  const outboundTks = hasPermission(user, "tk.manage_inbound")
-    ? parcels.filter(
-        (x) =>
-          x.tk &&
-          x.tk_status === "Inbound Origin" &&
-          (!x.inbound_status || x.inbound_status === "Ready for Shipment"),
-      )
-    : [];
-  // Inbound Origin leaves through "Move to Outbound" (container number) and
-  // Inbound Warehouse through "Complete Order" (shipping fee check).
-  const advanceTks = hasPermission(user, "tk.process")
-    ? parcels
-        .filter(
+  // A refunded order is frozen until the refund is rolled back (the database
+  // enforces the same rule on every scan).
+  const refundLocked =
+    cnNormalizeStatus(row.status) === CN_ORDER_TERMINAL &&
+    Number(row.refunded_usd || 0) > 0.005;
+  const outboundTks =
+    !refundLocked && hasPermission(user, "tk.manage_inbound")
+      ? parcels.filter(
           (x) =>
             x.tk &&
-            [
-              "Outbound Origin",
-              "Arrived Destination",
-              "Shipping To Branch",
-            ].includes(x.tk_status),
+            x.tk_status === "Inbound Origin" &&
+            (!x.inbound_status || x.inbound_status === "Ready for Shipment"),
         )
-        .map((x) => ({
-          tk: x.tk,
-          from: x.tk_status,
-          to: PACKAGE_STAGES[PACKAGE_STAGES.indexOf(x.tk_status) + 1],
-        }))
-    : [];
+      : [];
+  // Inbound Origin leaves through "Move to Outbound" (container number) and
+  // Inbound Warehouse through "Complete Order" (shipping fee check).
+  const advanceTks =
+    !refundLocked && hasPermission(user, "tk.process")
+      ? parcels
+          .filter(
+            (x) =>
+              x.tk &&
+              [
+                "Outbound Origin",
+                "Arrived Destination",
+                "Shipping To Branch",
+              ].includes(x.tk_status),
+          )
+          .map((x) => ({
+            tk: x.tk,
+            from: x.tk_status,
+            to: PACKAGE_STAGES[PACKAGE_STAGES.indexOf(x.tk_status) + 1],
+          }))
+      : [];
   const deletableTks =
     hasPermission(user, "tk.process") && hasPermission(user, "tk.delete")
       ? parcels.filter((x) => x.tk).map((x) => x.tk)
@@ -92903,30 +93427,67 @@ function CnOrderDetailPage() {
             />
           </div>
           <div className="cn-detail-actions">
-            {quotePending && canEdit && (
-              <button
-                type="button"
-                onClick={() => setQuoteOpen(true)}
-                className="h-10 px-3.5 rounded-xl bg-emerald-600 text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 hover:bg-emerald-700"
-              >
-                <Icons.BadgeCheck size={16} />
-                {row.quote_auto_at ? "Confirm now" : "Confirm price"}
-              </button>
-            )}
-            {quotePending && (
+            {quotePending && row.quote_auto_at && (
               <span className="self-center text-xs text-slate-500">
-                {row.quote_auto_at
-                  ? `Automatic at ${new Date(row.quote_auto_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`
-                  : "Needs a staff check"}
+                {`Automatic at ${new Date(row.quote_auto_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`}
               </span>
             )}
+            {quotePending && canEdit && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setReqPayOpen(true)}
+                  className="h-10 px-3.5 rounded-xl bg-blue-600 text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 hover:bg-blue-700"
+                >
+                  <Icons.Send size={15} /> Request Payment
+                </button>
+              </>
+            )}
             {quoteOpen && quotePending && (
-              <CnConfirmPriceModal
+              <CnPriceModal
                 row={row}
                 onClose={() => setQuoteOpen(false)}
                 onSaved={load}
               />
             )}
+            {reqPayOpen && quotePending && (
+              <CnRequestPaymentModal
+                row={row}
+                name={customerName}
+                code={customerCode}
+                onClose={() => setReqPayOpen(false)}
+                onSaved={load}
+                onEdit={() => {
+                  setReqPayOpen(false);
+                  setQuoteOpen(true);
+                }}
+              />
+            )}
+            <ConfirmModal
+              fin
+              danger
+              open={unPayOpen}
+              title="Cancel Pending Payment"
+              message={`Cancel the pending payment of ${money(due)} for ${row.order_id}? The order goes back to Checking Price and the customer cannot pay until you request payment again.`}
+              confirmLabel="Confirm"
+              onClose={() => setUnPayOpen(false)}
+              onConfirm={async () => {
+                const { error } = await supabase.rpc(
+                  "cn_cancel_pending_payment",
+                  { p_order: row.id },
+                );
+                if (error) {
+                  load();
+                  throw error;
+                }
+                emitCBToast(
+                  "ok",
+                  "Pending payment cancelled",
+                  `${row.order_id} is back in Checking Price.`,
+                );
+                load();
+              }}
+            />
             {payNowItems.length > 0 && (
               <button
                 type="button"
@@ -93196,6 +93757,19 @@ function CnOrderDetailPage() {
                           </button>
                         </>
                       )}
+                    {quotePending && canEdit && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setCnMenuOpen(false);
+                          setQuoteOpen(true);
+                        }}
+                        className="flex w-full items-center gap-3 whitespace-nowrap px-4 py-3 text-left text-sm font-semibold text-slate-900 hover:bg-slate-50"
+                      >
+                        <Icons.CircleDollarSign size={18} /> Update Price
+                      </button>
+                    )}
                     {canEdit && !terminal && (
                       <button
                         type="button"
@@ -93211,7 +93785,9 @@ function CnOrderDetailPage() {
                     )}
                     {(((canRefund || canEdit) &&
                       !terminal &&
-                      cnCanRefund(row.status)) ||
+                      cnCanRefund(row.status) &&
+                      paid <= 0) ||
+                      (canRefund && cnCanRequestRefund(row)) ||
                       canDelete ||
                       cnShipReqState(parcels, canPayShip).cancelable.length >
                         0) && <div className="border-t border-slate-100" />}
@@ -93251,6 +93827,22 @@ function CnOrderDetailPage() {
                         {manyTks ? ` · ${tk}` : ""}
                       </button>
                     ))}
+                    {canUnPay && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setCnMenuOpen(false);
+                          setUnPayOpen(true);
+                        }}
+                        className="flex w-full items-center gap-3 whitespace-nowrap px-4 py-3 text-left text-sm font-semibold text-red-600 hover:bg-red-50"
+                      >
+                        {React.createElement(Icons.CreditCardOff || Icons.Ban, {
+                          size: 18,
+                        })}{" "}
+                        Cancel Pending Payment
+                      </button>
+                    )}
                     {(canRefund || canEdit) &&
                       !terminal &&
                       cnCanRefund(row.status) &&
@@ -93267,22 +93859,19 @@ function CnOrderDetailPage() {
                           <Icons.XCircle size={18} /> Cancel Order
                         </button>
                       )}
-                    {canRefund &&
-                      !terminal &&
-                      cnCanRefund(row.status) &&
-                      paid > 0 && (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setCnMenuOpen(false);
-                            setRefundOpen(true);
-                          }}
-                          className="flex w-full items-center gap-3 whitespace-nowrap px-4 py-3 text-left text-sm font-semibold text-red-600 hover:bg-red-50"
-                        >
-                          <Icons.RotateCcw size={18} /> Refund Order
-                        </button>
-                      )}
+                    {canRefund && cnCanRequestRefund(row) && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setCnMenuOpen(false);
+                          setRefundOpen(true);
+                        }}
+                        className="flex w-full items-center gap-3 whitespace-nowrap px-4 py-3 text-left text-sm font-semibold text-red-600 hover:bg-red-50"
+                      >
+                        <Icons.RotateCcw size={18} /> Request Refund
+                      </button>
+                    )}
                     {canDelete && (
                       <button
                         type="button"
@@ -93313,6 +93902,12 @@ function CnOrderDetailPage() {
             </div>
           </div>
         </header>
+        {!isPlaceholder && (
+          <CnRefundBanner
+            row={row}
+            canOpen={hasPermission(user, "refund.view")}
+          />
+        )}
         <DetailTabs
           ariaLabel="Order information"
           idPrefix="cn-tab"
@@ -93339,7 +93934,10 @@ function CnOrderDetailPage() {
                   <DetailOrderRows
                     shelf={
                       <DetailShelfRow
-                        status={cnStaffTableStatus(row)}
+                        status={cnStaffTableStatus({
+                          ...row,
+                          refund_requested_at: null,
+                        })}
                         items={parcels
                           .filter((x) => x.tk)
                           .map((x) => ({ tk: x.tk, shelf: x.shelf_number }))}
@@ -94091,6 +94689,7 @@ function CnOrderDetailPage() {
       <CnRefundModal
         open={refundOpen}
         row={row}
+        shipPaid={parcels.reduce((n, x) => n + (Number(x.paid_amount) || 0), 0)}
         onClose={() => setRefundOpen(false)}
         onSaved={load}
       />
@@ -94282,7 +94881,7 @@ const SUPPORT_TOOLS = [
     code: "RR",
     color: "bg-rose-500",
     title: "Rollback Refund",
-    desc: "Undo a Parse Link order refund by Order ID: takes the money back from the wallet and returns the order to Approve Purchase.",
+    desc: "Undo a Parse Link order refund by Order ID: takes the money back from the wallet and returns the order to the stage it had before the refund.",
     perm: "support.rollback_refund",
   },
   {
@@ -99403,7 +100002,7 @@ function FixDuplicateOrderIdPage() {
 
 // Rollback Refund — undoes refund_cn_order via the rollback_cn_refund RPC
 // (supabase_cn_refund_rollback.sql). Wallet money is taken back and the
-// order returns to Order Processing (shown as "Approve Purchase").
+// order returns to the stage it had before the refund.
 function parseOrderRefs(text) {
   return [
     ...new Set(
@@ -99422,7 +100021,6 @@ function RollbackRefundPage() {
   const [minAmt, setMinAmt] = useState("");
   const [maxAmt, setMaxAmt] = useState("");
   const [note, setNote] = useState("");
-  const [allowNeg, setAllowNeg] = useState(false);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState("");
   const [formErr, setFormErr] = useState("");
@@ -99435,7 +100033,6 @@ function RollbackRefundPage() {
     setMinAmt("");
     setMaxAmt("");
     setNote("");
-    setAllowNeg(false);
     setFormErr("");
     setResults(null);
     setProgress("");
@@ -99467,7 +100064,6 @@ function RollbackRefundPage() {
           p_order_ref: orderId,
           p_reason: note.trim() || null,
           p_by: cnBy(user),
-          p_allow_negative: allowNeg,
           p_min: min,
           p_max: max,
         });
@@ -99479,7 +100075,8 @@ function RollbackRefundPage() {
           msg:
             (Number(data?.wallet_deducted) > 0
               ? `Deducted $${Number(data.wallet_deducted).toFixed(2)} from wallet · `
-              : "") + "Back to Approve Purchase",
+              : "") +
+            `Back to ${cnStaffTableStatus({ status: data?.status, payment_status: data?.payment_status }) || "its previous stage"}`,
         });
       } catch (err) {
         const raw = err?.message || "Rollback failed.";
@@ -99526,8 +100123,8 @@ function RollbackRefundPage() {
               </h1>
               <p className="text-sm text-slate-500">
                 Undo a refunded Parse Link order: the refunded money is taken
-                back from the customer wallet and the order returns to Approve
-                Purchase.
+                back from the customer wallet and the order returns to the stage
+                it had before the refund.
               </p>
             </div>
           </div>
@@ -99612,21 +100209,11 @@ function RollbackRefundPage() {
                     className="h-10 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
                   />
                 </div>
-                <label className="flex items-start gap-2 text-sm text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={allowNeg}
-                    onChange={(e) => setAllowNeg(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 accent-blue-600"
-                  />
-                  <span>
-                    Allow negative wallet balance
-                    <span className="block text-xs text-slate-400">
-                      Only needed if the customer already spent the refunded
-                      money. Otherwise that order is skipped with an error.
-                    </span>
-                  </span>
-                </label>
+                <p className="rounded-xl bg-slate-50 px-3 py-2.5 text-sm text-slate-600">
+                  The customer wallet must have enough money to pay the order
+                  again. If the refund was already spent, the customer tops up
+                  first and you roll back after that.
+                </p>
                 {formErr && (
                   <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
                     {formErr}
@@ -115965,7 +116552,7 @@ function CnInvoiceModal({ row, onClose }) {
       if (supabase) {
         const { data: pk } = await supabase
           .from("packages")
-          .select("tk,cn_order_id,status,freight_fee,paid_amount")
+          .select("tk,cn_order_id,status,refund_locked,freight_fee,paid_amount")
           .in("cn_order_id", chosen.map((o) => o.id).filter(Boolean))
           .order("created_at", { ascending: true });
         (pk || []).forEach((x) => {
@@ -118743,7 +119330,7 @@ function CustomerQuickView({ row, onClose }) {
           ? supabase
               .from("cn_orders")
               .select(
-                "id,order_id,order_type,total_due_usd,amount_paid_usd,payment_status,status,created_at",
+                "id,order_id,order_type,total_due_usd,amount_paid_usd,payment_status,refund_requested_at,status,created_at",
               )
               .eq("customer_id", cust.id)
               .order("created_at", { ascending: false })
@@ -119183,7 +119770,7 @@ function CustomerDetailPage() {
           ? supabase
               .from("cn_orders")
               .select(
-                "id,order_id,customer_id,order_type,product_name,shop_name,platform,quantity,total_due_usd,amount_paid_usd,payment_status,status,created_at,updated_at",
+                "id,order_id,customer_id,order_type,product_name,shop_name,platform,quantity,total_due_usd,amount_paid_usd,payment_status,refund_requested_at,status,created_at,updated_at",
               )
               .eq("customer_id", cust.id)
               .order("created_at", { ascending: false })
@@ -119868,8 +120455,8 @@ function CustomerDetailPage() {
       .replace(/\s+/g, " ")
       .trim();
     const aliases = {
-      "waiting order payment": "Waiting Order Payment",
-      "pending order payment": "Waiting Order Payment",
+      "waiting order payment": "Pending Order Payment",
+      "pending order payment": "Pending Order Payment",
       "approve purchase": "Approve Purchase",
       "approved purchase": "Approve Purchase",
       "order processing": "Approve Purchase",
@@ -119890,6 +120477,7 @@ function CustomerDetailPage() {
       complete: "Completed",
       "complete order": "Completed",
       refund: "Refund Order",
+      "processing refund": "Processing Refund",
       "refund order": "Refund Order",
     };
     return aliases[key] || raw;
@@ -119909,7 +120497,7 @@ function CustomerDetailPage() {
       name: "Order & Payment",
       items: [
         "Checking Price",
-        "Waiting Order Payment",
+        "Pending Order Payment",
         "Approve Purchase",
         "Purchased",
       ],
@@ -119922,7 +120510,10 @@ function CustomerDetailPage() {
       name: "Destination & Delivery",
       items: ["Arrive Destination", "Shipping to Branch", "Inbound Warehouse"],
     },
-    { name: "Final Status", items: ["Completed", "Refund Order"] },
+    {
+      name: "Final Status",
+      items: ["Completed", "Processing Refund", "Refund Order"],
+    },
   ];
   const orderCols = [
     {
@@ -120128,7 +120719,7 @@ function CustomerDetailPage() {
       .trim();
     if (!safe) return [];
     const CN_SEL =
-      "id,order_id,customer_id,order_type,product_name,shop_name,platform,quantity,total_due_usd,amount_paid_usd,payment_status,status,created_at,updated_at";
+      "id,order_id,customer_id,order_type,product_name,shop_name,platform,quantity,total_due_usd,amount_paid_usd,payment_status,refund_requested_at,status,created_at,updated_at";
     const pk = [];
     let cnIds = [];
     let cnRows = [];
@@ -129001,6 +129592,460 @@ function WithdrawalsPage() {
           onClose={() => setCreate(false)}
           onDone={() => {
             setCreate(false);
+            load(true);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+// ============================================================
+// REFUND REQUESTS (Finance) — /refund-requests
+// Staff ask for a refund on a paid Parse Link order. Approve pays the whole
+// order back to the customer wallet; Reject lets the order go on as normal.
+// ============================================================
+const refundCache = { rows: null };
+function RefundReviewModal({ req, canApprove, own, onClose, onDone }) {
+  const [mode, setMode] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const pending = req.status === "Pending";
+  const c = req.customers || {};
+  async function submit(e) {
+    e.preventDefault();
+    if (!mode || busy) return;
+    if (mode === "reject" && !note.trim())
+      return setError("Enter the reject reason.");
+    setBusy(true);
+    setError("");
+    const { error: er } = await supabase.rpc("cn_refund_decide", {
+      p_id: req.id,
+      p_approve: mode === "approve",
+      p_note: mode === "reject" ? note.trim() : null,
+    });
+    setBusy(false);
+    if (er) return setError(er.message || "Unable to save.");
+    emitCBToast(
+      "ok",
+      mode === "approve" ? "Refund approved" : "Refund rejected",
+      mode === "approve"
+        ? `${money(req.amount)} was added to the customer wallet.`
+        : `${req.order_no} goes on as normal.`,
+    );
+    onDone();
+  }
+  const line = (k, v) => (
+    <div className="grid grid-cols-[130px_minmax(0,1fr)] gap-3 py-2 text-sm">
+      <span className="text-slate-500">{k}</span>
+      <span className="break-words font-medium text-slate-900">{v || "—"}</span>
+    </div>
+  );
+  const pick = (m) => {
+    setMode(m);
+    setError("");
+  };
+  return (
+    <AppModal
+      title={`Refund Request ${req.ref_no}`}
+      onClose={onClose}
+      onSubmit={submit}
+      error={error}
+      busy={busy}
+      maxW="max-w-2xl"
+      className="cbx-modal-fin"
+      footer={
+        pending && canApprove ? (
+          mode ? (
+            <>
+              <button
+                type="submit"
+                disabled={busy}
+                className={`cbx-btn ${mode === "reject" ? "cbx-btn-danger" : "cbx-btn-primary"}`}
+              >
+                {busy ? (
+                  <Icons.Loader2 size={15} className="animate-spin" />
+                ) : (
+                  <Icons.Check size={15} />
+                )}
+                {mode === "approve"
+                  ? `Confirm refund ${money(req.amount)}`
+                  : "Confirm reject"}
+              </button>
+              <button
+                key="back"
+                type="button"
+                className="cbx-btn"
+                onClick={() => pick("")}
+                disabled={busy}
+              >
+                Back
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                key="approve"
+                type="button"
+                disabled={own}
+                onClick={() => pick("approve")}
+                className="cbx-btn cbx-btn-primary disabled:opacity-50"
+              >
+                <Icons.Check size={15} /> Approve
+              </button>
+              <button
+                key="reject"
+                type="button"
+                onClick={() => pick("reject")}
+                className="cbx-btn cbx-btn-danger"
+              >
+                <Icons.X size={15} /> Reject
+              </button>
+            </>
+          )
+        ) : (
+          <button type="button" className="cbx-btn" onClick={onClose}>
+            Close
+          </button>
+        )
+      }
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-slate-50 px-4 py-3.5">
+        <div>
+          <Link
+            to={`/cn-orders/${encodeURIComponent(req.order_no)}`}
+            className="font-bold text-blue-700 hover:underline"
+          >
+            {req.order_no}
+          </Link>
+          <div className="text-sm text-slate-500">
+            {[c.name, c.customer_code && fmtCustomerId(c.customer_code)]
+              .filter(Boolean)
+              .join(" · ") || "—"}
+          </div>
+        </div>
+        <div className="text-right">
+          <b className="block text-xl text-slate-900 tabular-nums">
+            {money(req.amount)}
+          </b>
+          <span
+            className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${wdBadge(req.status)}`}
+          >
+            {req.status}
+          </span>
+        </div>
+      </div>
+      <div className="divide-y divide-slate-100">
+        {line(
+          pending ? "Order stage" : "Stage before",
+          <CnStatusBadge
+            status={cnStaffTableStatus({
+              status: pending
+                ? req.cn_orders?.status || req.order_status
+                : req.order_status,
+              payment_status: "Paid",
+            })}
+          />,
+        )}
+        {line(
+          "Reason",
+          <span className="whitespace-pre-wrap">{req.reason}</span>,
+        )}
+        {req.photo_url &&
+          line(
+            "Photo",
+            <a href={req.photo_url} target="_blank" rel="noreferrer">
+              <img
+                src={req.photo_url}
+                alt="Refund photo"
+                className="h-28 w-28 rounded-lg border border-slate-200 object-cover"
+              />
+            </a>,
+          )}
+        {line(
+          "Requested by",
+          `${req.requested_by} · ${wdDT(req.requested_at)}`,
+        )}
+        {!pending &&
+          line(
+            `${req.status} by`,
+            `${req.processed_by} · ${wdDT(req.processed_at)}`,
+          )}
+        {req.reject_reason &&
+          line(
+            "Reject reason",
+            <span className="whitespace-pre-wrap">{req.reject_reason}</span>,
+          )}
+        {req.rolled_back_at &&
+          line(
+            "Rolled back by",
+            `${req.rolled_back_by} · ${wdDT(req.rolled_back_at)}`,
+          )}
+      </div>
+      {pending && canApprove && own && (
+        <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          You made this request. Another person must approve it.
+        </p>
+      )}
+      {mode === "approve" && (
+        <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          {`${money(req.amount)} will be added to the customer wallet now, and the order becomes Refund Order.`}
+        </p>
+      )}
+      {mode === "reject" && (
+        <div>
+          <label
+            htmlFor="refund-reject"
+            className="block text-base text-slate-900 mb-2"
+          >
+            Reject reason<span className="text-red-500">*</span>
+          </label>
+          <textarea
+            id="refund-reject"
+            autoFocus
+            rows={3}
+            maxLength={1000}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="Why is this refund rejected?"
+            className="w-full bg-white border border-slate-300 rounded-lg px-3.5 py-2.5 text-base outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+          />
+        </div>
+      )}
+    </AppModal>
+  );
+}
+
+function RefundRequestsPage() {
+  const { user } = useAuth();
+  const canApprove = hasPermission(user, "refund.approve");
+  const [rows, setRows] = useState(refundCache.rows || []);
+  const [loading, setLoading] = useState(!refundCache.rows);
+  const [spin, setSpin] = useState(false);
+  const [error, setError] = useState("");
+  const [tab, setTab] = useState("Pending");
+  const [search, setSearch] = useState("");
+  const [by, setBy] = useState("");
+  const [range, setRange] = useState(EMPTY_DATE_RANGE);
+  const [params, setParams] = useSearchParams();
+  const openId = params.get("id") || "";
+  const load = React.useCallback(async (manual) => {
+    if (manual) setSpin(true);
+    const { data, error: e } = await supabase
+      .from("cn_refund_requests")
+      .select(
+        "*, customers(customer_code,name,phone), cn_orders(status,product_name,cn_order_parcels(domestic_tracking))",
+      )
+      .order("requested_at", { ascending: false })
+      .limit(1000);
+    if (e) setError(e.message);
+    else {
+      setError("");
+      refundCache.rows = data || [];
+      setRows(refundCache.rows);
+    }
+    setLoading(false);
+    setSpin(false);
+  }, []);
+  useEffect(() => {
+    load(false);
+  }, [load]);
+  const { from, to } = resolveDateRange(range);
+  const q = search.trim().toLowerCase();
+  const found = rows.filter((r) => {
+    if (by && r.requested_by !== by) return false;
+    const day = localDayKey(new Date(r.requested_at));
+    if ((from && day < from) || (to && day > to)) return false;
+    if (!q) return true;
+    const c = r.customers || {};
+    return [
+      r.ref_no,
+      r.order_no,
+      c.customer_code,
+      c.name,
+      c.phone,
+      fmtPhone(c.phone),
+      ...(r.cn_orders?.cn_order_parcels || []).map((x) => x.domestic_tracking),
+    ].some((v) =>
+      String(v || "")
+        .toLowerCase()
+        .includes(q),
+    );
+  });
+  const count = (s) => found.filter((r) => r.status === s).length;
+  const shown = found.filter((r) => r.status === tab);
+  const openRow = openId ? rows.find((r) => r.id === openId) : null;
+  const setOpen = (id) => setParams(id ? { id } : {}, { replace: true });
+  const who = (name, at) => (
+    <div>
+      <div className="break-all text-slate-800">{name || "—"}</div>
+      <div className="text-xs text-slate-500">{at ? wdDT(at) : ""}</div>
+    </div>
+  );
+  const cols = [
+    {
+      key: "order",
+      label: "Order",
+      render: (r) => (
+        <div>
+          <div className="font-bold text-blue-700">{r.order_no}</div>
+          <div className="text-xs text-slate-500">{r.ref_no}</div>
+        </div>
+      ),
+    },
+    {
+      key: "customer",
+      label: "Customer",
+      render: (r) =>
+        r.customers?.customer_code ? (
+          <CnCustomerCell
+            value={`${r.customers.customer_code} · ${r.customers.name || ""}`}
+            phone={r.customers.phone}
+          />
+        ) : (
+          <span className="text-slate-400">—</span>
+        ),
+    },
+    {
+      key: "amount",
+      label: "Amount",
+      render: (r) => <b className="text-slate-900">{money(r.amount)}</b>,
+    },
+    {
+      key: "reason",
+      label: "Reason",
+      render: (r) => (
+        <span className="line-clamp-2 max-w-[240px] break-words text-slate-700">
+          {r.reason}
+        </span>
+      ),
+    },
+    {
+      key: "req",
+      label: "Requested by",
+      render: (r) => who(r.requested_by, r.requested_at),
+    },
+    ...(tab === "Pending"
+      ? []
+      : [
+          {
+            key: "proc",
+            label: `${tab} by`,
+            render: (r) => who(r.processed_by, r.processed_at),
+          },
+        ]),
+    {
+      key: "status",
+      label: "Status",
+      render: (r) => (
+        <div>
+          <span
+            className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${wdBadge(r.status)}`}
+          >
+            {r.status}
+          </span>
+          {r.rolled_back_at && (
+            <div className="mt-1 text-xs text-slate-500">Rolled back</div>
+          )}
+        </div>
+      ),
+    },
+  ];
+  return (
+    <div className="w-full min-w-0">
+      <h1 className="cb-page-title mb-5 text-2xl font-extrabold text-slate-900">
+        Refund Requests
+      </h1>
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="mb-3 flex gap-1 border-b border-slate-200">
+          {["Pending", "Approved", "Rejected"].map((s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => setTab(s)}
+              className={`-mb-px inline-flex items-center gap-2 cbx-tabline border-b-2 px-4 py-2.5 text-sm font-semibold transition ${tab === s ? "border-blue-600 text-blue-700" : "border-transparent text-slate-500 hover:border-blue-600 hover:text-blue-700"}`}
+            >
+              {s}
+              <span
+                className={
+                  s === "Pending" && count(s) > 0
+                    ? "rounded-full bg-red-500 px-1.5 py-0.5 text-[11px] font-bold text-white"
+                    : "rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-500"
+                }
+              >
+                {count(s)}
+              </span>
+            </button>
+          ))}
+        </div>
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
+            <Icons.Search
+              size={15}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+            />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search order, customer, tracking number…"
+              className="h-10 w-full rounded-xl border border-slate-200 pl-9 pr-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+            />
+          </div>
+          <DateRangeFilter
+            label="Requested At"
+            value={range}
+            onChange={setRange}
+          />
+          <FilterDropdown
+            value={by}
+            onChange={setBy}
+            allLabel="All requesters"
+            icon={Icons.UserRound}
+            options={[...new Set(rows.map((r) => r.requested_by))].sort()}
+          />
+          <button
+            type="button"
+            onClick={() => load(true)}
+            title="Refresh"
+            className="ml-auto flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
+          >
+            <Icons.RefreshCw
+              size={15}
+              className={spin || loading ? "animate-spin" : ""}
+            />
+          </button>
+        </div>
+        <div className="overflow-hidden rounded-xl border border-slate-200">
+          <DataTable
+            caption="Refund requests"
+            columns={cols}
+            rows={shown}
+            rowKey={(r) => r.id}
+            loading={spin || (loading && rows.length === 0)}
+            skeletonRows={6}
+            minWidth={900}
+            onRowClick={(r) => setOpen(r.id)}
+            error={error ? { title: error } : null}
+            onRetry={() => load(true)}
+            emptyTitle={`No ${tab.toLowerCase()} refund requests.`}
+          />
+        </div>
+      </div>
+      {openRow && (
+        <RefundReviewModal
+          key={openRow.id}
+          req={openRow}
+          canApprove={canApprove}
+          own={
+            user?.role !== SUPER_ADMIN &&
+            !!user?.email &&
+            String(user.email).toLowerCase() ===
+              String(openRow.requested_by).toLowerCase()
+          }
+          onClose={() => setOpen("")}
+          onDone={() => {
+            setOpen("");
             load(true);
           }}
         />
@@ -145638,14 +146683,12 @@ function MobScanScreen() {
             `${pkg.tk} cannot be sent (current Status: ${pkg.status})`,
           );
         if (supabase) {
-          const { error } = await supabase
-            .from("outbound_origin")
-            .insert({
-              tk: pkg.tk,
-              method: "Sea",
-              package_id: pkg.id,
-              created_by: operator,
-            });
+          const { error } = await supabase.from("outbound_origin").insert({
+            tk: pkg.tk,
+            method: "Sea",
+            package_id: pkg.id,
+            created_by: operator,
+          });
           if (error) console.error("[outbound_origin] insert failed", error);
         }
         await upsertPackage({
@@ -147275,6 +148318,7 @@ function AdminApp() {
               />
               <Route path="/wallet-top-up" element={<WalletTopUpPage />} />
               <Route path="/withdrawals" element={<WithdrawalsPage />} />
+              <Route path="/refund-requests" element={<RefundRequestsPage />} />
               <Route
                 path="/withdrawals/tx/:txId"
                 element={<WithdrawalByTxRedirect />}
@@ -147365,6 +148409,7 @@ function AdminApp() {
                     "/settings",
                     "/wallet-top-up",
                     "/withdrawals", // custom page above
+                    "/refund-requests", // custom page above
                     "/payment-gateway", // custom page above
                     "/cash-handover", // custom page above
                     "/deleted-shipments", // custom page above
@@ -147998,6 +149043,37 @@ html.cb-admin-dark .cb-app :is(.cb-card,.cb-surface,.cbx-card){background:var(--
 .jz-customer button.jz-pay-btn:active{background:#fff4ea!important;}
 .jz-customer.cb-cust-dark button.jz-pay-btn{color:#ff9a4d!important;border-color:#ff8f3a!important;}
 .jz-customer.cb-cust-dark button.jz-pay-btn:active{background:#2a1c10!important;}
+/* PIN: payment sheet and set / change page. */
+.jz-pin{--p-bg:#fff;--p-t:#15181e;--p-m:#5f6877;--p-k:#f1f2f5;--p-ka:#dfe2e8;--p-l:#dfe2e8;position:fixed;inset:0;z-index:200;display:flex;align-items:flex-end;justify-content:center;background:var(--p-bg);color:var(--p-t);touch-action:none;}
+.jz-customer.cb-cust-dark .jz-pin{--p-bg:#1b1b1b;--p-t:#f5f5f5;--p-m:#a3a3a3;--p-k:#2a2a2a;--p-ka:#3d3d3d;--p-l:#404040;}
+.jz-pin.is-pay{background:rgba(8,12,22,.55);animation:jzPinBg .2s ease-out;}
+.jz-pin-in{width:100%;max-width:448px;height:100%;display:flex;flex-direction:column;background:var(--p-bg);padding:calc(max(12px,env(safe-area-inset-top) + 6px)) 20px calc(14px + env(safe-area-inset-bottom));text-align:center;}
+.is-pay .jz-pin-in{height:auto;max-height:100%;padding-top:10px;border-radius:28px 28px 0 0;box-shadow:0 -12px 40px -12px rgba(0,0,0,.35);animation:jzPinUp .34s cubic-bezier(.22,1,.36,1);}
+.jz-pin-grab{width:40px;height:5px;margin:0 auto 8px;border-radius:3px;background:var(--p-l);flex:none;}
+.jz-pin-h{position:relative;display:flex;align-items:center;justify-content:center;min-height:44px;flex:none;}
+.jz-pin-h b{font-size:16px;font-weight:600;}
+.jz-pin-h button{position:absolute;left:0;top:0;height:44px;padding:0 18px;border-radius:22px;background:var(--p-k);font-size:15px;font-weight:600;}
+.jz-pin-h button.is-x{width:44px;padding:0;display:grid;place-items:center;}
+.jz-pin-top{display:flex;flex-direction:column;align-items:center;justify-content:center;}
+.jz-pin:not(.is-pay) .jz-pin-top{flex:1;min-height:76px;}
+.jz-pin-ic{width:72px;height:72px;border-radius:24px;display:grid;place-items:center;background:rgba(244,124,32,.14);color:var(--jz-c-brand);}
+.jz-pin-amt{margin-top:8px;font-size:40px;font-weight:800;line-height:1.2;}
+.jz-pin-w{display:flex;align-items:center;gap:7px;margin-top:3px;font-size:14px;color:var(--p-m);}
+.jz-pin-t{margin-top:18px;font-size:15.5px;font-weight:600;}.jz-pin-hint{margin-top:3px;font-size:13.5px;color:var(--p-m);}
+.jz-pin-b{display:flex;justify-content:center;gap:12px;margin-top:12px;}
+.jz-pin-b span{width:54px;height:56px;border-radius:16px;border:1.5px solid var(--p-l);display:grid;place-items:center;transition:border-color .15s,box-shadow .15s;}
+.jz-pin-b span::after{content:"";width:14px;height:14px;border-radius:50%;background:var(--jz-c-brand);transform:scale(0);transition:transform .16s cubic-bezier(.34,1.56,.64,1);}
+.jz-pin-b .is-on{border-color:var(--jz-c-brand);}.jz-pin-b .is-on::after{transform:none;}
+.jz-pin-b .is-cur{border-color:var(--jz-c-brand);box-shadow:0 0 0 4px rgba(244,124,32,.16);}
+.jz-pin-b.is-shake{animation:jzPinShake .4s;}.jz-pin-b.is-busy{animation:jzPinBusy .9s ease-in-out infinite;}
+.jz-pin-e{min-height:22px;margin:7px 0;font-size:13.5px;line-height:1.55;font-weight:600;color:#dc2626;}.jz-customer.cb-cust-dark .jz-pin-e{color:#f87171;}
+.jz-pin-ks{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;flex:none;}
+.jz-customer .jz-pin-ks button.jz-pin-k{height:clamp(46px,7.2vh,60px);border-radius:18px;background:var(--p-k);color:var(--p-t);font-size:26px!important;font-weight:600;display:grid;place-items:center;transition:background .12s;}
+.jz-customer .jz-pin-ks button.jz-pin-k:active{background:var(--p-ka);}.jz-customer .jz-pin-ks button.jz-pin-k.is-del{background:transparent;}.jz-customer .jz-pin-ks button.jz-pin-k:disabled{opacity:.6;}
+.jz-pin-s{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:14px;font-size:13px;color:var(--p-m);}
+@keyframes jzPinUp{from{transform:translateY(100%)}to{transform:none}}@keyframes jzPinBg{from{background:rgba(8,12,22,0)}}
+@keyframes jzPinBusy{50%{opacity:.45}}@keyframes jzPinShake{0%,100%{transform:translateX(0)}20%{transform:translateX(-10px)}40%{transform:translateX(10px)}60%{transform:translateX(-7px)}80%{transform:translateX(7px)}}
+@media (prefers-reduced-motion:reduce){.jz-pin,.jz-pin *{animation:none!important;transition:none!important;}}
 /* Glass buttons of the China product page. */
 .jz-customer{--jz-gl:rgba(255,255,255,.64);--jz-gl-e:rgba(255,255,255,.95);--jz-gl-t:#17202e;--jz-gl-b:#1f3a7a;--jz-gl-f:rgba(255,255,255,.72);}
 .jz-customer.cb-cust-dark{--jz-gl:rgba(36,36,38,.62);--jz-gl-e:rgba(255,255,255,.22);--jz-gl-t:#f5f5f5;--jz-gl-b:#8db3ff;--jz-gl-f:rgba(0,0,0,.6);}
@@ -148536,6 +149612,8 @@ html:has(.jz-customer.cb-cust-dark),body:has(.jz-customer.cb-cust-dark){backgrou
 .jz-customer .jz-st{display:inline-flex;align-items:center;flex:none;border:0;border-radius:9px;padding:3px 10px;font-size:12.5px;font-weight:600;line-height:1.5;white-space:nowrap;}
 .jz-customer.cb-cust-dark .jz-st{background-color:rgba(255,255,255,.1);}
 .jz-customer.cb-cust-dark .jz-st.bg-orange-50{background-color:rgba(255,143,58,.18);color:#ff9d52;}
+.jz-customer.cb-cust-dark .jz-st.bg-violet-50{background-color:rgba(139,92,246,.18);color:#c4b5fd;}
+.jz-customer.cb-cust-dark p.bg-violet-50{background-color:rgba(139,92,246,.16);color:#c4b5fd;}
 .jz-customer.cb-cust-dark .jz-st.bg-purple-50{background-color:rgba(168,85,247,.18);color:#c99bff;}
 .jz-customer.cb-cust-dark .jz-st.bg-amber-50{background-color:rgba(245,158,11,.18);color:#fbbf24;}
 .jz-customer.cb-cust-dark .jz-st.bg-rose-50{background-color:rgba(244,63,94,.18);color:#fb8a9b;}
