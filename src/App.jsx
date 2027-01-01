@@ -6440,6 +6440,15 @@ const visInterval = (fn, ms) =>
 //  1.84.5 (2026-12-31) Customer app: the handling fee shows only the amount, not the percentage
 //  1.85.0 (2026-12-31) Settings > Company > Parse Link Pricing: switch "Show handling fee % to customers" (off by default)
 //  1.86.0 (2026-12-31) Loyalty Points: full width, new layout (clickable KPI cards, visible search, filters with counts, reward cards with photos, two-column settings)
+//  1.86.1 (2027-01-01) Order Auditing: Late Purchase lists only orders staff can buy (paid); days count from the payment, not from the order date
+//  1.86.2 (2027-01-01) An order cancelled before payment says "Cancelled" everywhere (Tracking History, lists, search, filter, Excel, report), not "Refund Order"
+//  1.87.0 (2027-01-01) Parse Link Tracking History: nothing is ticked before the payment; "Processing" starts when the order is paid and shows who paid (customer phone + ID, or staff email)
+//  1.88.0 (2027-01-01) Customer app: menu "Parse Link" is now "Orders"; new Orders and Shipments icons, two-tone when selected; no Shop from China card and no search box on the Orders / Shipments lists
+//  1.89.0 (2027-01-01) Customer app: Pay Now on the order list pays right there (PIN sheet); when the wallet is short it shows how much is missing and a Top up button
+//  1.89.1 (2027-01-01) Customer app: Pay Now always stays on the order list; when the wallet is short, entering the PIN shows "Operation Failed - insufficient funds" and nothing is charged
+//  1.90.0 (2027-01-01) Customer app: Cancel on an order waiting for payment (reason required). Admin Tracking History shows the reason and the customer phone (ID) who cancelled
+//  1.90.1 (2027-01-01) Customer app: an order cancelled before payment has no Order status timeline; the cancel time is shown in Payment Information
+//  1.90.2 (2027-01-01) Cancelled orders use one light red badge with a thin border in Admin and the customer app (Parse Link and Shop orders)
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -6511,7 +6520,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.86.0";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.90.2";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -38972,8 +38981,12 @@ function TrackingDrawerShell({
           <div className="min-w-0">
             <h3 className="text-xl font-bold text-slate-900">{title}</h3>
             {status && (
-              <span className="mt-1.5 inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-2.5 py-1 text-sm font-medium text-blue-700">
-                <span className="h-1.5 w-1.5 rounded-full bg-blue-600" />
+              <span
+                className={`mt-1.5 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-sm font-medium ${status === "Cancelled" ? "border border-red-200 bg-red-100 text-red-700" : "bg-blue-50 text-blue-700"}`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${status === "Cancelled" ? "bg-red-600" : "bg-blue-600"}`}
+                />
                 {status}
               </span>
             )}
@@ -49717,6 +49730,9 @@ async function saveCustomerRoles(roles, removedNames = []) {
   return { error, local: false };
 }
 
+// Cancelled orders: light red with a thin border (admin + customer app).
+// Must stay above CustomerApp, which reads it while the file loads.
+const CN_CANCEL_TONE = "is-cxl bg-red-100 text-red-700 border border-red-200";
 const CustomerApp = (() => {
   const {
     Home,
@@ -50667,6 +50683,11 @@ const CustomerApp = (() => {
       "Your Parse Link order was refunded",
       "ការបញ្ជាទិញពីចិនត្រូវបានសងប្រាក់វិញ",
     ],
+    // Cancelled before any payment: nothing was refunded.
+    Cancelled: [
+      "Your Parse Link order was cancelled",
+      "Order របស់អ្នកត្រូវបានបោះបង់",
+    ],
   };
   const fmtDateTime = (iso) => {
     if (!iso) return "";
@@ -50820,10 +50841,12 @@ const CustomerApp = (() => {
       };
     }, [me?.id]);
     // Resolves true once the customer entered the right PIN, false on cancel.
-    const requestPin = (amount) =>
+    // fromWallet: after a correct PIN, the sheet checks the balance and shows
+    // "Operation Failed" when it is short. Nothing is sent to be charged.
+    const requestPin = (amount, fromWallet = false) =>
       new Promise((resolve) => {
         if (!pinStatus || pinStatus.unavailable) return resolve(true);
-        setPinReq({ amount, resolve });
+        setPinReq({ amount, resolve, fromWallet });
       });
     const pinCancelledMsg = () =>
       tr("Payment cancelled.", "បានបោះបង់ការបង់ប្រាក់។");
@@ -51109,7 +51132,7 @@ const CustomerApp = (() => {
     const refreshMoney = () =>
       Promise.all([loadShips(), loadAirShips(), loadCnOrders(), loadWallet()]);
     const payShipping = async (tk, amount) => {
-      if (!(await requestPin(amount))) return pinCancelledMsg();
+      if (!(await requestPin(amount, true))) return pinCancelledMsg();
       const { error } = await supabase.rpc("pay_shipping_fee", {
         p_tk: tk,
         p_method: "wallet",
@@ -51128,7 +51151,7 @@ const CustomerApp = (() => {
     };
     // Pays several shipping fees after a single PIN entry (Parse Link order detail).
     const payShippingMany = async (tks, amount) => {
-      if (!(await requestPin(amount))) return pinCancelledMsg();
+      if (!(await requestPin(amount, true))) return pinCancelledMsg();
       for (const tk of tks) {
         const { error } = await supabase.rpc("pay_shipping_fee", {
           p_tk: tk,
@@ -51158,7 +51181,7 @@ const CustomerApp = (() => {
           "Payment service is unavailable.",
           "សេវាបង់ប្រាក់មិនអាចប្រើបានទេ។",
         );
-      if (!(await requestPin(amount))) return pinCancelledMsg();
+      if (!(await requestPin(amount, true))) return pinCancelledMsg();
       const { error } = await supabase.rpc("pay_cn_order_from_wallet", {
         p_order_id: orderId,
         p_expected: Number.isFinite(Number(amount))
@@ -51899,7 +51922,12 @@ const CustomerApp = (() => {
               id: `cnord-${o.id}-${st}-${h.created_at}`,
               kind: "cnorder",
               to: P(`/cn-orders/${encodeURIComponent(o.order_id)}`),
-              title: CN_ORDER_NOTIF[st],
+              title:
+                CN_ORDER_NOTIF[
+                  st === "Refund Order" && cnIsCancelledUnpaid(o)
+                    ? "Cancelled"
+                    : st
+                ],
               text: `${o.order_id}${o.product_name ? ` · ${o.product_name}` : ""}`,
               at: h.created_at,
             });
@@ -51912,7 +51940,12 @@ const CustomerApp = (() => {
               id: `cnord-${o.id}-${st}`,
               kind: "cnorder",
               to: P(`/cn-orders/${encodeURIComponent(o.order_id)}`),
-              title: CN_ORDER_NOTIF[st],
+              title:
+                CN_ORDER_NOTIF[
+                  st === "Refund Order" && cnIsCancelledUnpaid(o)
+                    ? "Cancelled"
+                    : st
+                ],
               text: `${o.order_id}${o.product_name ? ` · ${o.product_name}` : ""}`,
               at: o.updated_at || o.created_at,
             });
@@ -54160,13 +54193,13 @@ const CustomerApp = (() => {
       [P(), Home, tr("Home", "ទំព័រដើម"), true],
       [
         P("/cn-orders"),
-        Icons.ShoppingCart,
-        tr("Parse Link", "Parse Link"),
+        Icons.ClipboardList,
+        tr("Orders", "ការបញ្ជាទិញ", "订单"),
         feat("tab_cn_orders"),
       ],
       [
         P("/shipments"),
-        Package,
+        Icons.PackageCheck,
         tr("Shipments", "ដឹកជញ្ជូន"),
         feat("tab_shipments"),
       ],
@@ -54408,37 +54441,6 @@ const CustomerApp = (() => {
             className={`h-1 flex-1 rounded-full ${i <= n ? "bg-orange-500" : "bg-slate-200"}`}
           />
         ))}
-      </div>
-    );
-  }
-  function ListSearch({ value, onChange, placeholder }) {
-    return (
-      <div className="relative">
-        <Icons.Search
-          size={17}
-          className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
-        />
-        <input
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={placeholder}
-          enterKeyHint="search"
-          autoCapitalize="off"
-          autoCorrect="off"
-          spellCheck={false}
-          className="w-full h-11 rounded-2xl bg-white border border-slate-100 pl-10 pr-10 text-base text-slate-900 placeholder:text-slate-400 shadow-sm"
-          style={{ outline: "none" }}
-        />
-        {value && (
-          <button
-            type="button"
-            onClick={() => onChange("")}
-            aria-label="Clear"
-            className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 grid place-items-center rounded-full bg-slate-100 text-slate-500"
-          >
-            <Icons.X size={14} />
-          </button>
-        )}
       </div>
     );
   }
@@ -55032,15 +55034,7 @@ const CustomerApp = (() => {
         (n === 3 || !!s.fee.payable),
       Completed: (n) => n === 4,
     };
-    const [q, setQ] = useState("");
-    const ql = q.trim().toLowerCase();
-    const matchQ = (s) =>
-      !ql ||
-      [s.tk, s.orderNo, s.shop, s.desc].join(" ").toLowerCase().includes(ql);
-    // Searching looks through every shipment, whatever tab is selected.
-    const list = ql
-      ? ships.filter(matchQ)
-      : ships.filter((s) => tabs[t](s.step, s));
+    const list = ships.filter((s) => tabs[t](s.step, s));
     const tabN = (k) => ships.filter((s) => tabs[k](s.step, s)).length;
     const toPayN = ships.filter((s) => tabs["To Pay"](s.step, s)).length;
     const [covers, setCovers] = useState(() =>
@@ -55078,14 +55072,6 @@ const CustomerApp = (() => {
       <>
         <Top title={tr("My Shipments", "ការដឹកជញ្ជូនរបស់ខ្ញុំ")} />
         <div className="px-4 pt-4 space-y-3">
-          <ListSearch
-            value={q}
-            onChange={setQ}
-            placeholder={tr(
-              "Search TK, Order ID or product",
-              "ស្វែងរក TK, លេខ Order ឬទំនិញ",
-            )}
-          />
           <div
             ref={shipChipRef}
             data-haptic-tabs
@@ -55096,7 +55082,7 @@ const CustomerApp = (() => {
                 key={k}
                 onClick={() => setT(k)}
                 aria-pressed={t === k}
-                className={`shrink-0 px-4 h-9 rounded-full text-[13px] font-semibold whitespace-nowrap ${t === k && !ql ? "bg-blue-600 text-white" : "bg-white text-slate-600"} ${tabN(k) === 0 && t !== k ? "opacity-50" : ""}`}
+                className={`shrink-0 px-4 h-9 rounded-full text-[13px] font-semibold whitespace-nowrap ${t === k ? "bg-blue-600 text-white" : "bg-white text-slate-600"} ${tabN(k) === 0 && t !== k ? "opacity-50" : ""}`}
               >
                 {tr(...TAB_TX[k])}
                 {k !== "To Pay" &&
@@ -55126,52 +55112,41 @@ const CustomerApp = (() => {
                 <CnEmptyIllustration />
               </div>
               <p className="font-semibold mt-3 text-slate-900">
-                {ql
-                  ? tr("No match found", "រកមិនឃើញលទ្ធផលទេ")
-                  : tr("No Data Available", "មិនមានទិន្នន័យទេ")}
+                {tr("No Data Available", "មិនមានទិន្នន័យទេ")}
               </p>
               <p className="text-sm text-slate-400 mt-1">
-                {ql
+                {!ships.length
                   ? tr(
-                      `Nothing matches "${q.trim()}".`,
-                      `គ្មានអ្វីត្រូវនឹង "${q.trim()}" ទេ។`,
+                      "Your shipments will appear here.",
+                      "ការដឹកជញ្ជូនរបស់អ្នកនឹងបង្ហាញនៅទីនេះ",
                     )
-                  : !ships.length
+                  : t === "All"
                     ? tr(
-                        "Your shipments will appear here.",
-                        "ការដឹកជញ្ជូនរបស់អ្នកនឹងបង្ហាញនៅទីនេះ",
+                        "No active shipments. Completed ones are under the Completed tab.",
+                        "គ្មានការដឹកជញ្ជូនកំពុងដំណើរការទេ។ ការដឹកជញ្ជូនដែលបានបញ្ចប់នៅក្នុង Tab Completed។",
                       )
-                    : t === "All"
-                      ? tr(
-                          "No active shipments. Completed ones are under the Completed tab.",
-                          "គ្មានការដឹកជញ្ជូនកំពុងដំណើរការទេ។ ការដឹកជញ្ជូនដែលបានបញ្ចប់នៅក្នុង Tab Completed។",
-                        )
-                      : tr(
-                          "No shipments in this status.",
-                          "គ្មានការដឹកជញ្ជូនក្នុងស្ថានភាពនេះទេ។",
-                        )}
+                    : tr(
+                        "No shipments in this status.",
+                        "គ្មានការដឹកជញ្ជូនក្នុងស្ថានភាពនេះទេ។",
+                      )}
               </p>
               <ListEmptyActions
                 tr={tr}
                 refreshing={shipRefreshing}
                 hint={
-                  ql
-                    ? tr("Clear search", "លុបការស្វែងរក")
-                    : t !== "Completed" && tabN("Completed") > 0 && t === "All"
+                  t !== "Completed" && tabN("Completed") > 0 && t === "All"
+                    ? tr(
+                        `View Completed (${tabN("Completed")})`,
+                        `មើលដែលបានប្រគល់ (${tabN("Completed")})`,
+                      )
+                    : t !== "All" && tabN("All") > 0
                       ? tr(
-                          `View Completed (${tabN("Completed")})`,
-                          `មើលដែលបានប្រគល់ (${tabN("Completed")})`,
+                          `View all (${tabN("All")})`,
+                          `មើលទាំងអស់ (${tabN("All")})`,
                         )
-                      : t !== "All" && tabN("All") > 0
-                        ? tr(
-                            `View all (${tabN("All")})`,
-                            `មើលទាំងអស់ (${tabN("All")})`,
-                          )
-                        : ""
+                      : ""
                 }
-                onHint={() =>
-                  ql ? setQ("") : setT(t === "All" ? "Completed" : "All")
-                }
+                onHint={() => setT(t === "All" ? "Completed" : "All")}
                 onRefresh={async () => {
                   if (shipRefreshing) return;
                   setShipRefreshing(true);
@@ -55323,6 +55298,7 @@ const CustomerApp = (() => {
 
   // ---------- Payment PIN (4 digits) ----------
   const PIN_LEN = 4;
+  const PIN_NO_FUNDS = "__no_funds__";
   const pinErrText = (d, tr) => {
     if (d?.error === "wrong_pin")
       return tr(
@@ -55359,18 +55335,26 @@ const CustomerApp = (() => {
     const [err, setErr] = useState(startErr || "");
     const [busy, setBusy] = useState(false);
     const [shake, setShake] = useState(false);
+    const [fail, setFail] = useState(0); // "Operation Failed" bar; new number = show again
+    useEffect(() => {
+      if (!fail) return undefined;
+      const t = setTimeout(() => setFail(0), 5000);
+      return () => clearTimeout(t);
+    }, [fail]);
     const press = async (d) => {
       if (busy || val.length >= PIN_LEN) return;
       const next = val + d;
       setVal(next);
       setErr("");
       if (next.length < PIN_LEN) return;
+      setFail(0);
       setBusy(true);
       const e = await onSubmit(next);
       setBusy(false);
       setVal("");
       if (e) {
-        setErr(e);
+        if (e === PIN_NO_FUNDS) setFail(Date.now());
+        else setErr(e);
         setShake(true);
         setTimeout(() => setShake(false), 420);
         try {
@@ -55398,6 +55382,24 @@ const CustomerApp = (() => {
         aria-modal="true"
         aria-label={title}
       >
+        {fail > 0 && (
+          <div
+            key={fail}
+            role="alert"
+            className="jz-pin-fail"
+            onClick={() => setFail(0)}
+          >
+            <Icons.CircleAlert size={24} strokeWidth={2} />
+            <span>
+              <b>{tr("Operation Failed", "ប្រតិបត្តិការបរាជ័យ", "操作失败")}</b>
+              {tr(
+                "Failed to proceed, insufficient funds.",
+                "មិនអាចបង់បានទេ សមតុល្យកាបូបមិនគ្រប់គ្រាន់។",
+                "余额不足，无法付款。",
+              )}
+            </span>
+          </div>
+        )}
         <div className="jz-pin-in">
           {pay && <span className="jz-pin-grab" aria-hidden="true" />}
           <div className="jz-pin-h">
@@ -55614,6 +55616,12 @@ const CustomerApp = (() => {
             });
             if (error) return pinErrText(null, tr);
             if (data?.ok) {
+              if (pinReq.fromWallet && Number(pinReq.amount) > 0) {
+                const w = await supabase.rpc("customer_wallet");
+                const bal = w.error ? null : w.data?.balance;
+                if (bal != null && Number(bal) + 0.005 < Number(pinReq.amount))
+                  return PIN_NO_FUNDS;
+              }
               pinReq.resolve(true);
               setPinReq(null);
               return null;
@@ -64127,7 +64135,11 @@ const CustomerApp = (() => {
   // Unpaid order in the list: every product, the amount and a Pay Now button.
   // Paying itself happens on the order page (total, wallet balance and PIN).
   function CnPayCard({ r, onOpen }) {
-    const { tr } = useApp();
+    const { tr, payCnOrder, say } = useApp();
+    const feat = useCustomerFeatures();
+    const canPay = feat("pay_cn_order");
+    const [busy, setBusy] = useState(false);
+    const [err, setErr] = useState("");
     const rate = Number(r.cny_per_usd) || 0;
     const items =
       Array.isArray(r.cn_order_items) && r.cn_order_items.length
@@ -64149,6 +64161,39 @@ const CustomerApp = (() => {
       0,
       (Number(r.total_due_usd) || 0) - (Number(r.amount_paid_usd) || 0),
     );
+    // Pay from the list: the PIN sheet shows the amount and is the confirmation.
+    async function payNow(e) {
+      e.stopPropagation();
+      if (!canPay) return onOpen();
+      if (busy) return;
+      setBusy(true);
+      setErr("");
+      try {
+        const error = await payCnOrder(r.id, due);
+        // Closing the PIN sheet is not an error.
+        if (error)
+          setErr(
+            error === tr("Payment cancelled.", "បានបោះបង់ការបង់ប្រាក់។")
+              ? ""
+              : error,
+          );
+        else
+          say(
+            tr(
+              `Paid ${money(due)} · ${r.order_id}`,
+              `បានបង់ ${money(due)} · ${r.order_id}`,
+              `已付款 ${money(due)} · ${r.order_id}`,
+            ),
+          );
+      } catch (x) {
+        setErr(
+          x?.message ||
+            tr("Payment failed.", "ការបង់ប្រាក់បរាជ័យ។", "付款失败。"),
+        );
+      } finally {
+        setBusy(false);
+      }
+    }
     const line =
       "flex items-center justify-between gap-3 border-t border-slate-100 py-3 text-[15px]";
     return (
@@ -64224,9 +64269,19 @@ const CustomerApp = (() => {
           </span>
           <b className="text-lg text-red-600">{money(due)}</b>
         </div>
-        <Btn pay type="button" className="mt-1">
-          {tr("Pay Now", "បង់ប្រាក់ឥឡូវ", "立即付款")}
-        </Btn>
+        <div onClick={(e) => e.stopPropagation()}>
+          <Btn pay data-haptic type="button" loading={busy} onClick={payNow}>
+            {tr("Pay Now", "បង់ប្រាក់ឥឡូវ", "立即付款")}
+          </Btn>
+        </div>
+        {err && (
+          <p
+            role="alert"
+            className="mt-2 text-[13px] font-semibold text-red-600"
+          >
+            {err}
+          </p>
+        )}
       </Card>
     );
   }
@@ -64307,18 +64362,7 @@ const CustomerApp = (() => {
       return Array.isArray(names) && names.includes(tableStatus);
     };
     const curTab = CN_TABS.find((x) => x[0] === tab) || CN_TABS[0];
-    const [q, setQ] = useState("");
-    const ql = q.trim().toLowerCase();
-    const matchQ = (r) =>
-      !ql ||
-      [r.order_id, r.product_name, r.shop_name, r.platform, r.product_url]
-        .join(" ")
-        .toLowerCase()
-        .includes(ql);
-    // Searching looks through every order, whatever tab is selected.
-    const list = ql
-      ? rows.filter(matchQ)
-      : rows.filter((r) => inTab(r, curTab[3]));
+    const list = rows.filter((r) => inTab(r, curTab[3]));
     const CN_FLOW = [
       "Purchased",
       "Intransit",
@@ -64335,15 +64379,6 @@ const CustomerApp = (() => {
       <>
         <Top title={tr("My Parse Link Orders", "ការបញ្ជាទិញពីចិនរបស់ខ្ញុំ")} />
         <div className="px-4 pt-4 space-y-3">
-          <ChinaEntryCard />
-          <ListSearch
-            value={q}
-            onChange={setQ}
-            placeholder={tr(
-              "Search Order ID, product or shop",
-              "ស្វែងរកលេខ Order ទំនិញ ឬហាង",
-            )}
-          />
           {
             <div
               ref={cnTabsScroller}
@@ -64359,7 +64394,7 @@ const CustomerApp = (() => {
                     aria-pressed={tab === k}
                     data-cn-customer-tab={tab === k ? "selected" : undefined}
                     onClick={() => setTab(k)}
-                    className={`shrink-0 px-4 h-9 rounded-full text-[13px] font-semibold whitespace-nowrap ${tab === k && !ql ? "bg-blue-600 text-white" : "bg-white text-slate-600"} ${n === 0 && tab !== k ? "opacity-50" : ""}`}
+                    className={`shrink-0 px-4 h-9 rounded-full text-[13px] font-semibold whitespace-nowrap ${tab === k ? "bg-blue-600 text-white" : "bg-white text-slate-600"} ${n === 0 && tab !== k ? "opacity-50" : ""}`}
                   >
                     {tr(en, km)}
                     {k === "Waiting Payment"
@@ -64399,50 +64434,39 @@ const CustomerApp = (() => {
                 <CnEmptyIllustration />
               </div>
               <p className="font-semibold mt-3 text-slate-900">
-                {ql
-                  ? tr("No match found", "រកមិនឃើញលទ្ធផលទេ")
-                  : tr("No Data Available", "មិនមានទិន្នន័យទេ")}
+                {tr("No Data Available", "មិនមានទិន្នន័យទេ")}
               </p>
               <p className="text-sm text-slate-400 mt-1">
-                {ql
+                {!rows.length
                   ? tr(
-                      `Nothing matches "${q.trim()}".`,
-                      `គ្មានអ្វីត្រូវនឹង "${q.trim()}" ទេ។`,
+                      "Your China purchase orders will appear here.",
+                      "ការបញ្ជាទិញពីចិនរបស់អ្នកនឹងបង្ហាញនៅទីនេះ",
                     )
-                  : !rows.length
+                  : tab === "All"
                     ? tr(
-                        "Your China purchase orders will appear here.",
-                        "ការបញ្ជាទិញពីចិនរបស់អ្នកនឹងបង្ហាញនៅទីនេះ",
+                        "No active orders. Completed and refunded orders are under their own tabs.",
+                        "គ្មានការបញ្ជាទិញកំពុងដំណើរការទេ។ ការបញ្ជាទិញដែលបានបញ្ចប់ ឬសងប្រាក់ នៅក្នុង Tab របស់វា។",
                       )
-                    : tab === "All"
-                      ? tr(
-                          "No active orders. Completed and refunded orders are under their own tabs.",
-                          "គ្មានការបញ្ជាទិញកំពុងដំណើរការទេ។ ការបញ្ជាទិញដែលបានបញ្ចប់ ឬសងប្រាក់ នៅក្នុង Tab របស់វា។",
-                        )
-                      : tr(
-                          "No orders in this status.",
-                          "គ្មានការបញ្ជាទិញក្នុងស្ថានភាពនេះទេ។",
-                        )}
+                    : tr(
+                        "No orders in this status.",
+                        "គ្មានការបញ្ជាទិញក្នុងស្ថានភាពនេះទេ។",
+                      )}
               </p>
               <ListEmptyActions
                 tr={tr}
                 refreshing={refreshing}
                 onRefresh={refresh}
                 hint={
-                  ql
-                    ? tr("Clear search", "លុបការស្វែងរក")
-                    : tab === "All" && cnTabN(["Completed"]) > 0
-                      ? tr(
-                          `View Completed (${cnTabN(["Completed"])})`,
-                          `មើលដែលបានបញ្ចប់ (${cnTabN(["Completed"])})`,
-                        )
-                      : tab !== "All" && rows.length
-                        ? tr("View all orders", "មើលការបញ្ជាទិញទាំងអស់")
-                        : ""
+                  tab === "All" && cnTabN(["Completed"]) > 0
+                    ? tr(
+                        `View Completed (${cnTabN(["Completed"])})`,
+                        `មើលដែលបានបញ្ចប់ (${cnTabN(["Completed"])})`,
+                      )
+                    : tab !== "All" && rows.length
+                      ? tr("View all orders", "មើលការបញ្ជាទិញទាំងអស់")
+                      : ""
                 }
-                onHint={() =>
-                  ql ? setQ("") : setTab(tab === "All" ? "Completed" : "All")
-                }
+                onHint={() => setTab(tab === "All" ? "Completed" : "All")}
               />
             </Card>
           ) : (
@@ -64566,6 +64590,134 @@ const CustomerApp = (() => {
   // the skeleton is only for the very first visit of an order.
   const cnDetailCache = new Map();
 
+  // Customer cancels an order that is still waiting for payment. The reason is
+  // required; it is saved with the customer and the time in the order history.
+  function CnCustomerCancel({ row, onClose, onDone }) {
+    const { tr, lang, dark } = useApp();
+    const [reason, setReason] = useState("");
+    const [busy, setBusy] = useState(false);
+    const [err, setErr] = useState("");
+    async function submit(e) {
+      e.preventDefault();
+      if (busy) return;
+      if (!reason.trim())
+        return setErr(
+          tr(
+            "Please enter the reason.",
+            "សូមបញ្ចូលមូលហេតុ។",
+            "请填写取消原因。",
+          ),
+        );
+      setBusy(true);
+      setErr("");
+      const { error } = await supabase.rpc("customer_cancel_cn_order", {
+        p_order: row.id,
+        p_reason: reason.trim(),
+      });
+      setBusy(false);
+      if (error)
+        return setErr(
+          /NOT_CANCELABLE/.test(error.message || "")
+            ? tr(
+                "This order can no longer be cancelled. Please contact our staff.",
+                "Order នេះមិនអាចបោះបង់បានទៀតទេ។ សូមទាក់ទងបុគ្គលិក។",
+                "此订单已无法取消，请联系客服。",
+              )
+            : tr(
+                "Unable to cancel. Please try again.",
+                "មិនអាចបោះបង់បានទេ។ សូមព្យាយាមម្តងទៀត។",
+                "取消失败，请重试。",
+              ),
+        );
+      onDone();
+    }
+    return createPortal(
+      <div
+        lang={lang}
+        className={`jz-customer ${lang === "km" ? "cb-km" : lang === "zh" ? "cb-zh cb-en" : "cb-en"}${dark ? " cb-cust-dark" : ""}`}
+        style={{ ...FONTS[lang], minHeight: 0, background: "transparent" }}
+      >
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="jz-cxl-t"
+          className="fixed inset-0 z-[10000] grid place-items-center overflow-y-auto p-6"
+          style={{ background: "rgba(8,12,22,.6)" }}
+        >
+          <form
+            onSubmit={submit}
+            noValidate
+            className="w-full max-w-[340px] rounded-2xl bg-white px-5 pb-5 pt-6 text-center"
+          >
+            <span className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-red-500 text-white">
+              <Icons.X size={30} strokeWidth={2.6} />
+            </span>
+            <p
+              id="jz-cxl-t"
+              className="mt-4 text-[17px] font-semibold text-slate-900"
+            >
+              {tr(
+                "Are you sure to cancel this order?",
+                "តើអ្នកប្រាកដថាចង់បោះបង់ Order នេះទេ?",
+                "确定要取消此订单吗？",
+              )}
+            </p>
+            <p className="mt-1 text-[14px] text-slate-500">{row.order_id}</p>
+            <div
+              className={`mt-4 flex h-12 items-center rounded-xl border bg-white px-4 ${err ? "border-red-400" : "border-slate-200"}`}
+            >
+              <input
+                value={reason}
+                onChange={(e) => {
+                  setReason(e.target.value);
+                  setErr("");
+                }}
+                maxLength={300}
+                disabled={busy}
+                aria-label={tr("Reason", "មូលហេតុ", "取消原因")}
+                aria-invalid={!!err}
+                placeholder={tr(
+                  "Reason (required)",
+                  "មូលហេតុ (ចាំបាច់)",
+                  "取消原因（必填）",
+                )}
+                className="cb-field-input w-full bg-transparent text-[16px] text-slate-900 outline-none"
+              />
+            </div>
+            {err && (
+              <p
+                role="alert"
+                className="mt-2 text-left text-[13px] font-medium text-red-600"
+              >
+                {err}
+              </p>
+            )}
+            <div className="mt-5 grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={onClose}
+                disabled={busy}
+                className="h-12 rounded-xl border border-slate-200 bg-white text-[15px] font-semibold text-slate-800 active:scale-[.98] transition"
+              >
+                {tr("Close", "បិទ", "关闭")}
+              </button>
+              <button
+                type="submit"
+                data-haptic
+                disabled={busy}
+                className="flex h-12 items-center justify-center gap-2 rounded-xl bg-red-600 text-[15px] font-semibold text-white active:scale-[.98] transition disabled:opacity-60"
+              >
+                {busy && <AuthSpinner size={18} />}
+                {tr("Submit", "បញ្ជាក់", "提交")}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>,
+      document.body,
+    );
+  }
+
   function CustomerCnOrderDetail() {
     const showHand =
       useSystemSettings()?.company?.parseLink?.showHandlingPct === true;
@@ -64576,6 +64728,8 @@ const CustomerApp = (() => {
       wallet,
       payCnOrder,
       payShipping,
+      say,
+      refreshMoney,
       payShippingMany,
       branches,
     } = useApp();
@@ -64584,6 +64738,7 @@ const CustomerApp = (() => {
     const nav = useNavigate();
     const customerFeatureOn = useCustomerFeatures();
     const canPayCnOrder = customerFeatureOn("pay_cn_order");
+    const [cancelOpen, setCancelOpen] = useState(false);
     // Cambodia shipping fee of this order's TKs (after Arrived Destination).
     const [shipFees, setShipFees] = useState(cached?.shipFees || []);
     const [shipPayTk, setShipPayTk] = useState(null);
@@ -64940,6 +65095,15 @@ const CustomerApp = (() => {
     // ---- one combined price summary (goods + fees + shipping) ----
     const r2c = (v) => Math.round((Number(v) || 0) * 100) / 100;
     const quotePending = cnOrderTableStatus(row) === "Checking Price";
+    const cancelledAt = cnIsCancelledUnpaid(row)
+      ? [...history]
+          .reverse()
+          .find(
+            (h) =>
+              h.event === "status" &&
+              cnNormalizeStatus(h.status) === "Refund Order",
+          )?.created_at
+      : null;
     const priceDom =
       Number(priceExtra?.domestic_shipping_usd) ||
       (row.pricing_mode === "cny" && Number(row.cny_per_usd) > 0
@@ -64986,7 +65150,33 @@ const CustomerApp = (() => {
           title={tr("Order Detail", "ព័ត៌មានលម្អិត Order")}
           back
           onBack={() => nav(P("/cn-orders"))}
+          right={
+            waitingPayment &&
+            !quotePending &&
+            cnNormalizeStatus(row.status) === "Order Processing" &&
+            Number(row.amount_paid_usd || 0) <= 0 ? (
+              <button
+                type="button"
+                data-haptic
+                onClick={() => setCancelOpen(true)}
+                className="h-11 shrink-0 rounded-full bg-white/15 px-4 text-[14px] font-semibold active:bg-white/30"
+              >
+                {tr("Cancel", "បោះបង់", "取消")}
+              </button>
+            ) : null
+          }
         />
+        {cancelOpen && (
+          <CnCustomerCancel
+            row={row}
+            onClose={() => setCancelOpen(false)}
+            onDone={async () => {
+              setCancelOpen(false);
+              say(tr("Order cancelled", "បានបោះបង់ Order", "订单已取消"));
+              await Promise.all([load(), refreshMoney()]);
+            }}
+          />
+        )}
         <div className="jz-detail px-4 pt-3 pb-4 space-y-3 cb-fade-in">
           <Card className="jz-dc">
             <div className="jz-dt">
@@ -65207,7 +65397,16 @@ const CustomerApp = (() => {
                       label={tr("Product order", "ថ្លៃទំនិញ")}
                       sub={
                         cnIsCancelledUnpaid(row)
-                          ? tr("Order cancelled", "Order បានបោះបង់")
+                          ? [
+                              tr(
+                                "Order cancelled",
+                                "Order បានបោះបង់",
+                                "订单已取消",
+                              ),
+                              cancelledAt && fmtStamp(cancelledAt),
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")
                           : [
                               !waitingPayment &&
                                 Number(row.amount_paid_usd || 0) > 0 &&
@@ -65373,8 +65572,9 @@ const CustomerApp = (() => {
               </DetailCard>
             )}
           {/* Keep payment waiting state in the Parse Link Orders list only. The order
-              workflow timeline becomes visible after the customer has paid. */}
-          {!waitingPayment && !quotePending && (
+              workflow timeline becomes visible after the customer has paid.
+              Cancelled before payment: no workflow either. */}
+          {!waitingPayment && !quotePending && !cnIsCancelledUnpaid(row) && (
             <Card className="p-4">
               <h2 className="jz-dc-h !min-h-0 mb-4">
                 {tr("Order status", "ស្ថានភាពការបញ្ជាទិញ")}
@@ -65854,37 +66054,6 @@ const CustomerApp = (() => {
         </div>
       );
     return st.enabled ? children : <Navigate to={P()} replace />;
-  }
-  function ChinaEntryCard({ className = "" }) {
-    const { tr } = useApp();
-    const nav = useNavigate();
-    const st = useChinaShop();
-    if (!st?.enabled) return null;
-    return (
-      <Card
-        data-haptic-soft
-        role="button"
-        onClick={() => nav(P("/china"))}
-        className={`p-4 flex items-center gap-3 cursor-pointer active:bg-slate-50 ${className}`}
-      >
-        <span className="w-11 h-11 rounded-xl grid place-items-center shrink-0 bg-orange-50 text-orange-500">
-          <Icons.ShoppingBag size={22} />
-        </span>
-        <div className="flex-1 min-w-0">
-          <b className="text-[15px]">
-            {tr("Shop from China", "ទិញទំនិញពីចិន", "代购中国商品")}
-          </b>
-          <p className="text-[13px] text-slate-500">
-            {tr(
-              "Paste a Taobao or 1688 link, we buy it for you",
-              "បិទភ្ជាប់ link Taobao ឬ 1688 យើងទិញជូន",
-              "粘贴淘宝或1688链接，我们代您购买",
-            )}
-          </p>
-        </div>
-        <ChevronRight size={18} className="text-slate-300" />
-      </Card>
-    );
   }
 
   // Product lists (home page, View all, search). Tapping a card opens the
@@ -68677,7 +68846,7 @@ const CustomerApp = (() => {
       "បដិសេធ និងបានសងប្រាក់",
       "bg-red-50 text-red-700",
     ],
-    Canceled: ["Canceled", "បានលុបចោល", "bg-slate-100 text-slate-600"],
+    Canceled: ["Canceled", "បានលុបចោល", CN_CANCEL_TONE],
   };
   const SHOP_C_PAY = {
     Unpaid: ["Unpaid", "មិនទាន់បង់"],
@@ -82979,6 +83148,8 @@ const CN_STAFF_TABLE_STATUS_FLOW = CN_ORDER_TABLE_STATUS_FLOW.flatMap((s) =>
 );
 const cnStaffTableStatus = (row) => {
   const s = cnOrderTableStatus(row);
+  // Cancelled before any payment: nothing was refunded.
+  if (cnIsCancelledUnpaid(row)) return "Cancelled";
   if (s === "Waiting Order Payment") return "Pending Order Payment"; // staff name
   if (s !== "Delivery") return s;
   const core = cnNormalizeStatus(row?.status);
@@ -83165,6 +83336,8 @@ function cnStatusTone(status) {
     case "Completed":
     case "Complete Order":
       return CUSTOMER_STAGE_TONE.Completed;
+    case "Cancelled":
+      return CN_CANCEL_TONE;
     case CN_ORDER_TERMINAL:
       return "bg-red-600 text-white";
     default:
@@ -83307,6 +83480,8 @@ const cnCny = (n) =>
 // An order cancelled before any payment was received. It uses the same
 // terminal DB status as a refund, but nothing was paid, so it is shown as
 // "Cancelled" (staff views) instead of "Refund Order".
+// History rows written by Cancel Order start with this.
+const CN_CANCEL_NOTE = /^Cancelled \(unpaid\):\s*/i;
 const cnIsCancelledUnpaid = (row) =>
   !!row &&
   cnNormalizeStatus(row.status) === CN_ORDER_TERMINAL &&
@@ -83318,7 +83493,7 @@ function CnStatusBadge({ status, partial = false, cancelled = false }) {
   return (
     <span className="inline-flex items-center gap-1.5">
       <span
-        className={`jz-st inline-flex items-center rounded-md px-2.5 py-1 text-[13px] font-semibold leading-tight whitespace-nowrap ${cancelled ? "bg-slate-600 text-white" : cnStatusTone(status)}`}
+        className={`jz-st inline-flex items-center rounded-md px-2.5 py-1 text-[13px] font-semibold leading-tight whitespace-nowrap ${cancelled ? CN_CANCEL_TONE : cnStatusTone(status)}`}
       >
         {cancelled ? "Cancelled" : cnStageLabel(status)}
       </span>
@@ -88657,7 +88832,60 @@ const cnRefundOwn = (user, req) =>
 // ------------------------------------------------------------
 // History
 // ------------------------------------------------------------
-function CnHistoryModal({ history, onClose, timeline = null, status = null }) {
+// Waiting for the customer's payment (or the price check): the order is not
+// running yet, so no stage counts in Tracking History.
+const cnNotStarted = (row) =>
+  cnNormalizeStatus(row?.status) === "Order Processing" &&
+  ["Checking Price", "Waiting Order Payment"].includes(cnOrderTableStatus(row));
+// The payment that started the order (not refunds or rollbacks).
+const cnPaidEntry = (history) =>
+  [...(history || [])]
+    .reverse()
+    .find(
+      (h) =>
+        h.event === "payment" &&
+        /^(customer paid|marked as paid|payment received)/i.test(h.note || ""),
+    );
+const cnByCustomer = (row, by) =>
+  !!by &&
+  (String(by) === String(row?.customer_id || "") ||
+    /^customer( wallet)?$/i.test(by));
+// "+855… (ID)" of the customer: shown where the customer did the step.
+const _cnPayerCache = {};
+function useCnPayer(customerId, on) {
+  const [text, setText] = useState(_cnPayerCache[customerId] || "");
+  useEffect(() => {
+    let alive = true;
+    setText(_cnPayerCache[customerId] || "");
+    if (!on || !customerId || !supabase || _cnPayerCache[customerId])
+      return undefined;
+    supabase
+      .from("customers")
+      .select("customer_code,phone,name")
+      .eq("id", customerId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!data) return;
+        _cnPayerCache[customerId] =
+          `${fmtPhone(data.phone) || data.name || "Customer"} (${fmtCustomerId(data.customer_code)})`;
+        if (alive) setText(_cnPayerCache[customerId]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [customerId, on]);
+  return text;
+}
+const CN_CREATED_NOTE = /^(cn purchase order created|ordered by the customer)/i;
+
+function CnHistoryModal({
+  row,
+  history,
+  onClose,
+  timeline = null,
+  status = null,
+}) {
+  const payer = useCnPayer(row?.customer_id, true);
   const emailOf = useStaffEmailOf();
   const [tab, setTab] = useState(timeline ? "timeline" : "history");
   const tabs = timeline ? (
@@ -88717,15 +88945,27 @@ function CnHistoryModal({ history, onClose, timeline = null, status = null }) {
                       ? "Payment"
                       : h.event === "edit"
                         ? "Edited"
-                        : (h.status && cnStageLabel(h.status)) || "Note"}
+                        : CN_CANCEL_NOTE.test(h.note || "")
+                          ? "Cancelled"
+                          : CN_CREATED_NOTE.test(h.note || "")
+                            ? "Order created"
+                            : cnNormalizeStatus(h.status) === "Order Processing"
+                              ? "Processing"
+                              : (h.status && cnStageLabel(h.status)) || "Note"}
                   </span>
                   <span className="text-xs text-slate-500">
                     {formatDbTimestamp(h.created_at)}
                   </span>
                 </div>
-                {h.note && <p className="mt-0.5 text-slate-700">{h.note}</p>}
+                {h.note && (
+                  <p className="mt-0.5 text-slate-700">
+                    {h.note.replace(CN_CANCEL_NOTE, "")}
+                  </p>
+                )}
                 <p className="mt-0.5 text-xs text-slate-500">
-                  {emailOf(h.created_by)}
+                  {cnByCustomer(row, h.created_by)
+                    ? payer || "Customer"
+                    : emailOf(h.created_by)}
                 </p>
               </div>
             ))}
@@ -88835,6 +89075,21 @@ function CnStatusTimeline({
   }, [row?.id, row?.status, row?.updated_at, customerView]);
   const normalizedStatus = cnNormalizeStatus(row.status);
   const refunded = normalizedStatus === CN_ORDER_TERMINAL;
+  // Staff view: "Processing" starts with the payment, and names who paid.
+  const notStarted = !customerView && cnNotStarted(row);
+  const neverStarted = !customerView && cnIsCancelledUnpaid(row);
+  const paidEntry = customerView ? null : cnPaidEntry(history);
+  const paidByCustomer = cnByCustomer(row, paidEntry?.created_by);
+  const cancelledByCustomer =
+    neverStarted &&
+    history.some(
+      (h) =>
+        CN_CANCEL_NOTE.test(h.note || "") && cnByCustomer(row, h.created_by),
+    );
+  const payer = useCnPayer(
+    row?.customer_id,
+    paidByCustomer || cancelledByCustomer,
+  );
   const isDirect = (orderType ?? row.order_type) === "direct";
   // Optional step: only shown once staff flagged the goods as under customs
   // inspection (the history row stays after they continue, so it remains visible).
@@ -88874,7 +89129,9 @@ function CnStatusTimeline({
       : normalizedStatus;
   const flowIndex = customerView
     ? Math.max(0, customerFlow.indexOf(timelineCurrent))
-    : flow.indexOf(staffCurrent);
+    : notStarted
+      ? -1
+      : flow.indexOf(staffCurrent);
   const isComplete = customerView
     ? timelineCurrent === "Completed"
     : normalizedStatus === "Complete Order";
@@ -88909,13 +89166,17 @@ function CnStatusTimeline({
   const historyEntryOf = (s) =>
     s === "Customs Inspection"
       ? customsEntry
-      : [...history].reverse().find((h) => {
-          if (h.event !== "status") return false;
-          if (isCnRollbackRow(h)) return false;
-          return customerView
-            ? toCustomerStatus(h.status) === s
-            : cnNormalizeStatus(h.status) === s;
-        });
+      : s === "Order Processing" && (notStarted || neverStarted)
+        ? undefined
+        : s === "Order Processing" && paidEntry
+          ? paidEntry
+          : [...history].reverse().find((h) => {
+              if (h.event !== "status") return false;
+              if (isCnRollbackRow(h)) return false;
+              return customerView
+                ? toCustomerStatus(h.status) === s
+                : cnNormalizeStatus(h.status) === s;
+            });
   const timeOf = (s) => historyEntryOf(s)?.created_at;
   const processorRaw = (s) => {
     const entry = historyEntryOf(s);
@@ -88934,6 +89195,7 @@ function CnStatusTimeline({
   };
   // Show the staff member's email instead of their display name.
   const processorOf = (s) => {
+    if (s === "Order Processing" && paidByCustomer) return payer || "Customer";
     // Drop any "— TK 123…" suffix; only the person is shown.
     const r = String(processorRaw(s) || "").replace(
       /\s+—\s+Tracking Number\s+\S+\s*$/i,
@@ -88992,7 +89254,10 @@ function CnStatusTimeline({
       )}
       {timelineSteps.map(({ status: s, flowIndex: i }, displayIndex) => {
         const tRaw =
-          timeOf(s) || (s === "Order Processing" ? row.created_at : null);
+          timeOf(s) ||
+          (s === "Order Processing" && !notStarted && !neverStarted
+            ? row.created_at
+            : null);
         const done = refunded ? !!timeOf(s) : i < flowIndex || isComplete;
         const active = !refunded && !isComplete && i === flowIndex;
         // After a rollback, stages beyond the current one keep old history rows: do not show their date/actor.
@@ -89077,7 +89342,9 @@ function CnStatusTimeline({
                     : `text-[15px] font-medium leading-6 ${active ? (customerView ? "text-orange-600" : "text-blue-700") : done ? "text-slate-900" : "text-slate-400"}`
                 }
               >
-                {cnStageLabel(s)}
+                {!cv && s === "Order Processing"
+                  ? "Processing"
+                  : cnStageLabel(s)}
               </p>
               {!t && !cv && !done && !active && !refunded && tRaw && (
                 <p className="text-sm italic text-slate-400 mt-0.5">
@@ -89124,6 +89391,7 @@ function CnStatusTimeline({
             {refundEntry?.created_at && (
               <p className="text-xs text-slate-500 mt-0.5">
                 {formatDbTimestamp(refundEntry.created_at)}
+                {cancelledByCustomer && ` · ${payer || "Customer"}`}
               </p>
             )}
             {row.refund_reason && (
@@ -91546,6 +91814,7 @@ function CnOrdersPage() {
                   ...CN_STAFF_TABLE_STATUS_FLOW,
                   "Processing Refund",
                   CN_ORDER_TERMINAL,
+                  "Cancelled",
                 ]}
               />
               <FilterDropdown
@@ -94840,8 +95109,17 @@ function CnOrderDetailPage() {
       />
       {historyOpen && (
         <CnHistoryModal
+          row={row}
           history={history}
-          status={cnStageLabel(cnNormalizeStatus(row.status))}
+          status={
+            cnIsCancelledUnpaid(row)
+              ? "Cancelled"
+              : cnNotStarted(row)
+                ? null
+                : cnNormalizeStatus(row.status) === "Order Processing"
+                  ? "Processing"
+                  : cnStageLabel(cnNormalizeStatus(row.status))
+          }
           onClose={() => setHistoryOpen(false)}
           timeline={
             <CnStatusTimeline
@@ -99347,7 +99625,10 @@ function RollbackGroupCard({ group, user, onDone }) {
         </div>
         {isCn && (
           <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
-            Order status: {cnStageLabel(group.order.status)}
+            Order status:{" "}
+            {cnIsCancelledUnpaid(group.order)
+              ? "Cancelled"
+              : cnStageLabel(group.order.status)}
           </span>
         )}
       </div>
@@ -116738,7 +117019,11 @@ function CnInvoiceModal({ row, onClose }) {
                     <b className="text-sm block truncate">{o.order_id}</b>
                     <span className="text-xs text-slate-500">
                       {o.product_name || o.shop_name || "Parse Link Order"} ·{" "}
-                      {o.status ? cnStageLabel(o.status) : "—"}
+                      {cnIsCancelledUnpaid(o)
+                        ? "Cancelled"
+                        : o.status
+                          ? cnStageLabel(o.status)
+                          : "—"}
                     </span>
                   </div>
                   <b className="text-sm">{money(o.total_due_usd)}</b>
@@ -120538,7 +120823,7 @@ function CustomerDetailPage() {
       name: "Destination & Delivery",
       items: ["Arrive Destination", "Shipping to Branch", "Inbound Warehouse"],
     },
-    { name: "Final Status", items: ["Completed", "Refund Order"] },
+    { name: "Final Status", items: ["Completed", "Refund Order", "Cancelled"] },
   ];
   const orderCols = [
     {
@@ -137979,7 +138264,7 @@ const SHOP_STATUS_TONE = {
   Delivery: "bg-violet-50 text-violet-700 ring-violet-200",
   "Complete Order": "bg-emerald-50 text-emerald-700 ring-emerald-200",
   "Rejected & Refunded": "bg-red-50 text-red-700 ring-red-200",
-  Canceled: "bg-slate-100 text-slate-600 ring-slate-200",
+  Canceled: "bg-red-100 text-red-700 ring-red-200",
   Unpaid: "bg-amber-50 text-amber-700 ring-amber-200",
   Paid: "bg-emerald-50 text-emerald-700 ring-emerald-200",
   Refunded: "bg-red-50 text-red-700 ring-red-200",
@@ -139071,7 +139356,7 @@ const OA_TABS = [
     key: "purchase",
     label: "Late Purchase",
     setKey: "purchase_days",
-    rule: "Approve Purchase, not yet purchased",
+    rule: "Paid (Approve Purchase), not yet purchased",
   },
   {
     key: "tracking",
@@ -139112,7 +139397,7 @@ async function oaFetchAll() {
     supabase
       .from("cn_orders")
       .select(
-        "id,order_id,customer,platform,shop_name,product_name,status,purchased_at,shipping_method,created_at,updated_at",
+        "id,order_id,order_type,customer,platform,shop_name,product_name,status,payment_status,quote_status,total_due_usd,amount_paid_usd,paid_at,refund_requested_at,purchased_at,shipping_method,created_at,updated_at",
       )
       .in("status", ["Order Processing", "Purchased", "Shipping to China WH"])
       .limit(5000),
@@ -139218,11 +139503,21 @@ async function oaFetchAll() {
         : o.status === "Purchased"
           ? "tracking"
           : "inbound";
+    // Late Purchase = staff can buy but did not. Not while the price is being
+    // checked, the customer has not paid, or a refund waits for approval.
+    if (
+      tab === "purchase" &&
+      (cnOrderTableStatus(o) !== "Approve Purchase" || cnRefundWaiting(o))
+    )
+      return;
+    const entered = hist[`${o.id}|${o.status}`];
     const since =
-      hist[`${o.id}|${o.status}`] ||
-      (tab === "purchase"
-        ? o.created_at
-        : o.purchased_at || o.updated_at || o.created_at);
+      tab === "purchase"
+        ? // counts from the payment, or from a later return to this stage
+          [entered, o.paid_at]
+            .filter(Boolean)
+            .sort((a, b) => new Date(b) - new Date(a))[0] || o.created_at
+        : entered || o.purchased_at || o.updated_at || o.created_at;
     items.push({
       key: `cn-${o.id}`,
       tab,
@@ -149239,6 +149534,9 @@ button.jz-gl:active{transform:scale(.94);}
 .jz-customer .jz-bottom-nav a{flex:1 1 0;min-width:56px;min-height:64px;padding:8px 1px;gap:4px;justify-content:center;align-items:center;text-align:center;white-space:nowrap;font-size:11px;line-height:1.2;font-weight:600;letter-spacing:0;color:var(--jz-c-dock-ink);}
 .jz-customer .jz-bottom-nav a svg{width:25px;height:25px;}
 .jz-customer .jz-bottom-nav a[aria-current="page"]{color:var(--jz-c-brand);}
+/* selected tab: two-tone icon (soft fill behind the line) */
+.jz-customer .jz-bottom-nav a svg{fill:currentColor;fill-opacity:0;transition:transform .35s cubic-bezier(.22,1.2,.36,1),fill-opacity .25s ease;}
+.jz-customer .jz-bottom-nav a[aria-current="page"] svg{fill-opacity:.24;}
 .jz-customer .jz-bottom-nav a[aria-current="page"] svg{stroke-width:2.4;transform:translateY(-1px) scale(1.08);}
 .jz-customer{--jz-c-pill-bg:linear-gradient(180deg,rgba(110,118,132,.2),rgba(110,118,132,.13));--jz-c-pill-edge:rgba(255,255,255,.55);}
 .jz-customer.cb-cust-dark{--jz-c-pill-bg:linear-gradient(180deg,rgba(255,255,255,.2),rgba(255,255,255,.1));--jz-c-pill-edge:rgba(255,255,255,.22);}
@@ -149310,6 +149608,9 @@ button.jz-gl:active{transform:scale(.94);}
 @keyframes jz-dialog{from{opacity:0;transform:translateY(8px) scale(.99)}to{opacity:1;transform:none}}
 .cb-page-enter{animation:jz-fade 220ms ease-out;}
 .cb-premium-dialog,.cb-modal-backdrop>form{animation:jz-dialog 220ms var(--jz-ease) backwards;}
+.jz-pin-fail{position:fixed;z-index:5;left:50%;top:calc(14px + env(safe-area-inset-top));width:calc(100% - 32px);max-width:440px;transform:translateX(-50%);display:flex;align-items:flex-start;gap:12px;padding:14px 16px;border-radius:14px;background:#c2410c;color:#fff;font-size:15px;line-height:1.45;text-align:left;box-shadow:0 14px 30px -12px rgba(0,0,0,.45);animation:jz-fade 160ms ease-out;}
+.jz-pin-fail svg{flex:none;margin-top:1px;}
+.jz-pin-fail b{display:block;font-weight:600;font-size:16px;}
 .cbx-menu,.jz-toast{animation:jz-fade 160ms ease-out;}
 .cb-app :is(button,a,input,select,textarea),.jz-customer :is(button,a){transition:background-color var(--jz-duration),border-color var(--jz-duration),box-shadow var(--jz-duration),color var(--jz-duration);}
 .cb-app button:not(:disabled):active{filter:brightness(.96);}
@@ -149725,6 +150026,8 @@ html:has(.jz-customer.cb-cust-dark),body:has(.jz-customer.cb-cust-dark){backgrou
 /* Status pill: one shape everywhere, the colour tells the stage. */
 .jz-customer .jz-st{display:inline-flex;align-items:center;flex:none;border:0;border-radius:9px;padding:3px 10px;font-size:12.5px;font-weight:600;line-height:1.5;white-space:nowrap;}
 .jz-customer.cb-cust-dark .jz-st{background-color:rgba(255,255,255,.1);}
+.jz-customer .jz-st.is-cxl{border:1px solid #fecaca;padding-block:2px;}
+.jz-customer.cb-cust-dark .jz-st.is-cxl{background-color:rgba(239,68,68,.22);color:#fca5a5;border-color:rgba(248,113,113,.35);}
 .jz-customer.cb-cust-dark .jz-st.bg-orange-50{background-color:rgba(255,143,58,.18);color:#ff9d52;}
 .jz-customer.cb-cust-dark .jz-st.bg-purple-50{background-color:rgba(168,85,247,.18);color:#c99bff;}
 .jz-customer.cb-cust-dark .jz-st.bg-amber-50{background-color:rgba(245,158,11,.18);color:#fbbf24;}
