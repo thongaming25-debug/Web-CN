@@ -6499,6 +6499,7 @@ const visInterval = (fn, ms) =>
 //  1.90.1 (2027-01-01) Customer app: an order cancelled before payment has no Order status timeline; the cancel time is shown in Payment Information
 //  1.90.2 (2027-01-01) Cancelled orders use one light red badge with a thin border in Admin and the customer app (Parse Link and Shop orders)
 //  1.91.0 (2027-01-02) Admin menu: 10 groups with icons, pages inside as text, open/close all, pending counts on closed groups; staff can pin the pages they use most to the top (and unpin)
+//  1.91.1 (2027-01-02) Staff no longer see their own role name in the account menu or Staff Mobile; only the Super Admin does
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -6570,7 +6571,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.91.0";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.91.1";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -24208,6 +24209,9 @@ function UserAvatar({ url, initials, iconFallback = false }) {
   return <>{initials}</>;
 }
 
+// Only the Super Admin sees their own role name (account menu, Staff Mobile).
+const showsOwnRole = (user) => user?.role === SUPER_ADMIN;
+
 // Visual tier of a signed-in user: master (Super Admin) / lead (level 1-2) / view (read-only) / staff.
 function roleTierOf(user) {
   if (!user) return "staff";
@@ -24888,7 +24892,9 @@ function Topbar({ title, onMenuClick }) {
             className="cbx-user-pill"
             aria-haspopup="menu"
             aria-expanded={menuOpen}
-            aria-label={`${displayName}, ${user?.role || "Admin"}`}
+            aria-label={
+              showsOwnRole(user) ? `${displayName}, ${user.role}` : displayName
+            }
           >
             <PremiumAvatar
               url={user?.avatarUrl}
@@ -24948,30 +24954,32 @@ function Topbar({ title, onMenuClick }) {
                   </div>
                 </div>
                 <div className="mt-4 flex flex-wrap items-center gap-2">
-                  <span
-                    className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-extrabold uppercase tracking-wider"
-                    style={{
-                      background: tierStyle.badgeBg,
-                      border: `1px solid ${tierStyle.badgeBorder}`,
-                      color: tierStyle.badgeText,
-                    }}
-                  >
-                    {roleTier === "master" && (
-                      <Icons.Crown
-                        size={13}
-                        fill={tierStyle.crown[0]}
-                        color={tierStyle.crown[1]}
-                        strokeWidth={1.7}
-                      />
-                    )}
-                    {roleTier === "lead" && (
-                      <Icons.ShieldCheck size={13} strokeWidth={2.2} />
-                    )}
-                    {roleTier === "view" && (
-                      <Icons.Eye size={13} strokeWidth={2.2} />
-                    )}
-                    {String(t(user?.role || "Admin")).toUpperCase()}
-                  </span>
+                  {showsOwnRole(user) && (
+                    <span
+                      className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-extrabold uppercase tracking-wider"
+                      style={{
+                        background: tierStyle.badgeBg,
+                        border: `1px solid ${tierStyle.badgeBorder}`,
+                        color: tierStyle.badgeText,
+                      }}
+                    >
+                      {roleTier === "master" && (
+                        <Icons.Crown
+                          size={13}
+                          fill={tierStyle.crown[0]}
+                          color={tierStyle.crown[1]}
+                          strokeWidth={1.7}
+                        />
+                      )}
+                      {roleTier === "lead" && (
+                        <Icons.ShieldCheck size={13} strokeWidth={2.2} />
+                      )}
+                      {roleTier === "view" && (
+                        <Icons.Eye size={13} strokeWidth={2.2} />
+                      )}
+                      {String(t(user?.role || "Admin")).toUpperCase()}
+                    </span>
+                  )}
                   {myNo != null && (
                     <button
                       type="button"
@@ -146858,9 +146866,11 @@ function MobHome() {
         <div className="text-[28px] leading-9 font-extrabold mt-0.5 truncate">
           Hello, {user?.name || "Staff"}
         </div>
-        <span className="inline-block mt-3 rounded-full bg-black/85 text-orange-300 text-sm font-bold px-4 py-1.5">
-          {user?.role || "Staff"}
-        </span>
+        {showsOwnRole(user) && (
+          <span className="inline-block mt-3 rounded-full bg-black/85 text-orange-300 text-sm font-bold px-4 py-1.5">
+            {user.role}
+          </span>
+        )}
       </div>
       <form
         onSubmit={(e) => {
@@ -148433,7 +148443,9 @@ function MobMe() {
           <div className="text-[15px] font-semibold truncate opacity-80">
             {user?.email}
           </div>
-          <div className="text-sm font-extrabold">{user?.role}</div>
+          {showsOwnRole(user) && (
+            <div className="text-sm font-extrabold">{user.role}</div>
+          )}
         </div>
       </div>
       <MobInstallRow />
