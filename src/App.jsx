@@ -3646,21 +3646,16 @@ const NAV_SECTIONS = [
     items: [{ label: "Dashboard", icon: "Home", path: "/" }],
   },
   {
-    label: "Operations",
+    label: "Orders",
+    icon: "ShoppingBag",
     items: [
+      { label: "Parse Link Orders", icon: "ShoppingCart", path: "/cn-orders" },
       {
         label: "Packages / Tracking Number",
         icon: "Package",
         path: "/packages",
       },
-      { label: "Inbound Origin", icon: "Building2", path: "/inbound-origin" },
-      { label: "Outbound Origin", icon: "Truck", path: "/outbound-origin" },
       { label: "Order Auditing", icon: "BadgeCheck", path: "/order-auditing" },
-      {
-        label: "Parse Link Orders",
-        icon: "ShoppingCart",
-        path: "/cn-orders",
-      },
       {
         label: "Shipment Lookup",
         icon: "PackageSearch",
@@ -3674,18 +3669,28 @@ const NAV_SECTIONS = [
     ],
   },
   {
-    label: "Cambodia",
+    label: "Warehouse · China",
+    icon: "PlaneTakeoff",
+    items: [
+      { label: "Inbound Origin", icon: "Building2", path: "/inbound-origin" },
+      { label: "Outbound Origin", icon: "Truck", path: "/outbound-origin" },
+      {
+        label: "Shipment Insurance",
+        icon: "ShieldCheck",
+        path: "/shipment-insurance",
+      },
+    ],
+  },
+  {
+    label: "Cambodia & Delivery",
+    icon: "Warehouse",
     items: [
       {
         label: "W.H Arrived (Destination)",
         icon: "ClipboardCheck",
         path: "/wh-arrived",
       },
-      {
-        label: "Shipping To Branch",
-        icon: "Bus",
-        path: "/shipping-to-branch",
-      },
+      { label: "Shipping To Branch", icon: "Bus", path: "/shipping-to-branch" },
       { label: "Cambodia Warehouse", icon: "Warehouse", path: "/kh-warehouse" },
       {
         label: "W.H Received (DT)",
@@ -3697,52 +3702,37 @@ const NAV_SECTIONS = [
   },
   {
     label: "Customers",
+    icon: "Users",
     items: [
       { label: "Customers", icon: "Users", path: "/customers" },
       { label: "My Referral", icon: "QrCode", path: "/my-referral" },
-      { label: "Claims", icon: "ShieldAlert", path: "/claims" },
-      {
-        label: "Shipment Insurance",
-        icon: "ShieldCheck",
-        path: "/shipment-insurance",
-      },
       { label: "Customer Value", icon: "Crown", path: "/customer-value" },
-      { label: "Customer Chat", icon: "MessageCircle", path: "/customer-chat" },
-      { label: "Devices", icon: "Smartphone", path: "/devices" },
       {
         label: "Customer ID Transfer",
         icon: "ArrowLeftRight",
         path: "/customer-transfer",
       },
-      {
-        label: "Deleted Accounts",
-        icon: "UserX",
-        path: "/deleted-accounts",
-      },
+      { label: "Devices", icon: "Smartphone", path: "/devices" },
       {
         label: "Customer Recovery",
         icon: "ArchiveRestore",
         path: "/customer-recovery",
       },
-      {
-        label: "Customer Features",
-        icon: "ToggleRight",
-        path: "/customer-features",
-      },
-      { label: "Telegram Bots", icon: "Send", path: "/telegram-bots" },
-      { label: "Announcement", icon: "Megaphone", path: "/announcements" },
-      { label: "Banner", icon: "Images", path: "/banners" },
+      { label: "Deleted Accounts", icon: "UserX", path: "/deleted-accounts" },
     ],
   },
   {
-    label: "Warehouse",
+    label: "Support",
+    icon: "LifeBuoy",
     items: [
-      { label: "Warehouse Management", icon: "Container", path: "/warehouses" },
-      { label: "Address", icon: "MapPin", path: "/addresses" },
+      { label: "Customer Chat", icon: "MessageCircle", path: "/customer-chat" },
+      { label: "Claims", icon: "ShieldAlert", path: "/claims" },
+      { label: "Support", icon: "Wrench", path: "/support" },
     ],
   },
   {
     label: "Finance",
+    icon: "Wallet",
     items: [
       { label: "Wallet Top Up", icon: "Wallet", path: "/wallet-top-up" },
       {
@@ -3759,13 +3749,24 @@ const NAV_SECTIONS = [
     ],
   },
   {
-    label: "Shop",
+    label: "Customer App",
+    icon: "Smartphone",
     items: [
+      { label: "Announcement", icon: "Megaphone", path: "/announcements" },
+      { label: "Banner", icon: "Images", path: "/banners" },
       {
-        label: "Shop Dashboard",
-        icon: "Store",
-        path: "/shop/dashboard",
+        label: "Customer Features",
+        icon: "ToggleRight",
+        path: "/customer-features",
       },
+      { label: "Telegram Bots", icon: "Send", path: "/telegram-bots" },
+    ],
+  },
+  {
+    label: "Shop",
+    icon: "Store",
+    items: [
+      { label: "Shop Dashboard", icon: "Store", path: "/shop/dashboard" },
       { label: "Shop Orders", icon: "ShoppingBag", path: "/shop/orders" },
       { label: "Shop Products", icon: "Package", path: "/shop/products" },
       { label: "Shop Categories", icon: "Tags", path: "/shop/categories" },
@@ -3776,28 +3777,79 @@ const NAV_SECTIONS = [
   },
   {
     label: "Reports",
+    icon: "BarChart3",
     items: [
-      {
-        label: "Business Overview",
-        icon: "BarChart3",
-        path: "/overview",
-      },
+      { label: "Business Overview", icon: "BarChart3", path: "/overview" },
     ],
   },
   {
-    label: "Support",
-    items: [{ label: "Support", icon: "Wrench", path: "/support" }],
-  },
-  {
     label: "System",
+    icon: "Settings",
     items: [
       { label: "Users", icon: "UserRound", path: "/users" },
       { label: "Role Management", icon: "ShieldCheck", path: "/roles" },
+      { label: "Warehouse Management", icon: "Container", path: "/warehouses" },
+      { label: "Address", icon: "MapPin", path: "/addresses" },
       { label: "Status Master", icon: "ListChecks", path: "/status-master" },
       { label: "Audit Logs", icon: "History", path: "/audit-logs" },
       { label: "Settings", icon: "Settings", path: "/settings" },
     ],
   },
+];
+// First page after login for staff without the Dashboard. Kept separate from
+// the menu, so regrouping the menu never changes where somebody lands.
+const NAV_LANDING_ORDER = [
+  "/",
+  "/packages",
+  "/inbound-origin",
+  "/outbound-origin",
+  "/order-auditing",
+  "/cn-orders",
+  "/shipment-lookup",
+  "/deleted-shipments",
+  "/wh-arrived",
+  "/shipping-to-branch",
+  "/kh-warehouse",
+  "/wh-received",
+  "/delivery",
+  "/customers",
+  "/my-referral",
+  "/claims",
+  "/shipment-insurance",
+  "/customer-value",
+  "/customer-chat",
+  "/devices",
+  "/customer-transfer",
+  "/deleted-accounts",
+  "/customer-recovery",
+  "/customer-features",
+  "/telegram-bots",
+  "/announcements",
+  "/banners",
+  "/warehouses",
+  "/addresses",
+  "/wallet-top-up",
+  "/withdrawals",
+  "/refund-requests",
+  "/payments",
+  "/cash-handover",
+  "/payment-gateway",
+  "/service-charge",
+  "/loyalty",
+  "/shop/dashboard",
+  "/shop/orders",
+  "/shop/products",
+  "/shop/categories",
+  "/shop/inventory",
+  "/shop/reports",
+  "/shop/settings",
+  "/overview",
+  "/support",
+  "/users",
+  "/roles",
+  "/status-master",
+  "/audit-logs",
+  "/settings",
 ];
 
 // ------------------------------------------------------------
@@ -5145,10 +5197,7 @@ function firstAllowedPath(u) {
   const ap = u?.allowedPaths;
   if (ap === "*") return "/";
   if (!Array.isArray(ap)) return null;
-  for (const section of NAV_SECTIONS)
-    for (const item of section.items)
-      if (ap.includes(item.path)) return item.path;
-  return null;
+  return NAV_LANDING_ORDER.find((path) => ap.includes(path)) || null;
 }
 
 // ---- Role assignment ------------------------------------------------------
@@ -6449,6 +6498,7 @@ const visInterval = (fn, ms) =>
 //  1.90.0 (2027-01-01) Customer app: Cancel on an order waiting for payment (reason required). Admin Tracking History shows the reason and the customer phone (ID) who cancelled
 //  1.90.1 (2027-01-01) Customer app: an order cancelled before payment has no Order status timeline; the cancel time is shown in Payment Information
 //  1.90.2 (2027-01-01) Cancelled orders use one light red badge with a thin border in Admin and the customer app (Parse Link and Shop orders)
+//  1.91.0 (2027-01-02) Admin menu: 10 groups with icons, pages inside as text, open/close all, pending counts on closed groups; staff can pin the pages they use most to the top (and unpin)
 // fix = PATCH, big redesign = MAJOR) and gets one line in the changelog below.
 // Changelog:
 //  1.33.1 (2026-12-24) Telegram banner: premium animation (moving gradient, shine, floating icon with glow ring, live dot) in both states; remembers the last state so it shows instantly on refresh (no pop-in), with a same-size placeholder while loading
@@ -6520,7 +6570,7 @@ const visInterval = (fn, ms) =>
 //  1.1.1 (2026-12-22) Customer Detail polish: header+stats in one card, roomier sidebar, no wrapped labels
 //  1.1.0 (2026-12-22) Customer Detail compact layout; back-to-top button; Version badge (admin header + customer Settings)
 //  1.0.0 (2026-12-22) Baseline: Customs Inspection (+Telegram), performance/RLS tuning, shipment button layout
-const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.90.2";
+const APP_VERSION = import.meta.env?.VITE_APP_VERSION || "1.91.0";
 const PACKAGE_STAGES = [
   "Inbound Origin",
   "Outbound Origin",
@@ -20757,6 +20807,15 @@ const readAdminLang = () => {
 // English → Khmer. Anything missing simply stays English, so more strings can
 // be added here at any time: "English text": "ខ្មែរ".
 const ADMIN_KM = {
+  "Warehouse · China": "ឃ្លាំង · ចិន",
+  "Cambodia & Delivery": "កម្ពុជា និងដឹកជញ្ជូន",
+  "Customer App": "កម្មវិធីអតិថិជន",
+  Pinned: "បានខ្ទាស់",
+  Workflows: "ការងារ",
+  "Pin to top": "ខ្ទាស់ទុកខាងលើ",
+  Unpin: "ដកការខ្ទាស់",
+  "Open all groups": "បើកទាំងអស់",
+  "Close all groups": "បិទទាំងអស់",
   // navigation
   Dashboard: "ផ្ទាំងគ្រប់គ្រង",
   Operations: "ប្រតិបត្តិការ",
@@ -22434,6 +22493,17 @@ const ADMIN_KM_DOM = {
   "Outbound Origin": "ទំនិញបានដឹកចេញពីឃ្លាំង",
 };
 const ADMIN_ZH = {
+  Orders: "订单",
+  Support: "客服支持",
+  "Warehouse · China": "中国仓库",
+  "Cambodia & Delivery": "柬埔寨与配送",
+  "Customer App": "客户应用",
+  Pinned: "已固定",
+  Workflows: "工作流程",
+  "Pin to top": "固定到顶部",
+  Unpin: "取消固定",
+  "Open all groups": "全部展开",
+  "Close all groups": "全部收起",
   Dashboard: "控制台",
   Operations: "运营",
   "Packages / Tracking Number": "包裹 / Tracking Number",
@@ -23720,24 +23790,94 @@ function Sidebar({ open, onClose, collapsed = false, onToggleCollapse }) {
   const sidebarLogo = company.logoUrl || company.logoDataUrl || "";
   const [tip, setTip] = useState(null); // { label, top, left }
   const location = useLocation();
-  // Collapsible groups (remembered per browser) + pending-work badges.
-  const [closedGroups, setClosedGroups] = useState(() => {
+  // Groups: the one holding the current page opens by itself; what the user
+  // opens or closes by hand is remembered (per user, in this browser).
+  const store = (name) => `cbx.nav.${name}.${user?.id || "me"}`;
+  const readStore = (name, empty) => {
     try {
-      return JSON.parse(localStorage.getItem("cbx.nav.closed") || "{}");
+      return JSON.parse(localStorage.getItem(store(name)) || "null") || empty;
     } catch {
-      return {};
+      return empty;
     }
-  });
-  const toggleGroup = (label) =>
-    setClosedGroups((cur) => {
-      const next = { ...cur, [label]: !cur[label] };
-      try {
-        localStorage.setItem("cbx.nav.closed", JSON.stringify(next));
-      } catch {
-        /* ignore */
-      }
-      return next;
-    });
+  };
+  const writeStore = (name, value) => {
+    try {
+      localStorage.setItem(store(name), JSON.stringify(value));
+    } catch {
+      /* ignore */
+    }
+  };
+  const [openGroups, setOpenGroups] = useState(() => readStore("open", {}));
+  const [pins, setPins] = useState(() => readStore("pins", []));
+  useEffect(() => {
+    setOpenGroups(readStore("open", {}));
+    setPins(readStore("pins", []));
+  }, [user?.id]); // eslint-disable-line
+  const saveGroups = (next) => {
+    setOpenGroups(next);
+    writeStore("open", next);
+  };
+  const togglePin = (path) => {
+    const next = pins.includes(path)
+      ? pins.filter((x) => x !== path)
+      : [...pins, path];
+    setPins(next);
+    writeStore("pins", next);
+  };
+  const isOn = (path) =>
+    path === "/"
+      ? location.pathname === "/"
+      : location.pathname === path || location.pathname.startsWith(path + "/");
+  const canSee = (item) =>
+    user?.allowedPaths === "*" || user?.allowedPaths?.includes(item.path);
+  const topItems = NAV_SECTIONS.filter((x) => !x.label)
+    .flatMap((x) => x.items)
+    .filter(canSee);
+  const groups = NAV_SECTIONS.filter((x) => x.label)
+    .map((x) => ({ ...x, items: x.items.filter(canSee) }))
+    .filter((x) => x.items.length > 0);
+  const pinned = pins
+    .map((path) =>
+      groups.flatMap((g) => g.items).find((it) => it.path === path),
+    )
+    .filter(Boolean);
+  const activeGroup =
+    groups.find((g) => g.items.some((it) => isOn(it.path)))?.label || "";
+  const groupOpen = (label) => openGroups[label] ?? label === activeGroup;
+  const anyOpen = groups.some((g) => groupOpen(g.label));
+  const toggleAll = () =>
+    saveGroups(Object.fromEntries(groups.map((g) => [g.label, !anyOpen])));
+  // Moving to a page in a group that was closed by hand opens that group again.
+  const lastGroup = useRef(activeGroup);
+  useEffect(() => {
+    if (lastGroup.current === activeGroup) return;
+    lastGroup.current = activeGroup;
+    if (activeGroup && openGroups[activeGroup] === false) {
+      const { [activeGroup]: _closed, ...rest } = openGroups;
+      saveGroups(rest);
+    }
+  }, [activeGroup]); // eslint-disable-line
+  // Icon-only sidebar (desktop): a group opens as a small panel beside it.
+  const [fly, setFly] = useState(null); // { label, top, left }
+  const flyRef = useRef(null);
+  useEffect(() => setFly(null), [location.pathname, collapsed]);
+  useEffect(() => {
+    if (!fly) return undefined;
+    const down = (e) => {
+      if (!flyRef.current?.contains(e.target) && !e.target.closest?.(".cbx-ng"))
+        setFly(null);
+    };
+    const key = (e) => {
+      if (e.key === "Escape") setFly(null);
+    };
+    document.addEventListener("mousedown", down);
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("mousedown", down);
+      document.removeEventListener("keydown", key);
+    };
+  }, [fly]);
+  const [chatUnread, setChatUnread] = useState(0);
   const [badges, setBadges] = useState({});
   useEffect(() => {
     if (!supabase || !user) return undefined;
@@ -23766,6 +23906,72 @@ function Sidebar({ open, onClose, collapsed = false, onToggleCollapse }) {
   }, [collapsed]);
 
   const toggleLabel = collapsed ? t("Expand sidebar") : t("Collapse sidebar");
+  const mini = collapsed && isDesktopViewport();
+  const countOf = (path) =>
+    path === "/customer-chat" ? chatUnread : Number(badges[path]) || 0;
+  const isRed = (path) => path === "/claims" || path === "/customer-chat";
+  const count = (n, red) =>
+    n > 0 ? (
+      <span className={`cbx-navcount ${red ? "is-red" : ""}`}>
+        {n > 99 ? "99+" : n}
+      </span>
+    ) : null;
+  const pinButton = (item) => {
+    const on = pins.includes(item.path);
+    const text = `${on ? t("Unpin") : t("Pin to top")}: ${t(item.label)}`;
+    const PinIcon = on ? Icons.PinOff : Icons.Pin;
+    return (
+      <button
+        type="button"
+        className="cbx-pin"
+        aria-label={text}
+        title={on ? t("Unpin") : t("Pin to top")}
+        onClick={() => togglePin(item.path)}
+      >
+        <PinIcon size={15} strokeWidth={1.9} />
+      </button>
+    );
+  };
+  // Page inside a group: text only.
+  const subItem = (item) => (
+    <div key={item.path} className="cbx-nrow">
+      <NavLink
+        to={item.path}
+        onClick={onClose}
+        className={({ isActive }) => `cbx-ni ${isActive ? "is-active" : ""}`}
+      >
+        <span className="truncate">{t(item.label)}</span>
+        {count(countOf(item.path), isRed(item.path))}
+      </NavLink>
+      {pinButton(item)}
+    </div>
+  );
+  // Dashboard and pinned pages: with an icon.
+  const topItem = (item, icon, pinnedRow) => {
+    const label = t(item.label);
+    return (
+      <div key={item.path} className="cbx-nrow">
+        <NavLink
+          to={item.path}
+          end={item.path === "/"}
+          onClick={onClose}
+          aria-label={label}
+          onMouseEnter={(e) => showTip(e, label)}
+          onMouseLeave={hideTip}
+          onFocus={(e) => showTip(e, label)}
+          onBlur={hideTip}
+          className={({ isActive }) =>
+            `cbx-ng is-link ${isActive ? "is-active" : ""}`
+          }
+        >
+          <Icon name={icon} size={20} strokeWidth={1.8} className="shrink-0" />
+          <span className="cbx-nt truncate">{label}</span>
+          {pinnedRow && count(countOf(item.path), isRed(item.path))}
+        </NavLink>
+        {pinnedRow && !mini && pinButton(item)}
+      </div>
+    );
+  };
 
   return (
     <>
@@ -23821,88 +24027,112 @@ function Sidebar({ open, onClose, collapsed = false, onToggleCollapse }) {
           )}
         </div>
 
-        <nav className="cb-nav-noscrollbar flex-1 overflow-y-auto overflow-x-hidden px-3 py-4 space-y-4">
-          {NAV_SECTIONS.map((section, i) => {
-            const items = section.items.filter(
-              (item) =>
-                user?.allowedPaths === "*" ||
-                user?.allowedPaths?.includes(item.path),
+        {groups.some((g) =>
+          g.items.some((it) => it.path === "/customer-chat"),
+        ) && <ChatNavBadge onCount={setChatUnread} />}
+        <nav
+          className="cb-nav-noscrollbar flex-1 overflow-y-auto overflow-x-hidden px-3 py-3"
+          onScroll={() => fly && setFly(null)}
+        >
+          {topItems.map((item) => topItem(item, item.icon, false))}
+          {pinned.length > 0 && (
+            <>
+              <div className="cbx-ncap">
+                <span>{t("Pinned")}</span>
+              </div>
+              {pinned.map((item) => topItem(item, item.icon, true))}
+            </>
+          )}
+          {groups.length > 0 && (
+            <div className="cbx-ncap has-line">
+              <span>{t("Workflows")}</span>
+              <button
+                type="button"
+                onClick={toggleAll}
+                aria-label={
+                  anyOpen ? t("Close all groups") : t("Open all groups")
+                }
+                title={anyOpen ? t("Close all groups") : t("Open all groups")}
+              >
+                {anyOpen ? (
+                  <Icons.ChevronsDownUp size={15} />
+                ) : (
+                  <Icons.ChevronsUpDown size={15} />
+                )}
+              </button>
+            </div>
+          )}
+          {groups.map((g) => {
+            const label = t(g.label);
+            const open_ = !mini && groupOpen(g.label);
+            const waiting = g.items.reduce((a, it) => a + countOf(it.path), 0);
+            const red = g.items.some(
+              (it) => isRed(it.path) && countOf(it.path) > 0,
             );
-            if (items.length === 0) return null;
-            const hasActive = items.some((it) =>
-              it.path === "/"
-                ? location.pathname === "/"
-                : location.pathname === it.path ||
-                  location.pathname.startsWith(it.path + "/"),
-            );
-            const folded =
-              !!section.label &&
-              !!closedGroups[section.label] &&
-              !hasActive &&
-              !collapsed;
             return (
-              <div key={i}>
-                {section.label ? (
-                  <>
-                    <button
-                      type="button"
-                      className="cbx-side-group cbx-side-group-btn px-3 mb-1.5"
-                      aria-expanded={!folded}
-                      onClick={() => toggleGroup(section.label)}
-                    >
-                      <span>{t(section.label)}</span>
-                      <Icons.ChevronDown
-                        size={14}
-                        className={`cbx-side-chev ${folded ? "is-folded" : ""}`}
-                      />
-                    </button>
-                    <div className="cbx-side-rule" aria-hidden="true" />
-                  </>
-                ) : null}
-                <div className="space-y-0.5" hidden={folded}>
-                  {items.map((item) => {
-                    const label = t(item.label);
-                    return (
-                      <NavLink
-                        key={item.path}
-                        to={item.path}
-                        end={item.path === "/"}
-                        onClick={onClose}
-                        aria-label={label}
-                        onMouseEnter={(e) => showTip(e, label)}
-                        onMouseLeave={hideTip}
-                        onFocus={(e) => showTip(e, label)}
-                        onBlur={hideTip}
-                        className={({ isActive }) =>
-                          `cbx-nav-link ${isActive ? "is-active" : ""}`
-                        }
-                      >
-                        <Icon
-                          name={item.icon}
-                          size={20}
-                          strokeWidth={2}
-                          className="shrink-0"
-                        />
-                        <span className="cbx-label truncate">{label}</span>
-                        {item.path === "/customer-chat" && <ChatNavBadge />}
-                        {Number(badges[item.path]) > 0 && (
-                          <span
-                            className={`cbx-navcount ${item.path === "/claims" ? "is-red" : ""}`}
-                          >
-                            {Number(badges[item.path]) > 99
-                              ? "99+"
-                              : badges[item.path]}
-                          </span>
-                        )}
-                      </NavLink>
-                    );
-                  })}
-                </div>
+              <div key={g.label} className="cbx-ngroup">
+                <button
+                  type="button"
+                  className={`cbx-ng ${open_ ? "is-open" : ""} ${mini && g.label === activeGroup ? "is-active" : ""}`}
+                  aria-label={mini ? label : undefined}
+                  aria-expanded={mini ? fly?.label === g.label : open_}
+                  onMouseEnter={(e) =>
+                    fly?.label !== g.label && showTip(e, label)
+                  }
+                  onMouseLeave={hideTip}
+                  onFocus={(e) => fly?.label !== g.label && showTip(e, label)}
+                  onBlur={hideTip}
+                  onClick={(e) => {
+                    if (!mini)
+                      return saveGroups({ ...openGroups, [g.label]: !open_ });
+                    hideTip();
+                    if (fly?.label === g.label) return setFly(null);
+                    const r = e.currentTarget.getBoundingClientRect();
+                    const h = g.items.length * 38 + 50;
+                    setFly({
+                      label: g.label,
+                      top: Math.max(
+                        8,
+                        Math.min(r.top, window.innerHeight - h - 8),
+                      ),
+                      left: r.right + 12,
+                    });
+                  }}
+                >
+                  <Icon
+                    name={g.icon}
+                    size={20}
+                    strokeWidth={1.8}
+                    className="shrink-0"
+                  />
+                  <span className="cbx-nt truncate">{label}</span>
+                  {!open_ && count(waiting, red)}
+                  {!open_ && !mini && g.label === activeGroup && (
+                    <i className="cbx-ndot" aria-hidden="true" />
+                  )}
+                  <Icons.ChevronRight size={15} className="cbx-nchev" />
+                </button>
+                {open_ && (
+                  <div className="cbx-nsub">{g.items.map(subItem)}</div>
+                )}
               </div>
             );
           })}
         </nav>
       </aside>
+      {fly &&
+        mini &&
+        createPortal(
+          <div
+            ref={flyRef}
+            className="cb-app cbx-nfly"
+            style={{ top: fly.top, left: fly.left }}
+          >
+            <b>{t(fly.label)}</b>
+            {groups.find((g) => g.label === fly.label)?.items.map(subItem)}
+          </div>,
+          document.body,
+        )}
       {tip &&
         createPortal(
           <div
@@ -33866,8 +34096,13 @@ function chatDay(ts) {
 }
 
 // Unread count for the Admin sidebar + a toast when a new customer message arrives.
-function ChatNavBadge() {
+// Mounted once by the Sidebar (sound, staff presence, unread count), even while
+// the Support group is closed. Draws nothing: the Sidebar shows the number.
+function ChatNavBadge({ onCount }) {
   const [n, setN] = useState(0);
+  useEffect(() => {
+    onCount?.(n);
+  }, [n]); // eslint-disable-line
   // Sound for every new customer message, on any Admin page.
   useEffect(() => {
     if (!supabase) return undefined;
@@ -33940,12 +34175,7 @@ function ChatNavBadge() {
       supabase.removeChannel(ch);
     };
   }, []);
-  if (!n) return null;
-  return (
-    <span className="ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-red-500 px-1.5 text-[11px] font-bold text-white">
-      {n > 99 ? "99+" : n}
-    </span>
-  );
+  return null;
 }
 
 // ---- Chat media (photos + voice) ----
@@ -150095,6 +150325,46 @@ html:has(.jz-customer.cb-cust-dark),body:has(.jz-customer.cb-cust-dark){backgrou
 .cb-app .cbx-kpi-cell .flex.items-center>span:last-child{color:var(--cbx-muted);font-weight:500;}
 .cb-app .cbx-kpi-strip{box-shadow:none;border-radius:16px;}
 .cb-app .cb-stat{border-top:0;}
+/* Admin menu 1.91.0: icon groups, text-only pages, pinned pages */
+.cbx-ng,.cbx-ni{display:flex;align-items:center;width:100%;border:0;background:transparent;text-align:left;color:var(--cbx-side-text);cursor:pointer;transition:background-color .12s ease,color .12s ease;}
+.cbx-ng{gap:12px;min-height:42px;padding:8px 10px;border-radius:10px;font-size:15px;font-weight:600;line-height:1.35;}
+.cbx-ng.is-link{font-weight:500;}
+.cbx-ng>svg{flex:none;opacity:.75;}
+.cbx-ngroup{margin-top:2px;}
+.cbx-nt{flex:1;min-width:0;}
+.cbx-nchev{transition:transform .16s ease;opacity:.5!important;}
+.cbx-ng.is-open .cbx-nchev{transform:rotate(90deg);}
+.cbx-ng.is-open{background:var(--cbx-side-hover-bg);}
+.cbx-nsub{margin:2px 0 6px 20px;padding-left:8px;border-left:1px solid var(--cbx-side-border);}
+.cbx-nrow{position:relative;}
+.cbx-ni{gap:8px;min-height:38px;padding:7px 31px 7px 11px;border-radius:9px;font-size:14px;font-weight:500;line-height:1.4;position:relative;}
+.cbx-nrow .cbx-ng.is-link:not(:last-child){padding-right:36px;}
+.cbx-ng:hover,.cbx-ni:hover{background:var(--cbx-side-hover-bg);color:var(--cbx-side-hover-text);}
+.cbx-ng.is-active,.cbx-ni.is-active{background:#eff4ff;color:#2563eb;font-weight:600;}
+.cbx-ng.is-active>svg{opacity:1;}
+.cbx-nsub .cbx-ni.is-active::before{content:"";position:absolute;left:-10px;top:9px;bottom:9px;width:3px;border-radius:3px;background:#2563eb;}
+.cbx-ng:focus-visible,.cbx-ni:focus-visible,.cbx-pin:focus-visible,.cbx-ncap button:focus-visible{outline:2px solid #93b8f5;outline-offset:-2px;}
+.cbx-ndot{flex:none;width:7px;height:7px;border-radius:50%;background:#2563eb;}
+.cbx-pin{position:absolute;right:2px;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:28px;height:28px;border-radius:7px;color:var(--cbx-side-sub);opacity:0;transition:opacity .12s ease;}
+.cbx-nrow:hover .cbx-pin,.cbx-pin:focus-visible{opacity:1;}
+.cbx-pin:hover{background:var(--cbx-side-border);color:var(--cbx-side-hover-text);}
+@media(hover:none){.cbx-pin{opacity:.55;}}
+@media(hover:hover){.cbx-nrow:not(:hover) .cbx-ni:not(:has(.cbx-navcount)){padding-right:6px;}}
+.cbx-ncap{display:flex;align-items:center;justify-content:space-between;min-height:28px;margin-top:10px;padding:0 10px;font-size:12px;font-weight:600;color:var(--cbx-side-group);}
+.cbx-ncap.has-line{border-top:1px solid var(--cbx-side-border);margin-top:12px;padding-top:8px;min-height:38px;}
+.cbx-ncap button{display:grid;place-items:center;width:28px;height:28px;margin-right:-7px;border-radius:7px;color:inherit;}
+.cbx-ncap button:hover{background:var(--cbx-side-hover-bg);color:var(--cbx-side-hover-text);}
+.cbx-nfly{position:fixed;z-index:80;width:250px;height:auto!important;padding:8px;border-radius:14px;border:1px solid #e2e8f0;background:#fff;box-shadow:0 18px 40px -16px rgba(15,35,65,.35);--cbx-side-text:#334155;--cbx-side-sub:#64748b;--cbx-side-border:#e2e8f0;--cbx-side-hover-bg:#f1f3f6;--cbx-side-hover-text:#17263e;}
+.cbx-nfly>b{display:block;padding:6px 12px 8px;font-size:12px;font-weight:600;color:#64748b;}
+html.cb-admin-dark .cbx-nfly{background:#1a1a1a;border-color:#2c2c2c;--cbx-side-text:#d4d4d4;--cbx-side-sub:#a3a3a3;--cbx-side-border:#2c2c2c;--cbx-side-hover-bg:#262626;--cbx-side-hover-text:#fff;}
+html.cb-admin-dark .cbx-nfly>b{color:#a3a3a3;}
+html.cb-admin-dark :is(.cbx-ng,.cbx-ni).is-active{background:rgba(255,143,58,.16);color:#ff8f3a;}
+html.cb-admin-dark :is(.cbx-ndot,.cbx-nsub .cbx-ni.is-active::before){background:#ff8f3a;}
+html.cb-admin-dark .cbx-nsub .cbx-ni.is-active::before{background:#ff8f3a;}
+html.cb-admin-dark .cb-app .cbx-navcount{background:rgba(245,158,11,.2);color:#fbbf24;}
+html.cb-admin-dark .cb-app .cbx-navcount.is-red{background:rgba(239,68,68,.22);color:#fca5a5;}
+@media(min-width:1024px){.cbx-sidebar.is-collapsed :is(.cbx-nt,.cbx-nchev,.cbx-ncap>span,.cbx-ncap button){display:none;}.cbx-sidebar.is-collapsed .cbx-ng{position:relative;justify-content:center;padding-inline:0;}.cbx-sidebar.is-collapsed .cbx-ncap{min-height:0;padding:0;margin:8px 8px;border-top:1px solid var(--cbx-side-border);}}
+@media(prefers-reduced-motion:reduce){.cbx-nchev,.cbx-ng,.cbx-ni,.cbx-pin{transition:none;}}
 /* Sidebar menu: larger, bolder items (matches the DRSB admin) */
 .cb-app .cbx-sidebar .cbx-nav-link{font-size:15.5px;font-weight:600;min-height:44px;padding-top:9px;padding-bottom:9px;gap:14px;}
 .cb-app .cbx-sidebar .cbx-nav-link svg{width:22px;height:22px;stroke-width:1.9;}
